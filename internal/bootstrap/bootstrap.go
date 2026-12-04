@@ -159,11 +159,16 @@ func setupVisionVirtualenv(workerDir string) error {
 	return pipCmd.Run()
 }
 
+func formatVisionWorkerReadyLog(port string) string {
+	return fmt.Sprintf("[VISION] Embedded Python vision worker ready (internal port %s)", strings.TrimSpace(port))
+}
+
 func startManagedVisionWorker(ctx context.Context, workerDir, venvPython string) (string, func(), error) {
-	addr := "127.0.0.1:8091"
+	const workerPort = "8091"
+	addr := "127.0.0.1:" + workerPort
 	url := "http://" + addr
 
-	cmd := exec.CommandContext(ctx, venvPython, "-m", "uvicorn", "app:app", "--host", "127.0.0.1", "--port", "8091", "--log-level", "warning")
+	cmd := exec.CommandContext(ctx, venvPython, "-m", "uvicorn", "app:app", "--host", "127.0.0.1", "--port", workerPort, "--log-level", "warning")
 	cmd.Dir = workerDir
 	if err := cmd.Start(); err != nil {
 		return "", func() {}, err
@@ -182,7 +187,7 @@ func startManagedVisionWorker(ctx context.Context, workerDir, venvPython string)
 		if err == nil {
 			_ = resp.Body.Close()
 			if resp.StatusCode == http.StatusOK {
-				log.Printf("started embedded Python vision worker at %s", url)
+				log.Print(formatVisionWorkerReadyLog(workerPort))
 				return url, cleanup, nil
 			}
 		}

@@ -4,13 +4,24 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"strings"
+	"time"
 
 	_ "modernc.org/sqlite"
 )
 
+func isFileBackedSQLitePath(dbPath string) bool {
+	p := strings.TrimSpace(dbPath)
+	if p == "" || p == ":memory:" {
+		return false
+	}
+	lower := strings.ToLower(p)
+	return !strings.Contains(lower, "mode=memory") && !strings.HasPrefix(lower, "file::memory:")
+}
+
 // Open initializes the local SQLite database with WAL mode, foreign keys, and schema migrations.
 func Open(ctx context.Context, dbPath string) (*sql.DB, error) {
-	dsn := fmt.Sprintf("file:%s?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=foreign_keys(ON)", dbPath)
+	dsn := fmt.Sprintf("file:%s?_pragma=busy_timeout(10000)&_pragma=foreign_keys(ON)&_pragma=synchronous(NORMAL)", dbPath)
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, err
@@ -19,11 +30,58 @@ func Open(ctx context.Context, dbPath string) (*sql.DB, error) {
 		_ = db.Close()
 		return nil, err
 	}
+	if isFileBackedSQLitePath(dbPath) {
+		db.SetMaxOpenConns(1)
+		db.SetMaxIdleConns(1)
+	}
+	_, _ = db.ExecContext(ctx, `PRAGMA journal_mode=WAL;`)
+	_, _ = db.ExecContext(ctx, `PRAGMA synchronous=NORMAL;`)
+	_, _ = db.ExecContext(ctx, `PRAGMA temp_store=MEMORY;`)
+	_, _ = db.ExecContext(ctx, `PRAGMA cache_size=-32000;`)
 	if err := migrate(ctx, db); err != nil {
 		_ = db.Close()
 		return nil, err
 	}
 	return db, nil
+}
+
+// openReadPool opens a dedicated concurrent read-only SQLite pool for WAL reads when db is file-backed.
+func openReadPool(ctx context.Context, db *sql.DB) *sql.DB {
+	if db == nil {
+		return nil
+	}
+	rows, err := db.QueryContext(ctx, `PRAGMA database_list;`)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+
+	var mainFile string
+	for rows.Next() {
+		var seq int
+		var name, file string
+		if scanErr := rows.Scan(&seq, &name, &file); scanErr == nil && name == "main" {
+			mainFile = strings.TrimSpace(file)
+			break
+		}
+	}
+	if !isFileBackedSQLitePath(mainFile) {
+		return nil
+	}
+
+	dsn := fmt.Sprintf("file:%s?_pragma=query_only(ON)&_pragma=busy_timeout(10000)&_pragma=synchronous(NORMAL)&_pragma=temp_store(MEMORY)", mainFile)
+	readDB, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return nil
+	}
+	readDB.SetMaxOpenConns(8)
+	readDB.SetMaxIdleConns(4)
+	readDB.SetConnMaxIdleTime(2 * time.Second)
+	if err := readDB.PingContext(ctx); err != nil {
+		_ = readDB.Close()
+		return nil
+	}
+	return readDB
 }
 
 func migrate(ctx context.Context, db *sql.DB) error {

@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jonathanhecl/diffusionCatalog/internal/adapter/metadata"
@@ -33,6 +34,7 @@ type CatalogService struct {
 
 	aiStatusMu    sync.RWMutex
 	aiRefreshMu   sync.Mutex
+	aiRefreshing  atomic.Bool
 	aiStatusCache AIBackendStatus
 	aiStatusTime  time.Time
 }
@@ -45,13 +47,24 @@ func NewCatalogService(mediaDir string, repo domain.CatalogRepository, ollama do
 		ollama:   ollama,
 	}
 	if ollama != nil && repo != nil {
-		go func() {
-			bgCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			defer cancel()
-			_ = s.InspectAIBackendsFresh(bgCtx)
-		}()
+		s.triggerBackgroundAIRefresh()
 	}
 	return s
+}
+
+func (s *CatalogService) triggerBackgroundAIRefresh() {
+	if s.ollama == nil || s.repo == nil {
+		return
+	}
+	if !s.aiRefreshing.CompareAndSwap(false, true) {
+		return
+	}
+	go func() {
+		defer s.aiRefreshing.Store(false)
+		bgCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_ = s.InspectAIBackendsFresh(bgCtx)
+	}()
 }
 
 // SetCacheDir sets the runtime cache directory for resolving stored crops and character reference assets.
@@ -207,7 +220,9 @@ func (s *CatalogService) Query(ctx context.Context, filter domain.CatalogFilter)
 					baseURL = "http://127.0.0.1:11434"
 				}
 			}
-			queryVec, err := s.ollama.EmbedText(ctx, prov, baseURL, apiKey, settings.EmbeddingModel, filter.Query)
+			embedCtx, embedCancel := context.WithTimeout(ctx, 3*time.Second)
+			queryVec, err := s.ollama.EmbedText(embedCtx, prov, baseURL, apiKey, settings.EmbeddingModel, filter.Query)
+			embedCancel()
 			if err != nil {
 				log.Printf("[CATALOG] Embedding query error for %q: %v", filter.Query, err)
 			} else if len(queryVec) > 0 {
@@ -711,32 +726,21 @@ func (s *CatalogService) InvalidateAICache() {
 	s.aiStatusMu.Unlock()
 }
 
-// InspectAIBackends returns cached AI backend status if fresh (< 1 min).
-// If the cache is stale but present, it returns the stale cache immediately and refreshes in the background (stale-while-revalidate).
-// If the cache is cold, it performs a live probe.
+// InspectAIBackends returns cached AI backend status immediately without blocking HTTP handlers.
+// If the cache is cold or stale (>= 1 min), it returns the current cached snapshot (empty if cold)
+// and triggers a coalesced background probe.
 func (s *CatalogService) InspectAIBackends(ctx context.Context) AIBackendStatus {
 	s.aiStatusMu.RLock()
 	cached := s.aiStatusCache
 	cachedAt := s.aiStatusTime
 	s.aiStatusMu.RUnlock()
 
-	// 1. Fresh cache hit (< 1 minute)
 	if !cachedAt.IsZero() && time.Since(cachedAt) < 1*time.Minute {
 		return cached
 	}
 
-	// 2. Stale cache: return immediately and revalidate in background
-	if !cachedAt.IsZero() {
-		go func() {
-			bgCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			defer cancel()
-			_ = s.InspectAIBackendsFresh(bgCtx)
-		}()
-		return cached
-	}
-
-	// 3. Cold cache: run fresh inspection
-	return s.InspectAIBackendsFresh(ctx)
+	s.triggerBackgroundAIRefresh()
+	return cached
 }
 
 // InspectAIBackendsFresh probes live servers and updates the cache, coalescing concurrent bursts within 5 seconds.

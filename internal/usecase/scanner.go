@@ -340,7 +340,25 @@ func (s *ScannerService) Scan(ctx context.Context) (ScanReport, error) {
 		log.Printf("[SCAN] Discovered %d candidate media file(s) across %d registered root(s)", totalCandidateFiles, len(roots))
 	}
 
+	type enrichmentJob struct {
+		assetID        int64
+		absPath        string
+		fileName       string
+		rootLabel      string
+		mediaType      domain.MediaType
+		needsFaces     bool
+		needsEmbedding bool
+	}
+	var pendingEnrichment []enrichmentJob
+
 	for _, root := range roots {
+		if ctx.Err() != nil {
+			s.mu.Lock()
+			s.status.IsScanning = false
+			s.status.Phase = "completed"
+			s.mu.Unlock()
+			return report, ctx.Err()
+		}
 		if !root.Enabled {
 			continue
 		}
@@ -371,6 +389,9 @@ func (s *ScannerService) Scan(ctx context.Context) (ScanReport, error) {
 		seenStoredRelPaths := make(map[string]bool)
 
 		_ = filepath.WalkDir(root.Path, func(absPath string, d fs.DirEntry, walkErr error) error {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
 			if walkErr != nil {
 				// Gracefully skip directories or files where the OS user lacks read permission
 				if d != nil && d.IsDir() {
@@ -423,7 +444,16 @@ func (s *ScannerService) Scan(ctx context.Context) (ScanReport, error) {
 					report.UnchangedFiles++
 					s.recordProgress(d.Name(), root.Label, true, indexStartTime)
 					if embeddingActive {
-						s.processAssetEmbedding(ctx, existing.ID, absPath, mediaType, activeProvider, activeModel, embeddingBase, embeddingKey)
+						if has, hasErr := s.repo.HasAssetEmbedding(ctx, existing.ID, activeModel); hasErr != nil || !has {
+							pendingEnrichment = append(pendingEnrichment, enrichmentJob{
+								assetID:        existing.ID,
+								absPath:        absPath,
+								fileName:       d.Name(),
+								rootLabel:      root.Label,
+								mediaType:      mediaType,
+								needsEmbedding: true,
+							})
+						}
 					}
 					return nil
 				}
@@ -509,25 +539,29 @@ func (s *ScannerService) Scan(ctx context.Context) (ScanReport, error) {
 				}
 			}
 
-			// Run pluggable vision engine for images if active
-			if mediaType == domain.MediaTypeImage && s.vision != nil {
-				faces, err := s.vision.DetectAndCropFaces(ctx, assetID, absPath, s.cacheDir)
-				if err == nil {
-					for i := range faces {
-						_, _ = s.repo.SaveDetectedFace(ctx, &faces[i])
-						report.FacesFound++
-					}
-					_ = s.repo.MarkAssetFacesScanned(ctx, assetID, time.Now())
-				}
-			}
-
-			// Run multimodal embedding if enabled
-			if embeddingActive {
-				s.processAssetEmbedding(ctx, assetID, absPath, mediaType, activeProvider, activeModel, embeddingBase, embeddingKey)
+			needsFaces := mediaType == domain.MediaTypeImage && s.vision != nil
+			if needsFaces || embeddingActive {
+				pendingEnrichment = append(pendingEnrichment, enrichmentJob{
+					assetID:        assetID,
+					absPath:        absPath,
+					fileName:       d.Name(),
+					rootLabel:      root.Label,
+					mediaType:      mediaType,
+					needsFaces:     needsFaces,
+					needsEmbedding: embeddingActive,
+				})
 			}
 
 			return nil
 		})
+
+		if ctx.Err() != nil {
+			s.mu.Lock()
+			s.status.IsScanning = false
+			s.status.Phase = "completed"
+			s.mu.Unlock()
+			return report, ctx.Err()
+		}
 
 		// Detect and remove assets that were deleted from disk
 		var toDeleteIDs []int64
@@ -552,6 +586,46 @@ func (s *ScannerService) Scan(ctx context.Context) (ScanReport, error) {
 				s.mu.Unlock()
 				log.Printf("[SCAN] Cleaned up %d deleted media file(s) from catalog in root %s", len(toDeleteIDs), root.Label)
 			}
+		}
+	}
+
+	// Phase 2: Heavy face detection & multimodal embeddings run after fast indexing
+	// so every discovered media asset is immediately visible in the catalog UI.
+	if len(pendingEnrichment) > 0 {
+		analyzeStartTime := time.Now()
+		s.mu.Lock()
+		s.status.Phase = "analyzing"
+		s.status.TotalFiles = len(pendingEnrichment)
+		s.status.ScannedFiles = 0
+		s.status.ProgressPct = 0
+		s.status.Speed = 0
+		s.status.EtaSeconds = -1
+		s.status.EtaFormatted = ""
+		s.status.CurrentFile = ""
+		s.mu.Unlock()
+
+		for _, item := range pendingEnrichment {
+			if ctx.Err() != nil {
+				s.mu.Lock()
+				s.status.IsScanning = false
+				s.status.Phase = "completed"
+				s.mu.Unlock()
+				return report, ctx.Err()
+			}
+			if item.needsFaces && s.vision != nil {
+				faces, err := s.vision.DetectAndCropFaces(ctx, item.assetID, item.absPath, s.cacheDir)
+				if err == nil {
+					for i := range faces {
+						_, _ = s.repo.SaveDetectedFace(ctx, &faces[i])
+						report.FacesFound++
+					}
+					_ = s.repo.MarkAssetFacesScanned(ctx, item.assetID, time.Now())
+				}
+			}
+			if item.needsEmbedding && embeddingActive {
+				s.processAssetEmbedding(ctx, item.assetID, item.absPath, item.mediaType, activeProvider, activeModel, embeddingBase, embeddingKey)
+			}
+			s.recordProgress(item.fileName, item.rootLabel, false, analyzeStartTime)
 		}
 	}
 

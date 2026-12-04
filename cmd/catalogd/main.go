@@ -3,7 +3,9 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -55,6 +57,7 @@ func main() {
 	defer db.Close()
 
 	repo := sqlite.NewRepository(db, cfg.DBPath)
+	defer repo.Close()
 
 	var visionEngine domain.VisionEngine
 	if cfg.VisionWorkerURL != "" {
@@ -69,24 +72,62 @@ func main() {
 	scannerService := usecase.NewScannerService(cfg.MediaDir, cfg.CacheDir, repo, extractor, visionEngine)
 	scannerService.SetOllamaProvider(ollamaClient)
 
-	// Warm up AI backend status cache on startup so the very first request immediately sees online backends
-	warmCtx, warmCancel := context.WithTimeout(ctx, 2*time.Second)
-	_ = catalogService.InspectAIBackendsFresh(warmCtx)
-	warmCancel()
-
 	authService, err := usecase.NewAuthService(ctx, repo, cfg.AdminUser, cfg.AdminPass)
 	if err != nil {
 		log.Fatalf("failed to initialize auth service: %v", err)
 	}
 
-	if cfg.SeedDemoIfEmpty {
-		if err := usecase.SeedDemoFolderIfEmpty(ctx, cfg.MediaDir, cfg.CacheDir, repo, scannerService); err != nil {
-			log.Printf("warning: demo seed error: %v", err)
-		}
+	server, err := web.NewServer(cfg.MediaDir, cfg.CacheDir, visionEngine.Name(), catalogService, scannerService, authService)
+	if err != nil {
+		log.Fatalf("failed to initialize web server: %v", err)
 	}
 
-	if cfg.AutoScanOnBoot {
+	httpServer := &http.Server{
+		Addr:    cfg.Addr,
+		Handler: server.Handler(),
+	}
+
+	ln, err := net.Listen("tcp", cfg.Addr)
+	if err != nil {
+		if strings.Contains(err.Error(), "permission denied") {
+			log.Printf("\n[!] Error: Unable to bind to %s (permission denied).\n"+
+				"    Note: On Linux, ports below 1024 require root privileges or CAP_NET_BIND_SERVICE.\n"+
+				"    To resolve this:\n"+
+				"      1) Run with sudo: sudo ./catalogd\n"+
+				"      2) Grant capability: sudo setcap 'cap_net_bind_service=+ep' ./catalogd\n"+
+				"      3) Change port in %s (e.g. \"port\": 1080 or \"addr\": \":1080\")\n"+
+				"      4) Or pass a custom port flag: ./catalogd --port=1080\n\n", cfg.Addr, cfg.ConfigFile)
+		}
+		log.Fatalf("http server listen error: %v", err)
+	}
+
+	webURL := "http://" + cfg.HTTPAddr()
+	fmt.Print(formatStartupBanner(webURL, cfg.ConfigFile, cfg.MediaDir, cfg.DBPath))
+
+	go func() {
+		if err := httpServer.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Fatalf("http server error: %v", err)
+		}
+	}()
+
+	// Run optional demo seeding and folder scanning asynchronously after the web server is listening
+	// so the UI is immediately accessible on startup.
+	if cfg.SeedDemoIfEmpty || cfg.AutoScanOnBoot {
 		go func() {
+			if cfg.SeedDemoIfEmpty {
+				if err := usecase.SeedDemoFolderIfEmpty(ctx, cfg.MediaDir, cfg.CacheDir, repo, scannerService); err != nil && !errors.Is(err, context.Canceled) {
+					log.Printf("warning: demo seed error: %v", err)
+				}
+			}
+
+			if !cfg.AutoScanOnBoot {
+				return
+			}
+
+			if cfg.AutoScanInterval > 0 {
+				log.Printf("[SCAN] Background media folder auto-sync active (interval: %v)", cfg.AutoScanInterval)
+			}
+
 			// Initial scan on startup
 			if _, err := scannerService.Scan(ctx); err != nil && !errors.Is(err, context.Canceled) {
 				log.Printf("warning: initial background scan error: %v", err)
@@ -96,7 +137,6 @@ func main() {
 				return
 			}
 
-			log.Printf("[SCAN] Background media folder auto-sync active (interval: %v)", cfg.AutoScanInterval)
 			ticker := time.NewTicker(cfg.AutoScanInterval)
 			defer ticker.Stop()
 
@@ -115,32 +155,6 @@ func main() {
 		}()
 	}
 
-	server, err := web.NewServer(cfg.MediaDir, cfg.CacheDir, visionEngine.Name(), catalogService, scannerService, authService)
-	if err != nil {
-		log.Fatalf("failed to initialize web server: %v", err)
-	}
-
-	httpServer := &http.Server{
-		Addr:    cfg.Addr,
-		Handler: server.Handler(),
-	}
-
-	go func() {
-		log.Printf("DiffusionCatalog server running on http://%s (config: %s, media: %s, db: %s)", cfg.HTTPAddr(), cfg.ConfigFile, cfg.MediaDir, cfg.DBPath)
-		if err := httpServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			if strings.Contains(err.Error(), "permission denied") {
-				log.Printf("\n[!] Error: Unable to bind to %s (permission denied).\n"+
-					"    Note: On Linux, ports below 1024 require root privileges or CAP_NET_BIND_SERVICE.\n"+
-					"    To resolve this:\n"+
-					"      1) Run with sudo: sudo ./catalogd\n"+
-					"      2) Grant capability: sudo setcap 'cap_net_bind_service=+ep' ./catalogd\n"+
-					"      3) Change port in %s (e.g. \"port\": 1080 or \"addr\": \":1080\")\n"+
-					"      4) Or pass a custom port flag: ./catalogd --port=1080\n\n", cfg.Addr, cfg.ConfigFile)
-			}
-			log.Fatalf("http server error: %v", err)
-		}
-	}()
-
 	<-ctx.Done()
 	log.Println("Shutting down DiffusionCatalog...")
 
@@ -151,4 +165,17 @@ func main() {
 		log.Printf("http shutdown error: %v", err)
 	}
 	log.Println("DiffusionCatalog stopped cleanly.")
+}
+
+func formatStartupBanner(webURL, configFile, mediaDir, dbPath string) string {
+	return fmt.Sprintf("\n"+
+		"================================================================\n"+
+		"  DiffusionCatalog Web UI\n"+
+		"  ➜  %s\n"+
+		"----------------------------------------------------------------\n"+
+		"  config : %s\n"+
+		"  media  : %s\n"+
+		"  db     : %s\n"+
+		"================================================================\n\n",
+		strings.TrimSpace(webURL), configFile, mediaDir, dbPath)
 }

@@ -21,6 +21,7 @@ import (
 type Repository struct {
 	mu     sync.RWMutex
 	db     *sql.DB
+	readDB *sql.DB
 	dbPath string
 }
 
@@ -30,13 +31,38 @@ func NewRepository(db *sql.DB, dbPath ...string) *Repository {
 	if len(dbPath) > 0 && strings.TrimSpace(dbPath[0]) != "" {
 		p = strings.TrimSpace(dbPath[0])
 	}
-	return &Repository{db: db, dbPath: p}
+	return &Repository{
+		db:     db,
+		readDB: openReadPool(context.Background(), db),
+		dbPath: p,
+	}
 }
 
 func (r *Repository) conn() *sql.DB {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	return r.db
+}
+
+func (r *Repository) readConn() *sql.DB {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	if r.readDB != nil {
+		return r.readDB
+	}
+	return r.db
+}
+
+// Close releases the repository's internal read connection pool.
+func (r *Repository) Close() error {
+	r.mu.Lock()
+	readDB := r.readDB
+	r.readDB = nil
+	r.mu.Unlock()
+	if readDB != nil {
+		return readDB.Close()
+	}
+	return nil
 }
 
 // CurrentDBPath returns the active SQLite database file path.
@@ -62,13 +88,19 @@ func (r *Repository) SwitchDB(ctx context.Context, newDBPath string) error {
 	if err != nil {
 		return err
 	}
+	newReadDB := openReadPool(ctx, newDB)
 
 	r.mu.Lock()
 	oldDB := r.db
+	oldReadDB := r.readDB
 	r.db = newDB
+	r.readDB = newReadDB
 	r.dbPath = newDBPath
 	r.mu.Unlock()
 
+	if oldReadDB != nil {
+		_ = oldReadDB.Close()
+	}
 	if oldDB != nil {
 		_ = oldDB.Close()
 	}
@@ -94,7 +126,7 @@ func (r *Repository) EnsureDefaultAdmin(ctx context.Context, username, passwordH
 
 // GetUserByUsername fetches a user record by username.
 func (r *Repository) GetUserByUsername(ctx context.Context, username string) (*domain.User, error) {
-	db := r.conn()
+	db := r.readConn()
 	var u domain.User
 	err := db.QueryRowContext(ctx,
 		`SELECT id, username, password_hash, role, created_at FROM users WHERE username = ?`,
@@ -151,7 +183,7 @@ func (r *Repository) DeleteMediaRoot(ctx context.Context, id int64) error {
 
 // GetMediaRootByID fetches a MediaRoot by its ID.
 func (r *Repository) GetMediaRootByID(ctx context.Context, id int64) (*domain.MediaRoot, error) {
-	db := r.conn()
+	db := r.readConn()
 	var mr domain.MediaRoot
 	var enabled int
 	err := db.QueryRowContext(ctx, `
@@ -173,7 +205,7 @@ func (r *Repository) GetMediaRootByID(ctx context.Context, id int64) (*domain.Me
 
 // ListMediaRoots returns all registered media root folders with their indexed asset counts and live accessibility status.
 func (r *Repository) ListMediaRoots(ctx context.Context) ([]domain.MediaRoot, error) {
-	db := r.conn()
+	db := r.readConn()
 	rows, err := db.QueryContext(ctx, `
 		SELECT r.id, r.path, r.label, r.enabled, r.created_at, COUNT(a.id)
 		FROM media_roots r
@@ -244,7 +276,7 @@ func (r *Repository) DeleteDefaultCategory(ctx context.Context, id int64) error 
 
 // ListDefaultCategories returns all global default categories and their subcategories.
 func (r *Repository) ListDefaultCategories(ctx context.Context) ([]domain.DefaultCategory, error) {
-	db := r.conn()
+	db := r.readConn()
 	rows, err := db.QueryContext(ctx, `
 		SELECT id, name, facet, color, subcategories_json
 		FROM default_categories
@@ -350,7 +382,7 @@ func (r *Repository) UpsertAsset(ctx context.Context, a *domain.MediaAsset) (int
 
 // GetAssetByID retrieves a full MediaAsset along with its tags, groups, characters, and detected faces.
 func (r *Repository) GetAssetByID(ctx context.Context, id int64) (*domain.MediaAsset, error) {
-	db := r.conn()
+	db := r.readConn()
 	row := db.QueryRowContext(ctx, `
 		SELECT a.id, a.root_id, COALESCE(mr.path, ''), COALESCE(mr.label, ''),
 		       a.rel_path, a.file_name, a.file_hash, a.media_type, a.width, a.height, a.duration_sec, a.file_size,
@@ -415,7 +447,7 @@ func (r *Repository) DeleteAssetsByIDs(ctx context.Context, ids []int64) error {
 // GetExistingAssetFingerprints returns a lookup map keyed by rel_path containing basic metadata
 // (id, file_size, file_mtime, file_hash, rating, favorite, category, subcategory) to allow lightning-fast differential scanning.
 func (r *Repository) GetExistingAssetFingerprints(ctx context.Context, rootID int64) (map[string]domain.MediaAsset, error) {
-	db := r.conn()
+	db := r.readConn()
 	query := `
 		SELECT id, rel_path, file_size, file_hash, file_mtime, indexed_at, rating, favorite, category, subcategory, positive_prompt
 		FROM assets`
@@ -642,7 +674,7 @@ func buildCatalogFilterWhereAndOrder(filter domain.CatalogFilter) (whereClause s
 // GetAdjacentAssetIDs returns the previous and next asset IDs relative to the specified asset ID,
 // respecting the specified filter criteria and sort order.
 func (r *Repository) GetAdjacentAssetIDs(ctx context.Context, id int64, filter domain.CatalogFilter) (int64, int64, error) {
-	db := r.conn()
+	db := r.readConn()
 
 	whereClause, args, orderBy := buildCatalogFilterWhereAndOrder(filter)
 
@@ -726,7 +758,7 @@ func (r *Repository) UpdateAssetRating(ctx context.Context, assetID int64, ratin
 
 // GetSettings retrieves the application, Ollama, and OpenAI configuration from SQLite.
 func (r *Repository) GetSettings(ctx context.Context) (domain.AppSettings, error) {
-	db := r.conn()
+	db := r.readConn()
 	s := domain.AppSettings{
 		OllamaEnabled:          true,
 		OllamaBaseURL:          "http://127.0.0.1:11434",
@@ -991,7 +1023,7 @@ func (r *Repository) DeletePromptProfile(ctx context.Context, id int64) error {
 
 // GetPromptProfileBySlug fetches a generator system prompt profile by its slug.
 func (r *Repository) GetPromptProfileBySlug(ctx context.Context, slug string) (*domain.PromptProfile, error) {
-	db := r.conn()
+	db := r.readConn()
 	var p domain.PromptProfile
 	var mod string
 	err := db.QueryRowContext(ctx, `
@@ -1007,7 +1039,7 @@ func (r *Repository) GetPromptProfileBySlug(ctx context.Context, slug string) (*
 
 // ListPromptProfiles returns all generator system prompt profiles ordered by slug.
 func (r *Repository) ListPromptProfiles(ctx context.Context) ([]domain.PromptProfile, error) {
-	db := r.conn()
+	db := r.readConn()
 	rows, err := db.QueryContext(ctx, `
 		SELECT id, slug, name, target_modality, description, system_prompt, updated_at
 		FROM prompt_profiles
@@ -1072,7 +1104,7 @@ func (r *Repository) DeleteModelLoRA(ctx context.Context, id int64) error {
 
 // ListModelLoRAs lists LoRA documentation entries, optionally filtered by profileSlug.
 func (r *Repository) ListModelLoRAs(ctx context.Context, profileSlug string) ([]domain.ModelLoRA, error) {
-	db := r.conn()
+	db := r.readConn()
 	var rows *sql.Rows
 	var err error
 	if strings.TrimSpace(profileSlug) != "" {
@@ -1146,7 +1178,7 @@ func (r *Repository) DeleteKnowledgeSnippet(ctx context.Context, id int64) error
 
 // ListKnowledgeSnippets lists all knowledge snippets ordered by title ASC.
 func (r *Repository) ListKnowledgeSnippets(ctx context.Context) ([]domain.KnowledgeSnippet, error) {
-	db := r.conn()
+	db := r.readConn()
 	rows, err := db.QueryContext(ctx, `
 		SELECT id, slug, title, description, content, created_at, updated_at
 		FROM knowledge_snippets
@@ -1169,7 +1201,7 @@ func (r *Repository) ListKnowledgeSnippets(ctx context.Context) ([]domain.Knowle
 
 // GetKnowledgeSnippetByID fetches a single knowledge snippet by ID.
 func (r *Repository) GetKnowledgeSnippetByID(ctx context.Context, id int64) (*domain.KnowledgeSnippet, error) {
-	db := r.conn()
+	db := r.readConn()
 	var k domain.KnowledgeSnippet
 	err := db.QueryRowContext(ctx, `
 		SELECT id, slug, title, description, content, created_at, updated_at
@@ -1186,7 +1218,7 @@ func (r *Repository) GetKnowledgeSnippetByID(ctx context.Context, id int64) (*do
 
 // GetKnowledgeSnippetsByIDs fetches specific KnowledgeSnippet entries by their IDs.
 func (r *Repository) GetKnowledgeSnippetsByIDs(ctx context.Context, ids []int64) ([]domain.KnowledgeSnippet, error) {
-	db := r.conn()
+	db := r.readConn()
 	if len(ids) == 0 {
 		return nil, nil
 	}
@@ -1225,7 +1257,7 @@ func (r *Repository) GetKnowledgeSnippetsByIDs(ctx context.Context, ids []int64)
 
 // GetModelLoRAsByIDs fetches specific ModelLoRA entries by their IDs.
 func (r *Repository) GetModelLoRAsByIDs(ctx context.Context, ids []int64) ([]domain.ModelLoRA, error) {
-	db := r.conn()
+	db := r.readConn()
 	if len(ids) == 0 {
 		return nil, nil
 	}
@@ -1285,7 +1317,7 @@ func (r *Repository) SaveGeneratedPrompt(ctx context.Context, gp *domain.Generat
 
 // ListGeneratedPrompts returns recent AI-generated prompts filtered optionally by assetID or characterID.
 func (r *Repository) ListGeneratedPrompts(ctx context.Context, assetID, characterID int64, limit int) ([]domain.GeneratedPrompt, error) {
-	db := r.conn()
+	db := r.readConn()
 	if limit < 1 {
 		limit = 20
 	}
@@ -1399,7 +1431,7 @@ func (r *Repository) SaveStudioComposition(ctx context.Context, comp *domain.Stu
 
 // GetStudioCompositionByID retrieves a single composition by ID.
 func (r *Repository) GetStudioCompositionByID(ctx context.Context, id int64) (*domain.StudioComposition, error) {
-	db := r.conn()
+	db := r.readConn()
 	var comp domain.StudioComposition
 	err := db.QueryRowContext(ctx, `
 		SELECT id, name, description, scene_json, thumbnail_data, prompt_output, created_at, updated_at
@@ -1414,7 +1446,7 @@ func (r *Repository) GetStudioCompositionByID(ctx context.Context, id int64) (*d
 
 // ListStudioCompositions retrieves all saved scene compositions ordered by newest.
 func (r *Repository) ListStudioCompositions(ctx context.Context) ([]domain.StudioComposition, error) {
-	db := r.conn()
+	db := r.readConn()
 	rows, err := db.QueryContext(ctx, `
 		SELECT id, name, description, scene_json, thumbnail_data, prompt_output, created_at, updated_at
 		FROM studio_compositions
@@ -1475,7 +1507,7 @@ func (r *Repository) UpsertStudioPose(ctx context.Context, pose *domain.StudioPo
 
 // ListStudioPoses returns all saved pose presets.
 func (r *Repository) ListStudioPoses(ctx context.Context) ([]domain.StudioPose, error) {
-	db := r.conn()
+	db := r.readConn()
 	rows, err := db.QueryContext(ctx, `
 		SELECT id, name, category, pose_json, description, created_at
 		FROM studio_poses
@@ -1505,7 +1537,7 @@ func (r *Repository) DeleteStudioPose(ctx context.Context, id int64) error {
 
 // QueryCatalog executes a filtered, faceted, and paginated search across assets (or faces when FaceMode is active).
 func (r *Repository) QueryCatalog(ctx context.Context, filter domain.CatalogFilter) (*domain.CatalogPage, error) {
-	db := r.conn()
+	db := r.readConn()
 	if filter.Page < 1 {
 		filter.Page = 1
 	}
@@ -1644,10 +1676,20 @@ func (r *Repository) QueryCatalog(ctx context.Context, filter domain.CatalogFilt
 		page.Assets = append(page.Assets, *a)
 	}
 
-	for i := range page.Assets {
-		page.Assets[i].Tags, _ = r.getTagsForAsset(ctx, page.Assets[i].ID)
-		page.Assets[i].Characters, _ = r.getCharactersForAsset(ctx, page.Assets[i].ID)
-		page.Assets[i].Faces, _ = r.getFacesForAsset(ctx, page.Assets[i].ID)
+	if len(page.Assets) > 0 {
+		assetIDs := make([]int64, len(page.Assets))
+		for i := range page.Assets {
+			assetIDs[i] = page.Assets[i].ID
+		}
+		tagsByAsset, _ := r.getTagsForAssets(ctx, assetIDs)
+		charsByAsset, _ := r.getCharactersForAssets(ctx, assetIDs)
+		facesByAsset, _ := r.getFacesForAssets(ctx, assetIDs)
+		for i := range page.Assets {
+			id := page.Assets[i].ID
+			page.Assets[i].Tags = tagsByAsset[id]
+			page.Assets[i].Characters = charsByAsset[id]
+			page.Assets[i].Faces = facesByAsset[id]
+		}
 	}
 
 	return page, nil
@@ -1695,7 +1737,7 @@ func (r *Repository) DetachTagFromAsset(ctx context.Context, assetID, tagID int6
 
 // ListTags returns all tags ordered by usage count and name.
 func (r *Repository) ListTags(ctx context.Context) ([]domain.Tag, error) {
-	db := r.conn()
+	db := r.readConn()
 	rows, err := db.QueryContext(ctx, `
 		SELECT t.id, t.name, t.facet, t.color, COUNT(at.asset_id) AS cnt
 		FROM tags t
@@ -1788,7 +1830,7 @@ func (r *Repository) DetachAssetFromGroup(ctx context.Context, groupID, assetID 
 
 // ListGroups lists all groups with their member counts.
 func (r *Repository) ListGroups(ctx context.Context) ([]domain.Group, error) {
-	db := r.conn()
+	db := r.readConn()
 	rows, err := db.QueryContext(ctx, `
 		SELECT g.id, g.name, g.slug, g.description, g.category, g.cover_asset_id, COUNT(ga.asset_id)
 		FROM groups g
@@ -1925,7 +1967,7 @@ func (r *Repository) DeleteCharacter(ctx context.Context, id int64) error {
 
 // GetCharacterByID returns a character profile along with its linked example assets.
 func (r *Repository) GetCharacterByID(ctx context.Context, id int64) (*domain.Character, error) {
-	db := r.conn()
+	db := r.readConn()
 	var c domain.Character
 	var lorasStr string
 	var refImagesStr string
@@ -1975,7 +2017,7 @@ func (r *Repository) DetachAssetFromCharacter(ctx context.Context, characterID, 
 
 // ListCharacters returns all character profiles with their example counts and reference images.
 func (r *Repository) ListCharacters(ctx context.Context) ([]domain.Character, error) {
-	db := r.conn()
+	db := r.readConn()
 	rows, err := db.QueryContext(ctx, `
 		SELECT c.id, c.name, c.slug, c.archetype, c.description, c.trigger_words,
 		       c.base_positive_prompt, c.base_negative_prompt, c.recommended_checkpoint, c.loras_json,
@@ -2039,7 +2081,7 @@ func (r *Repository) SaveDetectedFace(ctx context.Context, face *domain.Detected
 
 // ListDetectedFaces queries detected face regions for the optional Face Explorer view.
 func (r *Repository) ListDetectedFaces(ctx context.Context, filter domain.CatalogFilter) ([]domain.DetectedFace, int, error) {
-	db := r.conn()
+	db := r.readConn()
 	var where []string
 	var args []interface{}
 
@@ -2153,7 +2195,7 @@ func (r *Repository) ListDetectedFaces(ctx context.Context, filter domain.Catalo
 
 // ListFaceClusters groups detected faces by cluster label, picking the best cropped face preview per cluster.
 func (r *Repository) ListFaceClusters(ctx context.Context, filter domain.CatalogFilter) ([]domain.FaceCluster, error) {
-	db := r.conn()
+	db := r.readConn()
 	var where []string
 	var args []interface{}
 
@@ -2309,8 +2351,18 @@ func scanAssetRow(s rowScanner) (*domain.MediaAsset, error) {
 	return &a, nil
 }
 
+func assetIDPlaceholders(ids []int64) (string, []interface{}) {
+	placeholders := make([]string, len(ids))
+	args := make([]interface{}, len(ids))
+	for i, id := range ids {
+		placeholders[i] = "?"
+		args[i] = id
+	}
+	return strings.Join(placeholders, ","), args
+}
+
 func (r *Repository) getTagsForAsset(ctx context.Context, assetID int64) ([]domain.Tag, error) {
-	db := r.conn()
+	db := r.readConn()
 	rows, err := db.QueryContext(ctx, `
 		SELECT t.id, t.name, t.facet, t.color
 		FROM tags t
@@ -2331,8 +2383,36 @@ func (r *Repository) getTagsForAsset(ctx context.Context, assetID int64) ([]doma
 	return out, nil
 }
 
+func (r *Repository) getTagsForAssets(ctx context.Context, assetIDs []int64) (map[int64][]domain.Tag, error) {
+	out := make(map[int64][]domain.Tag)
+	if len(assetIDs) == 0 {
+		return out, nil
+	}
+	db := r.readConn()
+	inClause, args := assetIDPlaceholders(assetIDs)
+	query := fmt.Sprintf(`
+		SELECT at.asset_id, t.id, t.name, t.facet, t.color
+		FROM tags t
+		JOIN asset_tags at ON at.tag_id = t.id
+		WHERE at.asset_id IN (%s)
+		ORDER BY at.asset_id, t.facet, t.name`, inClause)
+	rows, err := db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return out, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var aid int64
+		var t domain.Tag
+		if err := rows.Scan(&aid, &t.ID, &t.Name, &t.Facet, &t.Color); err == nil {
+			out[aid] = append(out[aid], t)
+		}
+	}
+	return out, nil
+}
+
 func (r *Repository) getGroupsForAsset(ctx context.Context, assetID int64) ([]domain.Group, error) {
-	db := r.conn()
+	db := r.readConn()
 	rows, err := db.QueryContext(ctx, `
 		SELECT g.id, g.name, g.slug, g.description, g.category
 		FROM groups g
@@ -2353,7 +2433,7 @@ func (r *Repository) getGroupsForAsset(ctx context.Context, assetID int64) ([]do
 }
 
 func (r *Repository) getCharactersForAsset(ctx context.Context, assetID int64) ([]domain.Character, error) {
-	db := r.conn()
+	db := r.readConn()
 	rows, err := db.QueryContext(ctx, `
 		SELECT c.id, c.name, c.slug, c.archetype, c.trigger_words
 		FROM characters c
@@ -2373,8 +2453,35 @@ func (r *Repository) getCharactersForAsset(ctx context.Context, assetID int64) (
 	return out, nil
 }
 
+func (r *Repository) getCharactersForAssets(ctx context.Context, assetIDs []int64) (map[int64][]domain.Character, error) {
+	out := make(map[int64][]domain.Character)
+	if len(assetIDs) == 0 {
+		return out, nil
+	}
+	db := r.readConn()
+	inClause, args := assetIDPlaceholders(assetIDs)
+	query := fmt.Sprintf(`
+		SELECT ce.asset_id, c.id, c.name, c.slug, c.archetype, c.trigger_words
+		FROM characters c
+		JOIN character_examples ce ON ce.character_id = c.id
+		WHERE ce.asset_id IN (%s)`, inClause)
+	rows, err := db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return out, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var aid int64
+		var c domain.Character
+		if err := rows.Scan(&aid, &c.ID, &c.Name, &c.Slug, &c.Archetype, &c.TriggerWords); err == nil {
+			out[aid] = append(out[aid], c)
+		}
+	}
+	return out, nil
+}
+
 func (r *Repository) getFacesForAsset(ctx context.Context, assetID int64) ([]domain.DetectedFace, error) {
-	db := r.conn()
+	db := r.readConn()
 	rows, err := db.QueryContext(ctx, `
 		SELECT id, asset_id, bbox_x, bbox_y, bbox_w, bbox_h, crop_rel_path, confidence, cluster_label, expression_tag
 		FROM faces WHERE asset_id = ?`, assetID)
@@ -2392,8 +2499,32 @@ func (r *Repository) getFacesForAsset(ctx context.Context, assetID int64) ([]dom
 	return out, nil
 }
 
+func (r *Repository) getFacesForAssets(ctx context.Context, assetIDs []int64) (map[int64][]domain.DetectedFace, error) {
+	out := make(map[int64][]domain.DetectedFace)
+	if len(assetIDs) == 0 {
+		return out, nil
+	}
+	db := r.readConn()
+	inClause, args := assetIDPlaceholders(assetIDs)
+	query := fmt.Sprintf(`
+		SELECT id, asset_id, bbox_x, bbox_y, bbox_w, bbox_h, crop_rel_path, confidence, cluster_label, expression_tag
+		FROM faces WHERE asset_id IN (%s)`, inClause)
+	rows, err := db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return out, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var f domain.DetectedFace
+		if err := rows.Scan(&f.ID, &f.AssetID, &f.Box.X, &f.Box.Y, &f.Box.Width, &f.Box.Height, &f.CropRelPath, &f.Confidence, &f.ClusterLabel, &f.ExpressionTag); err == nil {
+			out[f.AssetID] = append(out[f.AssetID], f)
+		}
+	}
+	return out, nil
+}
+
 func (r *Repository) distinctStrings(ctx context.Context, query string) ([]string, error) {
-	db := r.conn()
+	db := r.readConn()
 	rows, err := db.QueryContext(ctx, query)
 	if err != nil {
 		return nil, err
@@ -2458,7 +2589,7 @@ func slugify(s string) string {
 
 // HasAssetEmbedding checks whether an embedding exists for the given asset and model.
 func (r *Repository) HasAssetEmbedding(ctx context.Context, assetID int64, model string) (bool, error) {
-	db := r.conn()
+	db := r.readConn()
 	var exists int
 	err := db.QueryRowContext(ctx, `SELECT 1 FROM asset_embeddings WHERE asset_id = ? AND model = ? LIMIT 1`, assetID, model).Scan(&exists)
 	if err == sql.ErrNoRows {
@@ -2508,7 +2639,7 @@ func (r *Repository) FindSimilarAssetIDs(ctx context.Context, queryVec []float32
 	if len(queryVec) == 0 || strings.TrimSpace(model) == "" || limit <= 0 {
 		return nil, nil
 	}
-	db := r.conn()
+	db := r.readConn()
 	rows, err := db.QueryContext(ctx, `SELECT asset_id, embedding_json FROM asset_embeddings WHERE model = ?`, model)
 	if err != nil {
 		return nil, err
@@ -2621,7 +2752,7 @@ func (r *Repository) UpdateAssetMetadata(ctx context.Context, assetID int64, met
 
 // ListAssetsMissingMetadata queries all assets that have no positive prompt and no raw metadata, null extraction date, or malformed raw-JSON prompts.
 func (r *Repository) ListAssetsMissingMetadata(ctx context.Context) ([]domain.MediaAsset, error) {
-	db := r.conn()
+	db := r.readConn()
 	rows, err := db.QueryContext(ctx, `
 		SELECT a.id, a.root_id, COALESCE(mr.path, ''), COALESCE(mr.label, ''),
 		       a.rel_path, a.file_name, a.file_hash, a.media_type, a.width, a.height, a.duration_sec, a.file_size,
@@ -2650,7 +2781,7 @@ func (r *Repository) ListAssetsMissingMetadata(ctx context.Context) ([]domain.Me
 
 // ListImageAssets returns all cataloged media assets with media_type = 'image'.
 func (r *Repository) ListImageAssets(ctx context.Context) ([]domain.MediaAsset, error) {
-	db := r.conn()
+	db := r.readConn()
 	rows, err := db.QueryContext(ctx, `
 		SELECT a.id, a.root_id, COALESCE(mr.path, ''), COALESCE(mr.label, ''),
 		       a.rel_path, a.file_name, a.file_hash, a.media_type, a.width, a.height, a.duration_sec, a.file_size,
@@ -2680,7 +2811,7 @@ func (r *Repository) ListImageAssets(ctx context.Context) ([]domain.MediaAsset, 
 // ListImageAssetsMissingFaces returns image assets that either haven't been scanned for faces
 // or were processed previously with 0 faces found.
 func (r *Repository) ListImageAssetsMissingFaces(ctx context.Context) ([]domain.MediaAsset, error) {
-	db := r.conn()
+	db := r.readConn()
 	rows, err := db.QueryContext(ctx, `
 		SELECT a.id, a.root_id, COALESCE(mr.path, ''), COALESCE(mr.label, ''),
 		       a.rel_path, a.file_name, a.file_hash, a.media_type, a.width, a.height, a.duration_sec, a.file_size,
@@ -2718,7 +2849,7 @@ func (r *Repository) MarkAssetFacesScanned(ctx context.Context, assetID int64, a
 
 // ListFacesWithEmbeddings retrieves all detected faces that have a non-empty embedding vector.
 func (r *Repository) ListFacesWithEmbeddings(ctx context.Context) ([]domain.DetectedFace, error) {
-	db := r.conn()
+	db := r.readConn()
 	rows, err := db.QueryContext(ctx, `
 		SELECT f.id, f.asset_id, a.root_id, a.rel_path, a.positive_prompt, a.engine, a.model_name,
 		       f.bbox_x, f.bbox_y, f.bbox_w, f.bbox_h, f.crop_rel_path, f.confidence,

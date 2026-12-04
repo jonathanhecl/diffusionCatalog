@@ -13743,6 +13743,10 @@ Nota: Dejá la vestimenta/ropa de lado para que el personaje pueda adaptarse a l
                 filesStat.innerText = data.total_files > 0
                   ? data.scanned_files + ' / ' + data.total_files + ' imágenes analizadas'
                   : data.scanned_files + ' imágenes analizadas';
+              } else if (data.phase === 'analyzing') {
+                filesStat.innerText = data.total_files > 0
+                  ? data.scanned_files + ' / ' + data.total_files + ' analizados'
+                  : data.scanned_files + ' analizados';
               } else if (data.total_files > 0) {
                 filesStat.innerText = data.scanned_files + ' / ' + data.total_files + ' archivos';
               } else {
@@ -13751,10 +13755,10 @@ Nota: Dejá la vestimenta/ropa de lado para que el personaje pueda adaptarse a l
             }
 
             if (etaStat) {
-              if ((data.phase === 'indexing' || data.phase === 'reextracting' || data.phase === 'scanning_faces') && data.eta_seconds > 0 && data.eta_formatted) {
+              if ((data.phase === 'indexing' || data.phase === 'analyzing' || data.phase === 'reextracting' || data.phase === 'scanning_faces') && data.eta_seconds > 0 && data.eta_formatted) {
                 etaStat.innerText = 'ETA: ' + data.eta_formatted;
                 etaStat.style.display = 'inline-block';
-              } else if ((data.phase === 'indexing' || data.phase === 'reextracting' || data.phase === 'scanning_faces') && data.eta_seconds === 0 && data.scanned_files > 0) {
+              } else if ((data.phase === 'indexing' || data.phase === 'analyzing' || data.phase === 'reextracting' || data.phase === 'scanning_faces') && data.eta_seconds === 0 && data.scanned_files > 0) {
                 etaStat.innerText = 'ETA: < 5s';
                 etaStat.style.display = 'inline-block';
               } else {
@@ -13774,6 +13778,9 @@ Nota: Dejá la vestimenta/ropa de lado para que el personaje pueda adaptarse a l
             if (statusText) {
               if (data.phase === 'discovering') {
                 statusText.innerText = data.current_root ? 'Explorando: ' + data.current_root : 'Explorando carpetas...';
+                statusText.title = statusText.innerText;
+              } else if (data.phase === 'analyzing') {
+                statusText.innerText = data.current_file ? 'Analizando rostros y embeddings: ' + data.current_file : 'Analizando rostros y embeddings...';
                 statusText.title = statusText.innerText;
               } else if (data.phase === 'reextracting') {
                 statusText.innerText = data.current_file ? 'Re-extrayendo metadata: ' + data.current_file : 'Re-extrayendo metadata de medios antiguos...';
