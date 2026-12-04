@@ -976,13 +976,6 @@ body.density-large .asset-grid {
   padding: 5px 12px;
 }
 
-/* Character Cards */
-.character-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
-  gap: 14px;
-}
-
 /* Collections Grid & Cards */
 .collections-grid {
   display: grid;
@@ -992,8 +985,7 @@ body.density-large .asset-grid {
 }
 
 @media (max-width: 520px) {
-  .collections-grid,
-  .character-grid {
+  .collections-grid {
     grid-template-columns: 1fr;
   }
 }
@@ -1446,83 +1438,6 @@ body.density-large .asset-grid {
   border-color: var(--border-strong) !important;
   background-color: var(--bg-elevated) !important;
   color: var(--text-main) !important;
-}
-
-.char-card {
-  background: var(--bg-panel);
-  border: 1px solid var(--border-navy);
-  border-radius: 8px;
-  padding: 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.char-ref-slot {
-  position: relative;
-  height: 120px;
-  background: var(--bg-input);
-  border: 1px dashed var(--border-highlight);
-  border-radius: 6px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  overflow: hidden;
-  transition: border-color 0.12s, background-color 0.12s;
-}
-
-.char-ref-slot.dragover {
-  border-color: var(--accent-primary);
-  background: rgba(255, 255, 255, 0.05);
-}
-
-.char-slot-drop {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  width: 100%;
-  height: 100%;
-  cursor: pointer;
-  padding: 6px;
-  text-align: center;
-}
-
-.char-slot-preview {
-  position: relative;
-  width: 100%;
-  height: 100%;
-}
-
-.char-slot-preview img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
-}
-
-.char-slot-del {
-  position: absolute;
-  top: 4px;
-  right: 4px;
-  background: rgba(11, 11, 12, 0.82);
-  border: 1px solid rgba(239, 68, 68, 0.6);
-  color: #fca5a5;
-  border-radius: 50%;
-  width: 22px;
-  height: 22px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 14px;
-  line-height: 1;
-  cursor: pointer;
-  padding: 0;
-}
-
-.char-slot-del:hover {
-  background: #ef4444;
-  color: #fff;
 }
 
 .prompt-box {

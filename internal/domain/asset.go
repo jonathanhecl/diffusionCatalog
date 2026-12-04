@@ -71,7 +71,6 @@ type MediaAsset struct {
 	Metadata    GenerationParams `json:"metadata"`
 	Tags        []Tag            `json:"tags"`
 	Groups      []Group          `json:"groups"`
-	Characters  []Character      `json:"characters"`
 	Faces       []DetectedFace   `json:"faces"`
 	FileMTime           time.Time        `json:"file_mtime"`
 	IndexedAt           time.Time        `json:"indexed_at"`
@@ -116,7 +115,6 @@ type ManifestAssetEntry struct {
 	Favorite    bool              `json:"favorite,omitempty"`
 	Tags        []ManifestTag     `json:"tags,omitempty"`
 	Groups      []string          `json:"groups,omitempty"`
-	Characters  []string          `json:"characters,omitempty"`
 	FileSize    int64             `json:"file_size,omitempty"`
 	FileMTime   int64             `json:"file_mtime,omitempty"`
 	FileHash    string            `json:"file_hash,omitempty"`

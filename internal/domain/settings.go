@@ -235,12 +235,10 @@ type PromptExecutionOverride struct {
 	ThinkLevel string         `json:"think_level,omitempty"` // "", "default", "off", "low", "medium", "high"
 }
 
-// GeneratedPrompt records a prompt synthesized by Ollama/oMLX from either a cataloged Asset or a Character folder.
+// GeneratedPrompt records a prompt synthesized by Ollama/oMLX from a cataloged Asset or prompt studio input.
 type GeneratedPrompt struct {
 	ID                int64          `json:"id"`
 	AssetID           *int64         `json:"asset_id,omitempty"`
-	CharacterID       *int64         `json:"character_id,omitempty"`
-	CharacterName     string         `json:"character_name,omitempty"`
 	TargetProfileSlug string         `json:"target_profile_slug"`
 	SceneDirection    string         `json:"scene_direction"`
 	OutputPrompt      string         `json:"output_prompt"`

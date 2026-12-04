@@ -103,9 +103,9 @@ func TestClusterDetectedFacesAndRenaming(t *testing.T) {
 		t.Fatalf("face1 and face3 must belong to different clusters, got %q", face1Label)
 	}
 
-	// Test renaming the cluster to a custom character name
+	// Test renaming the cluster to a custom label
 	catalogSvc := NewCatalogService(tmpDir, repo, nil)
-	if err := catalogSvc.RenameFaceCluster(ctx, face1Label, "Elena Rostova", true); err != nil {
+	if err := catalogSvc.RenameFaceCluster(ctx, face1Label, "Elena Rostova"); err != nil {
 		t.Fatalf("RenameFaceCluster failed: %v", err)
 	}
 
@@ -116,23 +116,7 @@ func TestClusterDetectedFacesAndRenaming(t *testing.T) {
 			if f.ClusterLabel != "Elena Rostova" {
 				t.Fatalf("expected face %d to have label 'Elena Rostova', got %q", f.ID, f.ClusterLabel)
 			}
-			if f.CharacterID == nil || *f.CharacterID <= 0 {
-				t.Fatalf("expected face %d to be linked to new Character", f.ID)
-			}
 		}
-	}
-
-	// Verify Character was created
-	chars, _ := catalogSvc.ListCharacters(ctx)
-	foundChar := false
-	for _, c := range chars {
-		if c.Name == "Elena Rostova" {
-			foundChar = true
-			break
-		}
-	}
-	if !foundChar {
-		t.Fatalf("expected Character 'Elena Rostova' to be created")
 	}
 }
 

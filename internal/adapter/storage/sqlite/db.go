@@ -205,31 +205,6 @@ func migrate(ctx context.Context, db *sql.DB) error {
 		FOREIGN KEY (asset_id) REFERENCES assets(id) ON DELETE CASCADE
 	);
 
-	CREATE TABLE IF NOT EXISTS characters (
-		id INTEGER PRIMARY KEY AUTOINCREMENT,
-		name TEXT NOT NULL UNIQUE,
-		slug TEXT NOT NULL UNIQUE,
-		archetype TEXT NOT NULL DEFAULT 'Concept',
-		description TEXT NOT NULL DEFAULT '',
-		trigger_words TEXT NOT NULL DEFAULT '',
-		base_positive_prompt TEXT NOT NULL DEFAULT '',
-		base_negative_prompt TEXT NOT NULL DEFAULT '',
-		recommended_checkpoint TEXT NOT NULL DEFAULT '',
-		loras_json TEXT NOT NULL DEFAULT '[]',
-		avatar_asset_id INTEGER,
-		reference_images_json TEXT NOT NULL DEFAULT '[]',
-		created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-		FOREIGN KEY (avatar_asset_id) REFERENCES assets(id) ON DELETE SET NULL
-	);
-
-	CREATE TABLE IF NOT EXISTS character_examples (
-		character_id INTEGER NOT NULL,
-		asset_id INTEGER NOT NULL,
-		PRIMARY KEY (character_id, asset_id),
-		FOREIGN KEY (character_id) REFERENCES characters(id) ON DELETE CASCADE,
-		FOREIGN KEY (asset_id) REFERENCES assets(id) ON DELETE CASCADE
-	);
-
 	CREATE TABLE IF NOT EXISTS faces (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		asset_id INTEGER NOT NULL,
@@ -242,10 +217,8 @@ func migrate(ctx context.Context, db *sql.DB) error {
 		embedding_json TEXT NOT NULL DEFAULT '[]',
 		cluster_label TEXT NOT NULL DEFAULT '',
 		expression_tag TEXT NOT NULL DEFAULT '',
-		character_id INTEGER,
 		created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-		FOREIGN KEY (asset_id) REFERENCES assets(id) ON DELETE CASCADE,
-		FOREIGN KEY (character_id) REFERENCES characters(id) ON DELETE SET NULL
+		FOREIGN KEY (asset_id) REFERENCES assets(id) ON DELETE CASCADE
 	);
 
 	CREATE TABLE IF NOT EXISTS app_settings (
@@ -289,7 +262,6 @@ func migrate(ctx context.Context, db *sql.DB) error {
 	CREATE TABLE IF NOT EXISTS generated_prompts (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		asset_id INTEGER,
-		character_id INTEGER,
 		target_profile_slug TEXT NOT NULL DEFAULT 'flux',
 		scene_direction TEXT NOT NULL DEFAULT '',
 		output_prompt TEXT NOT NULL,
@@ -297,8 +269,7 @@ func migrate(ctx context.Context, db *sql.DB) error {
 		model_name TEXT NOT NULL DEFAULT '',
 		duration_sec REAL NOT NULL DEFAULT 0.0,
 		created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-		FOREIGN KEY (asset_id) REFERENCES assets(id) ON DELETE CASCADE,
-		FOREIGN KEY (character_id) REFERENCES characters(id) ON DELETE CASCADE
+		FOREIGN KEY (asset_id) REFERENCES assets(id) ON DELETE CASCADE
 	);
 
 	CREATE TABLE IF NOT EXISTS studio_compositions (
@@ -341,7 +312,6 @@ func migrate(ctx context.Context, db *sql.DB) error {
 	_, _ = db.ExecContext(ctx, `ALTER TABLE assets ADD COLUMN favorite INTEGER NOT NULL DEFAULT 0`)
 	_, _ = db.ExecContext(ctx, `ALTER TABLE assets ADD COLUMN file_mtime DATETIME`)
 	_, _ = db.ExecContext(ctx, `ALTER TABLE generated_prompts ADD COLUMN duration_sec REAL NOT NULL DEFAULT 0.0`)
-	_, _ = db.ExecContext(ctx, `ALTER TABLE characters ADD COLUMN reference_images_json TEXT NOT NULL DEFAULT '[]'`)
 	_, _ = db.ExecContext(ctx, `ALTER TABLE assets ADD COLUMN metadata_extracted_at DATETIME`)
 	_, _ = db.ExecContext(ctx, `ALTER TABLE assets ADD COLUMN faces_scanned_at DATETIME`)
 	_, _ = db.ExecContext(ctx, `ALTER TABLE assets ADD COLUMN workflow_json TEXT NOT NULL DEFAULT ''`)

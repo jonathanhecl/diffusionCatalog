@@ -405,7 +405,6 @@ func (r *Repository) GetAssetByID(ctx context.Context, id int64) (*domain.MediaA
 
 	asset.Tags, _ = r.getTagsForAsset(ctx, asset.ID)
 	asset.Groups, _ = r.getGroupsForAsset(ctx, asset.ID)
-	asset.Characters, _ = r.getCharactersForAsset(ctx, asset.ID)
 	asset.Faces, _ = r.getFacesForAsset(ctx, asset.ID)
 	return asset, nil
 }
@@ -416,7 +415,7 @@ func (r *Repository) DeleteAsset(ctx context.Context, id int64) error {
 }
 
 // DeleteAssetsByIDs removes multiple media assets by ID in batches.
-// Triggers and foreign keys cascade deletions into assets_fts, asset_tags, group_assets, character_examples, and faces.
+// Triggers and foreign keys cascade deletions into assets_fts, asset_tags, group_assets, and faces.
 func (r *Repository) DeleteAssetsByIDs(ctx context.Context, ids []int64) error {
 	if len(ids) == 0 {
 		return nil
@@ -529,11 +528,9 @@ func buildCatalogFilterWhereAndOrder(filter domain.CatalogFilter) (whereClause s
 	if trig := strings.TrimSpace(filter.Trigger); trig != "" {
 		tlike := "%" + trig + "%"
 		where = append(where, `(a.positive_prompt LIKE ? OR a.loras_json LIKE ? OR EXISTS (
-			SELECT 1 FROM character_examples ce JOIN characters c ON c.id = ce.character_id WHERE ce.asset_id = a.id AND c.trigger_words LIKE ?
-		) OR EXISTS (
 			SELECT 1 FROM asset_tags at JOIN tags t ON t.id = at.tag_id WHERE at.asset_id = a.id AND t.name LIKE ?
 		))`)
-		args = append(args, tlike, tlike, tlike, tlike)
+		args = append(args, tlike, tlike, tlike)
 	}
 	rootIDs := filter.GetRootIDs()
 	if len(rootIDs) == 1 {
@@ -585,10 +582,6 @@ func buildCatalogFilterWhereAndOrder(filter domain.CatalogFilter) (whereClause s
 	if filter.GroupID > 0 {
 		where = append(where, `EXISTS (SELECT 1 FROM group_assets ga WHERE ga.asset_id = a.id AND ga.group_id = ?)`)
 		args = append(args, filter.GroupID)
-	}
-	if filter.CharacterID > 0 {
-		where = append(where, `EXISTS (SELECT 1 FROM character_examples ce WHERE ce.asset_id = a.id AND ce.character_id = ?)`)
-		args = append(args, filter.CharacterID)
 	}
 	for _, tagName := range filter.TagNames {
 		tagName = strings.TrimSpace(tagName)
@@ -1297,16 +1290,16 @@ func (r *Repository) GetModelLoRAsByIDs(ctx context.Context, ids []int64) ([]dom
 	return out, nil
 }
 
-// SaveGeneratedPrompt stores a newly generated prompt linked to an Asset and/or Character.
+// SaveGeneratedPrompt stores a newly generated prompt optionally linked to an Asset.
 func (r *Repository) SaveGeneratedPrompt(ctx context.Context, gp *domain.GeneratedPrompt) (int64, error) {
 	db := r.conn()
 	var id int64
 	err := db.QueryRowContext(ctx, `
 		INSERT INTO generated_prompts (
-			asset_id, character_id, target_profile_slug, scene_direction, output_prompt, provider, model_name, duration_sec
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+			asset_id, target_profile_slug, scene_direction, output_prompt, provider, model_name, duration_sec
+		) VALUES (?, ?, ?, ?, ?, ?, ?)
 		RETURNING id`,
-		gp.AssetID, gp.CharacterID, gp.TargetProfileSlug, gp.SceneDirection, gp.OutputPrompt, string(gp.Provider), gp.ModelName, gp.DurationSec,
+		gp.AssetID, gp.TargetProfileSlug, gp.SceneDirection, gp.OutputPrompt, string(gp.Provider), gp.ModelName, gp.DurationSec,
 	).Scan(&id)
 	if err != nil {
 		return 0, err
@@ -1315,34 +1308,25 @@ func (r *Repository) SaveGeneratedPrompt(ctx context.Context, gp *domain.Generat
 	return id, nil
 }
 
-// ListGeneratedPrompts returns recent AI-generated prompts filtered optionally by assetID or characterID.
-func (r *Repository) ListGeneratedPrompts(ctx context.Context, assetID, characterID int64, limit int) ([]domain.GeneratedPrompt, error) {
+// ListGeneratedPrompts returns recent AI-generated prompts filtered optionally by assetID.
+func (r *Repository) ListGeneratedPrompts(ctx context.Context, assetID int64, limit int) ([]domain.GeneratedPrompt, error) {
 	db := r.readConn()
 	if limit < 1 {
 		limit = 20
 	}
-	var where []string
+	whereClause := ""
 	var args []interface{}
 	if assetID > 0 {
-		where = append(where, `gp.asset_id = ?`)
+		whereClause = "WHERE gp.asset_id = ?"
 		args = append(args, assetID)
-	}
-	if characterID > 0 {
-		where = append(where, `gp.character_id = ?`)
-		args = append(args, characterID)
-	}
-	whereClause := ""
-	if len(where) > 0 {
-		whereClause = "WHERE " + strings.Join(where, " AND ")
 	}
 	args = append(args, limit)
 
 	query := fmt.Sprintf(`
-		SELECT gp.id, gp.asset_id, gp.character_id, COALESCE(c.name, ''),
+		SELECT gp.id, gp.asset_id,
 		       gp.target_profile_slug, gp.scene_direction, gp.output_prompt,
 		       gp.provider, gp.model_name, gp.duration_sec, gp.created_at
 		FROM generated_prompts gp
-		LEFT JOIN characters c ON c.id = gp.character_id
 		%s
 		ORDER BY gp.id DESC
 		LIMIT ?`, whereClause)
@@ -1356,10 +1340,10 @@ func (r *Repository) ListGeneratedPrompts(ctx context.Context, assetID, characte
 	var out []domain.GeneratedPrompt
 	for rows.Next() {
 		var item domain.GeneratedPrompt
-		var aID, cID sql.NullInt64
+		var aID sql.NullInt64
 		var prov string
 		if err := rows.Scan(
-			&item.ID, &aID, &cID, &item.CharacterName,
+			&item.ID, &aID,
 			&item.TargetProfileSlug, &item.SceneDirection, &item.OutputPrompt,
 			&prov, &item.ModelName, &item.DurationSec, &item.CreatedAt,
 		); err != nil {
@@ -1369,10 +1353,6 @@ func (r *Repository) ListGeneratedPrompts(ctx context.Context, assetID, characte
 			v := aID.Int64
 			item.AssetID = &v
 		}
-		if cID.Valid {
-			v := cID.Int64
-			item.CharacterID = &v
-		}
 		item.Provider = domain.AIProviderType(prov)
 		out = append(out, item)
 	}
@@ -1380,21 +1360,15 @@ func (r *Repository) ListGeneratedPrompts(ctx context.Context, assetID, characte
 }
 
 // ClearGeneratedPrompts deletes generated prompts from the database.
-func (r *Repository) ClearGeneratedPrompts(ctx context.Context, assetID, characterID int64) error {
+func (r *Repository) ClearGeneratedPrompts(ctx context.Context, assetID int64) error {
 	db := r.conn()
 	var (
 		query string
 		args  []interface{}
 	)
-	if assetID > 0 && characterID > 0 {
-		query = "DELETE FROM generated_prompts WHERE asset_id = ? OR character_id = ?"
-		args = []interface{}{assetID, characterID}
-	} else if assetID > 0 {
+	if assetID > 0 {
 		query = "DELETE FROM generated_prompts WHERE asset_id = ?"
 		args = []interface{}{assetID}
-	} else if characterID > 0 {
-		query = "DELETE FROM generated_prompts WHERE character_id = ?"
-		args = []interface{}{characterID}
 	} else {
 		query = "DELETE FROM generated_prompts"
 	}
@@ -1578,8 +1552,7 @@ func (r *Repository) QueryCatalog(ctx context.Context, filter domain.CatalogFilt
 	page.Engines, _ = r.distinctStrings(ctx, `SELECT DISTINCT engine FROM assets WHERE engine != '' ORDER BY engine`)
 	page.Models, _ = r.distinctStrings(ctx, `SELECT DISTINCT model_name FROM assets WHERE model_name != '' ORDER BY model_name`)
 	page.Groups, _ = r.ListGroups(ctx)
-	page.Characters, _ = r.ListCharacters(ctx)
-	page.AvailableTriggers = r.collectTriggerWords(ctx, page.Characters)
+	page.AvailableTriggers = r.collectTriggerWords(ctx)
 	if mtRows, err := db.QueryContext(ctx, `SELECT media_type, COUNT(*) FROM assets GROUP BY media_type`); err == nil {
 		for mtRows.Next() {
 			var mt string
@@ -1682,12 +1655,10 @@ func (r *Repository) QueryCatalog(ctx context.Context, filter domain.CatalogFilt
 			assetIDs[i] = page.Assets[i].ID
 		}
 		tagsByAsset, _ := r.getTagsForAssets(ctx, assetIDs)
-		charsByAsset, _ := r.getCharactersForAssets(ctx, assetIDs)
 		facesByAsset, _ := r.getFacesForAssets(ctx, assetIDs)
 		for i := range page.Assets {
 			id := page.Assets[i].ID
 			page.Assets[i].Tags = tagsByAsset[id]
-			page.Assets[i].Characters = charsByAsset[id]
 			page.Assets[i].Faces = facesByAsset[id]
 		}
 	}
@@ -1888,173 +1859,6 @@ func (r *Repository) ListGroups(ctx context.Context) ([]domain.Group, error) {
 	return out, nil
 }
 
-// CreateCharacter creates or updates a character profile folder with its canonical prompts and example links.
-func (r *Repository) CreateCharacter(ctx context.Context, c *domain.Character) (int64, error) {
-	db := r.conn()
-	slug := slugify(c.Name)
-	if c.Archetype == "" {
-		c.Archetype = "Character"
-	}
-	lorasJSON, _ := json.Marshal(c.LoRAs)
-	if len(lorasJSON) == 0 {
-		lorasJSON = []byte("[]")
-	}
-	refImagesJSON, _ := json.Marshal(c.ReferenceImages)
-	if len(refImagesJSON) == 0 {
-		refImagesJSON = []byte("[]")
-	}
-
-	var id int64
-	err := db.QueryRowContext(ctx, `
-		INSERT INTO characters (
-			name, slug, archetype, description, trigger_words,
-			base_positive_prompt, base_negative_prompt, recommended_checkpoint, loras_json, avatar_asset_id,
-			reference_images_json
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-		ON CONFLICT(name) DO UPDATE SET
-			archetype = excluded.archetype,
-			description = excluded.description,
-			trigger_words = excluded.trigger_words,
-			base_positive_prompt = excluded.base_positive_prompt,
-			base_negative_prompt = excluded.base_negative_prompt,
-			recommended_checkpoint = excluded.recommended_checkpoint,
-			loras_json = excluded.loras_json,
-			avatar_asset_id = COALESCE(excluded.avatar_asset_id, characters.avatar_asset_id),
-			reference_images_json = excluded.reference_images_json
-		RETURNING id`,
-		c.Name, slug, c.Archetype, c.Description, c.TriggerWords,
-		c.BasePositivePrompt, c.BaseNegativePrompt, c.RecommendedCheckpoint, string(lorasJSON), c.AvatarAssetID,
-		string(refImagesJSON),
-	).Scan(&id)
-	if err != nil {
-		return 0, err
-	}
-	c.ID = id
-	c.Slug = slug
-	return id, nil
-}
-
-// UpdateCharacter updates an existing character sheet details and reference images.
-func (r *Repository) UpdateCharacter(ctx context.Context, c *domain.Character) error {
-	db := r.conn()
-	slug := c.Slug
-	if slug == "" {
-		slug = strings.ToLower(strings.ReplaceAll(strings.TrimSpace(c.Name), " ", "-"))
-	}
-	refImagesJSON, err := json.Marshal(c.ReferenceImages)
-	if err != nil || len(refImagesJSON) == 0 {
-		refImagesJSON = []byte("[]")
-	}
-
-	_, err = db.ExecContext(ctx, `
-		UPDATE characters SET
-			name = ?,
-			slug = ?,
-			description = ?,
-			reference_images_json = ?
-		WHERE id = ?`,
-		c.Name, slug, c.Description, string(refImagesJSON), c.ID,
-	)
-	return err
-}
-
-// DeleteCharacter removes a character sheet by ID and cascades references.
-func (r *Repository) DeleteCharacter(ctx context.Context, id int64) error {
-	db := r.conn()
-	_, err := db.ExecContext(ctx, `DELETE FROM characters WHERE id = ?`, id)
-	return err
-}
-
-// GetCharacterByID returns a character profile along with its linked example assets.
-func (r *Repository) GetCharacterByID(ctx context.Context, id int64) (*domain.Character, error) {
-	db := r.readConn()
-	var c domain.Character
-	var lorasStr string
-	var refImagesStr string
-	var avatarID sql.NullInt64
-
-	err := db.QueryRowContext(ctx, `
-		SELECT id, name, slug, archetype, description, trigger_words,
-		       base_positive_prompt, base_negative_prompt, recommended_checkpoint, loras_json, avatar_asset_id,
-		       reference_images_json, created_at
-		FROM characters WHERE id = ?`, id,
-	).Scan(
-		&c.ID, &c.Name, &c.Slug, &c.Archetype, &c.Description, &c.TriggerWords,
-		&c.BasePositivePrompt, &c.BaseNegativePrompt, &c.RecommendedCheckpoint, &lorasStr, &avatarID,
-		&refImagesStr, &c.CreatedAt,
-	)
-	if err != nil {
-		return nil, err
-	}
-	_ = json.Unmarshal([]byte(lorasStr), &c.LoRAs)
-	_ = json.Unmarshal([]byte(refImagesStr), &c.ReferenceImages)
-	if avatarID.Valid {
-		v := avatarID.Int64
-		c.AvatarAssetID = &v
-	}
-
-	page, err := r.QueryCatalog(ctx, domain.CatalogFilter{CharacterID: c.ID, PerPage: 100})
-	if err == nil {
-		c.Examples = page.Assets
-		c.ExampleCount = len(c.Examples)
-	}
-	return &c, nil
-}
-
-// AttachAssetToCharacter links an example asset to a character folder.
-func (r *Repository) AttachAssetToCharacter(ctx context.Context, characterID, assetID int64) error {
-	db := r.conn()
-	_, err := db.ExecContext(ctx, `INSERT OR IGNORE INTO character_examples (character_id, asset_id) VALUES (?, ?)`, characterID, assetID)
-	return err
-}
-
-// DetachAssetFromCharacter unlinks an example asset from a character folder.
-func (r *Repository) DetachAssetFromCharacter(ctx context.Context, characterID, assetID int64) error {
-	db := r.conn()
-	_, err := db.ExecContext(ctx, `DELETE FROM character_examples WHERE character_id = ? AND asset_id = ?`, characterID, assetID)
-	return err
-}
-
-// ListCharacters returns all character profiles with their example counts and reference images.
-func (r *Repository) ListCharacters(ctx context.Context) ([]domain.Character, error) {
-	db := r.readConn()
-	rows, err := db.QueryContext(ctx, `
-		SELECT c.id, c.name, c.slug, c.archetype, c.description, c.trigger_words,
-		       c.base_positive_prompt, c.base_negative_prompt, c.recommended_checkpoint, c.loras_json,
-		       c.avatar_asset_id, COALESCE(c.reference_images_json, '[]'), c.created_at, COUNT(ce.asset_id)
-		FROM characters c
-		LEFT JOIN character_examples ce ON ce.character_id = c.id
-		GROUP BY c.id
-		ORDER BY c.name ASC`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	var out []domain.Character
-	for rows.Next() {
-		var c domain.Character
-		var lorasStr string
-		var refImagesStr string
-		var avatarID sql.NullInt64
-		if err := rows.Scan(
-			&c.ID, &c.Name, &c.Slug, &c.Archetype, &c.Description, &c.TriggerWords,
-			&c.BasePositivePrompt, &c.BaseNegativePrompt, &c.RecommendedCheckpoint, &lorasStr,
-			&avatarID, &refImagesStr, &c.CreatedAt, &c.ExampleCount,
-		); err != nil {
-			return nil, err
-		}
-		_ = json.Unmarshal([]byte(lorasStr), &c.LoRAs)
-		_ = json.Unmarshal([]byte(refImagesStr), &c.ReferenceImages)
-		if avatarID.Valid {
-			v := avatarID.Int64
-			c.AvatarAssetID = &v
-		}
-		out = append(out, c)
-	}
-	return out, nil
-}
-
 // SaveDetectedFace inserts a cropped face/subject region linked to an asset.
 func (r *Repository) SaveDetectedFace(ctx context.Context, face *domain.DetectedFace) (int64, error) {
 	db := r.conn()
@@ -2066,11 +1870,11 @@ func (r *Repository) SaveDetectedFace(ctx context.Context, face *domain.Detected
 	err := db.QueryRowContext(ctx, `
 		INSERT INTO faces (
 			asset_id, bbox_x, bbox_y, bbox_w, bbox_h, crop_rel_path,
-			confidence, embedding_json, cluster_label, expression_tag, character_id
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			confidence, embedding_json, cluster_label, expression_tag
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		RETURNING id`,
 		face.AssetID, face.Box.X, face.Box.Y, face.Box.Width, face.Box.Height,
-		face.CropRelPath, face.Confidence, string(embJSON), face.ClusterLabel, face.ExpressionTag, face.CharacterID,
+		face.CropRelPath, face.Confidence, string(embJSON), face.ClusterLabel, face.ExpressionTag,
 	).Scan(&id)
 	if err != nil {
 		return 0, err
@@ -2114,10 +1918,6 @@ func (r *Repository) ListDetectedFaces(ctx context.Context, filter domain.Catalo
 		}
 		where = append(where, fmt.Sprintf(`LOWER(a.category) IN (%s)`, strings.Join(inPlaceholders, ",")))
 	}
-	if filter.CharacterID > 0 {
-		where = append(where, `f.character_id = ?`)
-		args = append(args, filter.CharacterID)
-	}
 	if filter.Cluster != "" {
 		where = append(where, `f.cluster_label = ?`)
 		args = append(args, filter.Cluster)
@@ -2156,10 +1956,9 @@ func (r *Repository) ListDetectedFaces(ctx context.Context, filter domain.Catalo
 	querySQL := fmt.Sprintf(`
 		SELECT f.id, f.asset_id, a.root_id, a.rel_path, a.positive_prompt, a.engine, a.model_name,
 		       f.bbox_x, f.bbox_y, f.bbox_w, f.bbox_h, f.crop_rel_path, f.confidence,
-		       f.cluster_label, f.expression_tag, f.character_id, COALESCE(c.name, ''), f.created_at
+		       f.cluster_label, f.expression_tag, f.created_at
 		FROM faces f
 		JOIN assets a ON a.id = f.asset_id
-		LEFT JOIN characters c ON c.id = f.character_id
 		%s
 		ORDER BY f.id DESC
 		LIMIT ? OFFSET ?`, whereClause)
@@ -2175,19 +1974,14 @@ func (r *Repository) ListDetectedFaces(ctx context.Context, filter domain.Catalo
 	for rows.Next() {
 		var f domain.DetectedFace
 		var engineStr string
-		var charID sql.NullInt64
 		if err := rows.Scan(
 			&f.ID, &f.AssetID, &f.AssetRootID, &f.AssetRelPath, &f.AssetPrompt, &engineStr, &f.AssetModel,
 			&f.Box.X, &f.Box.Y, &f.Box.Width, &f.Box.Height, &f.CropRelPath, &f.Confidence,
-			&f.ClusterLabel, &f.ExpressionTag, &charID, &f.CharacterName, &f.CreatedAt,
+			&f.ClusterLabel, &f.ExpressionTag, &f.CreatedAt,
 		); err != nil {
 			return nil, 0, err
 		}
 		f.AssetEngine = domain.EngineType(engineStr)
-		if charID.Valid {
-			v := charID.Int64
-			f.CharacterID = &v
-		}
 		out = append(out, f)
 	}
 	return out, total, nil
@@ -2228,10 +2022,6 @@ func (r *Repository) ListFaceClusters(ctx context.Context, filter domain.Catalog
 		}
 		where = append(where, fmt.Sprintf(`LOWER(a.category) IN (%s)`, strings.Join(inPlaceholders, ",")))
 	}
-	if filter.CharacterID > 0 {
-		where = append(where, `f.character_id = ?`)
-		args = append(args, filter.CharacterID)
-	}
 	if filter.Engine != "" {
 		where = append(where, `a.engine = ?`)
 		args = append(args, filter.Engine)
@@ -2245,22 +2035,17 @@ func (r *Repository) ListFaceClusters(ctx context.Context, filter domain.Catalog
 	query := fmt.Sprintf(`
 		SELECT rf.cluster_label,
 		       rf.crop_rel_path,
-		       rf.character_id,
-		       rf.char_name,
 		       stats.face_count,
 		       stats.asset_count
 		FROM (
 			SELECT f.cluster_label,
 			       f.crop_rel_path,
-			       f.character_id,
-			       COALESCE(c.name, '') AS char_name,
 			       ROW_NUMBER() OVER (
 			           PARTITION BY f.cluster_label
 			           ORDER BY (f.bbox_w * f.bbox_h) DESC, f.confidence DESC, f.id ASC
 			       ) AS rn
 			FROM faces f
 			JOIN assets a ON a.id = f.asset_id
-			LEFT JOIN characters c ON c.id = f.character_id
 			%s
 		) rf
 		JOIN (
@@ -2286,20 +2071,13 @@ func (r *Repository) ListFaceClusters(ctx context.Context, filter domain.Catalog
 	var clusters []domain.FaceCluster
 	for rows.Next() {
 		var fc domain.FaceCluster
-		var charID sql.NullInt64
 		if err := rows.Scan(
 			&fc.Label,
 			&fc.BestCropPath,
-			&charID,
-			&fc.CharacterName,
 			&fc.FaceCount,
 			&fc.AssetCount,
 		); err != nil {
 			return nil, err
-		}
-		if charID.Valid {
-			v := charID.Int64
-			fc.CharacterID = &v
 		}
 		clusters = append(clusters, fc)
 	}
@@ -2432,54 +2210,6 @@ func (r *Repository) getGroupsForAsset(ctx context.Context, assetID int64) ([]do
 	return out, nil
 }
 
-func (r *Repository) getCharactersForAsset(ctx context.Context, assetID int64) ([]domain.Character, error) {
-	db := r.readConn()
-	rows, err := db.QueryContext(ctx, `
-		SELECT c.id, c.name, c.slug, c.archetype, c.trigger_words
-		FROM characters c
-		JOIN character_examples ce ON ce.character_id = c.id
-		WHERE ce.asset_id = ?`, assetID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []domain.Character
-	for rows.Next() {
-		var c domain.Character
-		if err := rows.Scan(&c.ID, &c.Name, &c.Slug, &c.Archetype, &c.TriggerWords); err == nil {
-			out = append(out, c)
-		}
-	}
-	return out, nil
-}
-
-func (r *Repository) getCharactersForAssets(ctx context.Context, assetIDs []int64) (map[int64][]domain.Character, error) {
-	out := make(map[int64][]domain.Character)
-	if len(assetIDs) == 0 {
-		return out, nil
-	}
-	db := r.readConn()
-	inClause, args := assetIDPlaceholders(assetIDs)
-	query := fmt.Sprintf(`
-		SELECT ce.asset_id, c.id, c.name, c.slug, c.archetype, c.trigger_words
-		FROM characters c
-		JOIN character_examples ce ON ce.character_id = c.id
-		WHERE ce.asset_id IN (%s)`, inClause)
-	rows, err := db.QueryContext(ctx, query, args...)
-	if err != nil {
-		return out, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var aid int64
-		var c domain.Character
-		if err := rows.Scan(&aid, &c.ID, &c.Name, &c.Slug, &c.Archetype, &c.TriggerWords); err == nil {
-			out[aid] = append(out[aid], c)
-		}
-	}
-	return out, nil
-}
-
 func (r *Repository) getFacesForAsset(ctx context.Context, assetID int64) ([]domain.DetectedFace, error) {
 	db := r.readConn()
 	rows, err := db.QueryContext(ctx, `
@@ -2540,7 +2270,7 @@ func (r *Repository) distinctStrings(ctx context.Context, query string) ([]strin
 	return out, nil
 }
 
-func (r *Repository) collectTriggerWords(ctx context.Context, chars []domain.Character) []string {
+func (r *Repository) collectTriggerWords(ctx context.Context) []string {
 	var out []string
 	seen := make(map[string]bool)
 	addToken := func(tok string) {
@@ -2552,12 +2282,6 @@ func (r *Repository) collectTriggerWords(ctx context.Context, chars []domain.Cha
 		if !seen[key] {
 			seen[key] = true
 			out = append(out, tok)
-		}
-	}
-
-	for _, c := range chars {
-		for _, part := range strings.Split(c.TriggerWords, ",") {
-			addToken(part)
 		}
 	}
 
@@ -2853,10 +2577,9 @@ func (r *Repository) ListFacesWithEmbeddings(ctx context.Context) ([]domain.Dete
 	rows, err := db.QueryContext(ctx, `
 		SELECT f.id, f.asset_id, a.root_id, a.rel_path, a.positive_prompt, a.engine, a.model_name,
 		       f.bbox_x, f.bbox_y, f.bbox_w, f.bbox_h, f.crop_rel_path, f.confidence,
-		       f.cluster_label, f.expression_tag, f.character_id, COALESCE(c.name, ''), f.embedding_json, f.created_at
+		       f.cluster_label, f.expression_tag, f.embedding_json, f.created_at
 		FROM faces f
 		JOIN assets a ON a.id = f.asset_id
-		LEFT JOIN characters c ON c.id = f.character_id
 		WHERE f.embedding_json != '' AND f.embedding_json != '[]'
 		ORDER BY f.id ASC`)
 	if err != nil {
@@ -2868,47 +2591,31 @@ func (r *Repository) ListFacesWithEmbeddings(ctx context.Context) ([]domain.Dete
 	for rows.Next() {
 		var f domain.DetectedFace
 		var engineStr, embJSON string
-		var charID sql.NullInt64
 		if err := rows.Scan(
 			&f.ID, &f.AssetID, &f.AssetRootID, &f.AssetRelPath, &f.AssetPrompt, &engineStr, &f.AssetModel,
 			&f.Box.X, &f.Box.Y, &f.Box.Width, &f.Box.Height, &f.CropRelPath, &f.Confidence,
-			&f.ClusterLabel, &f.ExpressionTag, &charID, &f.CharacterName, &embJSON, &f.CreatedAt,
+			&f.ClusterLabel, &f.ExpressionTag, &embJSON, &f.CreatedAt,
 		); err != nil {
 			return nil, err
 		}
 		f.AssetEngine = domain.EngineType(engineStr)
-		if charID.Valid {
-			v := charID.Int64
-			f.CharacterID = &v
-		}
 		_ = json.Unmarshal([]byte(embJSON), &f.Embedding)
 		out = append(out, f)
 	}
 	return out, nil
 }
 
-// UpdateFaceCluster sets the cluster label and optional linked character for a detected face.
-func (r *Repository) UpdateFaceCluster(ctx context.Context, faceID int64, clusterLabel string, characterID *int64) error {
+// UpdateFaceCluster sets the cluster label for a detected face.
+func (r *Repository) UpdateFaceCluster(ctx context.Context, faceID int64, clusterLabel string) error {
 	db := r.conn()
-	_, err := db.ExecContext(ctx, `
-		UPDATE faces SET cluster_label = ?, character_id = ? WHERE id = ?`,
-		clusterLabel, characterID, faceID)
+	_, err := db.ExecContext(ctx, `UPDATE faces SET cluster_label = ? WHERE id = ?`, clusterLabel, faceID)
 	return err
 }
 
-// RenameFaceCluster updates all face records sharing an old cluster label to a new label,
-// optionally linking them to a Character record.
-func (r *Repository) RenameFaceCluster(ctx context.Context, oldLabel, newLabel string, characterID *int64) error {
+// RenameFaceCluster updates all face records sharing an old cluster label to a new label.
+func (r *Repository) RenameFaceCluster(ctx context.Context, oldLabel, newLabel string) error {
 	db := r.conn()
-	if characterID != nil && *characterID > 0 {
-		_, err := db.ExecContext(ctx, `
-			UPDATE faces SET cluster_label = ?, character_id = ? WHERE cluster_label = ?`,
-			newLabel, *characterID, oldLabel)
-		return err
-	}
-	_, err := db.ExecContext(ctx, `
-		UPDATE faces SET cluster_label = ? WHERE cluster_label = ?`,
-		newLabel, oldLabel)
+	_, err := db.ExecContext(ctx, `UPDATE faces SET cluster_label = ? WHERE cluster_label = ?`, newLabel, oldLabel)
 	return err
 }
 

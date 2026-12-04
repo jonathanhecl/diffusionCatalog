@@ -23,7 +23,7 @@ import (
 	"github.com/jonathanhecl/diffusionCatalog/internal/domain"
 )
 
-// CatalogService coordinates catalog querying, agnostic tagging, grouping, character sheets,
+// CatalogService coordinates catalog querying, agnostic tagging, grouping,
 // multi-root media folders, per-folder .diffusion-catalog.json manifests, runtime DB switching,
 // and Ollama / oMLX prompt generation (Vision, Image2Prompt, Text2Prompt).
 type CatalogService struct {
@@ -67,31 +67,9 @@ func (s *CatalogService) triggerBackgroundAIRefresh() {
 	}()
 }
 
-// SetCacheDir sets the runtime cache directory for resolving stored crops and character reference assets.
+// SetCacheDir sets the runtime cache directory for resolving stored crops and cache assets.
 func (s *CatalogService) SetCacheDir(cacheDir string) {
 	s.cacheDir = cacheDir
-}
-
-// ResolveRefImageAbsPath converts a web URL like /cache/characters/xxx.png or relative path to a local absolute disk path.
-func (s *CatalogService) ResolveRefImageAbsPath(refPath string) string {
-	refPath = strings.TrimSpace(refPath)
-	if strings.HasPrefix(refPath, "data:image/") || strings.HasPrefix(refPath, "base64:") {
-		return refPath
-	}
-	if strings.HasPrefix(refPath, "/cache/") {
-		rel := strings.TrimPrefix(refPath, "/cache/")
-		if s.cacheDir != "" {
-			return filepath.Join(s.cacheDir, filepath.FromSlash(rel))
-		}
-		return filepath.Join(".cache", filepath.FromSlash(rel))
-	}
-	if filepath.IsAbs(refPath) {
-		return refPath
-	}
-	if s.cacheDir != "" {
-		return filepath.Join(s.cacheDir, filepath.FromSlash(refPath))
-	}
-	return filepath.Join(".cache", filepath.FromSlash(refPath))
 }
 
 // CurrentDBPath returns the active global SQLite database path.
@@ -365,15 +343,14 @@ func (s *CatalogService) GetAdjacentAssetIDs(ctx context.Context, id int64, filt
 	return s.repo.GetAdjacentAssetIDs(ctx, id, filter)
 }
 
-// RelatedAssetsBundle holds related assets sharing the same Category, Character, or Group as a selected asset.
+// RelatedAssetsBundle holds related assets sharing the same Category, Group, or Checkpoint Model as a selected asset.
 type RelatedAssetsBundle struct {
-	SameCategory  []domain.MediaAsset
-	SameCharacter []domain.MediaAsset
-	SameGroup     []domain.MediaAsset
-	SameModel     []domain.MediaAsset
+	SameCategory []domain.MediaAsset
+	SameGroup    []domain.MediaAsset
+	SameModel    []domain.MediaAsset
 }
 
-// GetRelatedAssets finds other cataloged assets that share the same Category, Character, Group, or Checkpoint Model.
+// GetRelatedAssets finds other cataloged assets that share the same Category, Group, or Checkpoint Model.
 func (s *CatalogService) GetRelatedAssets(ctx context.Context, asset *domain.MediaAsset) RelatedAssetsBundle {
 	var b RelatedAssetsBundle
 	if asset == nil {
@@ -396,11 +373,6 @@ func (s *CatalogService) GetRelatedAssets(ctx context.Context, asset *domain.Med
 	if asset.Category != "" {
 		if p, err := s.repo.QueryCatalog(ctx, domain.CatalogFilter{Category: asset.Category, PerPage: 12}); err == nil && p != nil {
 			b.SameCategory = excludeSelf(p.Assets, 8)
-		}
-	}
-	if len(asset.Characters) > 0 {
-		if p, err := s.repo.QueryCatalog(ctx, domain.CatalogFilter{CharacterID: asset.Characters[0].ID, PerPage: 12}); err == nil && p != nil {
-			b.SameCharacter = excludeSelf(p.Assets, 8)
 		}
 	}
 	if len(asset.Groups) > 0 {
@@ -511,88 +483,19 @@ func (s *CatalogService) ListGroups(ctx context.Context) ([]domain.Group, error)
 	return s.repo.ListGroups(ctx)
 }
 
-// CreateCharacter creates a character/concept folder with its canonical prompts and optional example asset.
-func (s *CatalogService) CreateCharacter(ctx context.Context, c *domain.Character, exampleAssetID int64) (int64, error) {
-	if exampleAssetID > 0 && c.AvatarAssetID == nil {
-		c.AvatarAssetID = &exampleAssetID
-	}
-	cid, err := s.repo.CreateCharacter(ctx, c)
-	if err != nil {
-		return 0, err
-	}
-	if exampleAssetID > 0 {
-		_ = s.repo.AttachAssetToCharacter(ctx, cid, exampleAssetID)
-	}
-	return cid, nil
-}
-
-// UpdateCharacter updates an existing character sheet details and reference images.
-func (s *CatalogService) UpdateCharacter(ctx context.Context, c *domain.Character) error {
-	return s.repo.UpdateCharacter(ctx, c)
-}
-
-// DeleteCharacter removes a character sheet by ID and unlinks its media references.
-func (s *CatalogService) DeleteCharacter(ctx context.Context, id int64) error {
-	return s.repo.DeleteCharacter(ctx, id)
-}
-
-// AssignAssetToCharacter links an asset as a reference example for a character.
-func (s *CatalogService) AssignAssetToCharacter(ctx context.Context, characterID, assetID int64) error {
-	return s.repo.AttachAssetToCharacter(ctx, characterID, assetID)
-}
-
-// RemoveAssetFromCharacter detaches an example asset from a character folder.
-func (s *CatalogService) RemoveAssetFromCharacter(ctx context.Context, characterID, assetID int64) error {
-	return s.repo.DetachAssetFromCharacter(ctx, characterID, assetID)
-}
-
-// GetCharacter retrieves a character profile and its example gallery.
-func (s *CatalogService) GetCharacter(ctx context.Context, id int64) (*domain.Character, error) {
-	return s.repo.GetCharacterByID(ctx, id)
-}
-
-// ListCharacters returns all character profiles.
-func (s *CatalogService) ListCharacters(ctx context.Context) ([]domain.Character, error) {
-	return s.repo.ListCharacters(ctx)
-}
-
-func (s *CatalogService) RenameFaceCluster(ctx context.Context, oldLabel, newLabel string, createCharacter bool) error {
+func (s *CatalogService) RenameFaceCluster(ctx context.Context, oldLabel, newLabel string) error {
 	oldLabel = strings.TrimSpace(oldLabel)
 	newLabel = strings.TrimSpace(newLabel)
 	if oldLabel == "" || newLabel == "" {
 		return fmt.Errorf("cluster names cannot be empty")
 	}
-
-	var charID *int64
-	if createCharacter {
-		chars, _ := s.repo.ListCharacters(ctx)
-		for _, c := range chars {
-			if strings.EqualFold(c.Name, newLabel) {
-				id := c.ID
-				charID = &id
-				break
-			}
-		}
-		if charID == nil {
-			slug := strings.ToLower(strings.ReplaceAll(newLabel, " ", "-"))
-			id, err := s.repo.CreateCharacter(ctx, &domain.Character{
-				Name:      newLabel,
-				Slug:      slug,
-				Archetype: "Subject",
-			})
-			if err == nil {
-				charID = &id
-			}
-		}
-	}
-
-	return s.repo.RenameFaceCluster(ctx, oldLabel, newLabel, charID)
+	return s.repo.RenameFaceCluster(ctx, oldLabel, newLabel)
 }
 
 // DetachFaceFromCluster moves a single face out of its current group into a new standalone identity.
 func (s *CatalogService) DetachFaceFromCluster(ctx context.Context, faceID int64) error {
 	newLabel := fmt.Sprintf("Identity #%d", faceID)
-	return s.repo.UpdateFaceCluster(ctx, faceID, newLabel, nil)
+	return s.repo.UpdateFaceCluster(ctx, faceID, newLabel)
 }
 
 // GetSettings retrieves application and Ollama model routing settings.
@@ -868,17 +771,17 @@ func (s *CatalogService) probeAIBackends(ctx context.Context) AIBackendStatus {
 	return st
 }
 
-// ListGeneratedPrompts returns stored prompts generated from assets or characters.
-func (s *CatalogService) ListGeneratedPrompts(ctx context.Context, assetID, characterID int64, limit int) ([]domain.GeneratedPrompt, error) {
-	return s.repo.ListGeneratedPrompts(ctx, assetID, characterID, limit)
+// ListGeneratedPrompts returns stored prompts generated from assets or prompt studio.
+func (s *CatalogService) ListGeneratedPrompts(ctx context.Context, assetID int64, limit int) ([]domain.GeneratedPrompt, error) {
+	return s.repo.ListGeneratedPrompts(ctx, assetID, limit)
 }
 
 // ClearGeneratedPrompts deletes recorded prompts from storage.
-func (s *CatalogService) ClearGeneratedPrompts(ctx context.Context, assetID, characterID int64) error {
+func (s *CatalogService) ClearGeneratedPrompts(ctx context.Context, assetID int64) error {
 	if s.repo == nil {
 		return nil
 	}
-	return s.repo.ClearGeneratedPrompts(ctx, assetID, characterID)
+	return s.repo.ClearGeneratedPrompts(ctx, assetID)
 }
 
 // ResolveExecutionRoute resolves the provider, model, baseURL, and thinking level for a prompt generation task,
@@ -937,18 +840,18 @@ func resolveExecutionRoute(cfg domain.AppSettings, defaultProvider domain.AIProv
 
 // RunImage2Prompt runs the configured Ollama or oMLX Image2Prompt (or Remix Text2Prompt) on an asset
 // using the selected generator profile's system prompt (e.g., flux, krea2, moss, minimaxh3), selected model LoRAs,
-// optional contextual knowledge snippets, optional character/scene direction, and optional quick model/thinking overrides.
-func (s *CatalogService) RunImage2Prompt(ctx context.Context, assetID int64, profileSlug, mode, userHint string, characterID int64, loraIDs []int64, knowledgeIDs []int64, override domain.PromptExecutionOverride, saveToAsset bool, frameImagePath string) (string, float64, error) {
-	return s.runImage2Prompt(ctx, assetID, profileSlug, mode, "", false, userHint, characterID, loraIDs, knowledgeIDs, override, saveToAsset, frameImagePath)
+// optional contextual knowledge snippets, and optional quick model/thinking overrides.
+func (s *CatalogService) RunImage2Prompt(ctx context.Context, assetID int64, profileSlug, mode, userHint string, loraIDs []int64, knowledgeIDs []int64, override domain.PromptExecutionOverride, saveToAsset bool, frameImagePath string) (string, float64, error) {
+	return s.runImage2Prompt(ctx, assetID, profileSlug, mode, "", false, userHint, loraIDs, knowledgeIDs, override, saveToAsset, frameImagePath)
 }
 
 // RunImage2PromptWithCaption runs Image2Prompt or Remix using an explicit (editable or cleared)
 // original caption separated from the user request.
-func (s *CatalogService) RunImage2PromptWithCaption(ctx context.Context, assetID int64, profileSlug, mode, originalCaption, userHint string, characterID int64, loraIDs []int64, knowledgeIDs []int64, override domain.PromptExecutionOverride, saveToAsset bool, frameImagePath string) (string, float64, error) {
-	return s.runImage2Prompt(ctx, assetID, profileSlug, mode, originalCaption, true, userHint, characterID, loraIDs, knowledgeIDs, override, saveToAsset, frameImagePath)
+func (s *CatalogService) RunImage2PromptWithCaption(ctx context.Context, assetID int64, profileSlug, mode, originalCaption, userHint string, loraIDs []int64, knowledgeIDs []int64, override domain.PromptExecutionOverride, saveToAsset bool, frameImagePath string) (string, float64, error) {
+	return s.runImage2Prompt(ctx, assetID, profileSlug, mode, originalCaption, true, userHint, loraIDs, knowledgeIDs, override, saveToAsset, frameImagePath)
 }
 
-func (s *CatalogService) runImage2Prompt(ctx context.Context, assetID int64, profileSlug, mode, originalCaption string, hasOriginalCaption bool, userHint string, characterID int64, loraIDs []int64, knowledgeIDs []int64, override domain.PromptExecutionOverride, saveToAsset bool, frameImagePath string) (string, float64, error) {
+func (s *CatalogService) runImage2Prompt(ctx context.Context, assetID int64, profileSlug, mode, originalCaption string, hasOriginalCaption bool, userHint string, loraIDs []int64, knowledgeIDs []int64, override domain.PromptExecutionOverride, saveToAsset bool, frameImagePath string) (string, float64, error) {
 	if s.ollama == nil {
 		return "", 0, fmt.Errorf("AI provider is not initialized")
 	}
@@ -969,8 +872,8 @@ func (s *CatalogService) runImage2Prompt(ctx context.Context, assetID int64, pro
 		effectiveCaption = strings.TrimSpace(asset.Metadata.PositivePrompt)
 	}
 
-	// If no asset, no attached image or video frame, and no character specified, delegate to Text2Prompt
-	if asset == nil && frameImagePath == "" && characterID <= 0 {
+	// If no asset and no attached image or video frame, delegate to Text2Prompt
+	if asset == nil && frameImagePath == "" {
 		concept := strings.TrimSpace(userHint)
 		if effectiveCaption != "" {
 			if concept != "" {
@@ -995,40 +898,10 @@ func (s *CatalogService) runImage2Prompt(ctx context.Context, assetID int64, pro
 		sysPrompt = prof.SystemPrompt
 	}
 
-	// Build rich context combining editable original caption, optional character sheet, selected LoRA docs, knowledge directives, and USER REQUEST
+	// Build rich context combining editable original caption, selected LoRA docs, knowledge directives, and USER REQUEST
 	var contextParts []string
 	if effectiveCaption != "" {
 		contextParts = append(contextParts, effectiveCaption)
-	}
-	var charPtr *int64
-	var charRefImages []string
-	if characterID > 0 {
-		if ch, err := s.repo.GetCharacterByID(ctx, characterID); err == nil && ch != nil {
-			cid := ch.ID
-			charPtr = &cid
-			var charBlock strings.Builder
-			charBlock.WriteString(fmt.Sprintf("Target Character Sheet: %s\n", ch.Name))
-			if strings.TrimSpace(ch.Description) != "" {
-				charBlock.WriteString(fmt.Sprintf("Physical & Facial Description: %s\n", strings.TrimSpace(ch.Description)))
-			}
-			if strings.TrimSpace(ch.TriggerWords) != "" {
-				charBlock.WriteString(fmt.Sprintf("Trigger Words: %s\n", strings.TrimSpace(ch.TriggerWords)))
-			}
-			charBlock.WriteString("\nCHARACTER REPLACEMENT DIRECTIVE:\n")
-			charBlock.WriteString("1. If modifying an existing scene image or prompt, replace the primary subject/person with this character.\n")
-			charBlock.WriteString("2. Transfer their physical features, facial structure, hair, build, and identity traits.\n")
-			charBlock.WriteString("3. PRESERVE THE SCENE: Strictly maintain the scene's composition, environment, camera perspective, lighting, and action/pose from the original scene.\n")
-			charBlock.WriteString("4. PRESERVE WARDROBE: Maintain the original clothing/wardrobe from the scene image/prompt unless explicitly requested otherwise.\n")
-			if len(ch.ReferenceImages) > 0 {
-				charBlock.WriteString(fmt.Sprintf("5. %d visual reference portrait(s) of this character are attached. Image 1 is the base scene. Subsequent images are character references.\n", len(ch.ReferenceImages)))
-				for _, rImg := range ch.ReferenceImages {
-					if abs := s.ResolveRefImageAbsPath(rImg); abs != "" {
-						charRefImages = append(charRefImages, abs)
-					}
-				}
-			}
-			contextParts = append(contextParts, charBlock.String())
-		}
 	}
 	if loraDoc := s.buildLoRAContextBlock(ctx, profileSlug, loraIDs); loraDoc != "" {
 		contextParts = append(contextParts, loraDoc)
@@ -1061,13 +934,13 @@ func (s *CatalogService) runImage2Prompt(ctx context.Context, assetID int64, pro
 	}
 
 	if mode == "remix" {
-		// Remix via Text2Prompt model using the extracted prompt + character + direction
+		// Remix via Text2Prompt model using the extracted prompt + direction
 		defProv, defMod, defThink := cfg.GetRemixDefaults()
 		var baseURL string
 		usedProvider, usedModel, baseURL, usedThink = resolveExecutionRoute(
 			cfg, defProv, defMod, defThink, override,
 		)
-		promptInstruction := "Transform the following reference asset and scene direction into a final generation prompt for target engine '" + profileSlug + "'. Preserve any mandatory character trigger words if present:\n\n" + combinedHint
+		promptInstruction := "Transform the following reference asset and scene direction into a final generation prompt for target engine '" + profileSlug + "':\n\n" + combinedHint
 		if strings.TrimSpace(combinedHint) == "" {
 			promptInstruction = "Generate a rich, detailed, high-quality generation prompt for target engine '" + profileSlug + "'."
 		}
@@ -1091,17 +964,7 @@ func (s *CatalogService) runImage2Prompt(ctx context.Context, assetID int64, pro
 			return "", 0, fmt.Errorf("no media asset or image provided for vision analysis")
 		}
 
-		var images []string
-		images = append(images, absPath)
-		if len(charRefImages) > 0 {
-			images = append(images, charRefImages...)
-		}
-
-		if len(images) > 1 {
-			generated, err = s.ollama.ImagesToPrompt(ctx, usedProvider, baseURL, apiKey, usedModel, sysPrompt, images, combinedHint, usedThink)
-		} else {
-			generated, err = s.ollama.ImageToPrompt(ctx, usedProvider, baseURL, apiKey, usedModel, sysPrompt, absPath, combinedHint, usedThink)
-		}
+		generated, err = s.ollama.ImageToPrompt(ctx, usedProvider, baseURL, apiKey, usedModel, sysPrompt, absPath, combinedHint, usedThink)
 		if err != nil {
 			return "", 0, err
 		}
@@ -1116,7 +979,6 @@ func (s *CatalogService) runImage2Prompt(ctx context.Context, assetID int64, pro
 		}
 		_, _ = s.repo.SaveGeneratedPrompt(ctx, &domain.GeneratedPrompt{
 			AssetID:           aid,
-			CharacterID:       charPtr,
 			TargetProfileSlug: profileSlug,
 			SceneDirection:    strings.TrimSpace(userHint),
 			OutputPrompt:      generated,
@@ -1133,133 +995,6 @@ func (s *CatalogService) runImage2Prompt(ctx context.Context, assetID int64, pro
 		absPath := s.ResolveAssetAbsPath(ctx, asset)
 		_ = metadata.WritePromptSidecarTXT(absPath, asset.Metadata)
 	}
-	return generated, durationSec, nil
-}
-
-// RunCharacterPrompt synthesizes a new prompt for a specific Character in a given scene, movie style, or action
-// tailored to a target generator profile (e.g., flux, krea2, qwen-image, moss, minimaxh3 video), optional model-specific LoRAs, optional contextual knowledge snippets, and optional quick model/thinking overrides.
-func (s *CatalogService) RunCharacterPrompt(ctx context.Context, characterID int64, profileSlug, sceneDirection string, refAssetID int64, loraIDs []int64, knowledgeIDs []int64, override domain.PromptExecutionOverride) (string, float64, error) {
-	if s.ollama == nil {
-		return "", 0, fmt.Errorf("AI provider is not initialized")
-	}
-	startTime := time.Now()
-	ch, err := s.repo.GetCharacterByID(ctx, characterID)
-	if err != nil {
-		return "", 0, fmt.Errorf("character not found: %w", err)
-	}
-	cfg, err := s.repo.GetSettings(ctx)
-	if err != nil {
-		return "", 0, err
-	}
-	if profileSlug == "" {
-		profileSlug = cfg.DefaultTargetGenerator
-	}
-
-	var sysPrompt string
-	if prof, err := s.repo.GetPromptProfileBySlug(ctx, profileSlug); err == nil && prof != nil {
-		sysPrompt = prof.SystemPrompt
-	}
-
-	loraBlock := s.buildLoRAContextBlock(ctx, profileSlug, loraIDs)
-	knowledgeBlock := s.buildKnowledgeContextBlock(ctx, knowledgeIDs)
-
-	var specBuilder strings.Builder
-	specBuilder.WriteString(fmt.Sprintf("Character Sheet: %s\n", ch.Name))
-	if strings.TrimSpace(ch.Description) != "" {
-		specBuilder.WriteString(fmt.Sprintf("- Physical & Facial Description: %s\n", strings.TrimSpace(ch.Description)))
-	}
-	if strings.TrimSpace(ch.TriggerWords) != "" {
-		specBuilder.WriteString(fmt.Sprintf("- Trigger Words: %s\n", strings.TrimSpace(ch.TriggerWords)))
-	}
-	if loraBlock != "" {
-		specBuilder.WriteString("\n" + loraBlock + "\n")
-	}
-	if knowledgeBlock != "" {
-		specBuilder.WriteString("\n" + knowledgeBlock + "\n")
-	}
-	specBuilder.WriteString(fmt.Sprintf("\nRequested Scene / Movie / Action Direction:\n%s\n", strings.TrimSpace(sceneDirection)))
-	specBuilder.WriteString(fmt.Sprintf("\nCRITICAL PROMPT SYNTHESIS INSTRUCTIONS:\n- Write a complete, production-ready generation prompt for '%s'.\n- Transfer this character's facial features and physical traits.\n- PRESERVE SCENE & WARDROBE: If replacing or modifying an existing scene/subject, strictly preserve the original scene's environment, composition, camera perspective, lighting, and clothing/wardrobe unless explicitly instructed otherwise.\n- Output only the final prompt.", profileSlug))
-
-	charSpec := specBuilder.String()
-
-	var charRefImages []string
-	for _, rImg := range ch.ReferenceImages {
-		if abs := s.ResolveRefImageAbsPath(rImg); abs != "" {
-			charRefImages = append(charRefImages, abs)
-		}
-	}
-
-	var generated string
-	var usedProvider domain.AIProviderType
-	var usedModel string
-	var usedThink string
-	var assetPtr *int64
-
-	apiKey := cfg.OpenAIAPIKey
-	if apiKey == "" {
-		apiKey = cfg.OMLXAPIKey
-	}
-
-	if refAssetID > 0 {
-		if refAsset, err := s.repo.GetAssetByID(ctx, refAssetID); err == nil && refAsset != nil {
-			aid := refAsset.ID
-			assetPtr = &aid
-			defProv, defMod, defThink := cfg.GetRemixDefaults()
-			var baseURL string
-			usedProvider, usedModel, baseURL, usedThink = resolveExecutionRoute(cfg, defProv, defMod, defThink, override)
-			absPath := s.ResolveAssetAbsPath(ctx, refAsset)
-
-			var images []string
-			images = append(images, absPath)
-			images = append(images, charRefImages...)
-
-			if len(images) > 1 {
-				generated, err = s.ollama.ImagesToPrompt(ctx, usedProvider, baseURL, apiKey, usedModel, sysPrompt, images, charSpec, usedThink)
-			} else {
-				generated, err = s.ollama.ImageToPrompt(ctx, usedProvider, baseURL, apiKey, usedModel, sysPrompt, absPath, charSpec, usedThink)
-			}
-			if err != nil {
-				return "", 0, err
-			}
-		}
-	} else if len(charRefImages) > 0 && (override.Provider != "" || cfg.VisionProvider != "") {
-		// No reference scene asset, but character has reference photos and vision model is available
-		defProv, defMod, defThink := cfg.GetRemixDefaults()
-		var baseURL string
-		usedProvider, usedModel, baseURL, usedThink = resolveExecutionRoute(cfg, defProv, defMod, defThink, override)
-		if strings.Contains(strings.ToLower(usedModel), "vl") || strings.Contains(strings.ToLower(usedModel), "vision") || strings.Contains(strings.ToLower(usedModel), "llava") {
-			generated, _ = s.ollama.ImagesToPrompt(ctx, usedProvider, baseURL, apiKey, usedModel, sysPrompt, charRefImages, charSpec, usedThink)
-		}
-	}
-
-	if generated == "" {
-		defProv, defMod, defThink := cfg.GetStudioDefaults()
-		var baseURL string
-		usedProvider, usedModel, baseURL, usedThink = resolveExecutionRoute(
-			cfg, defProv, defMod, defThink, override,
-		)
-		generated, err = s.ollama.TextToPrompt(ctx, usedProvider, baseURL, apiKey, usedModel, sysPrompt, charSpec, usedThink)
-		if err != nil {
-			return "", 0, err
-		}
-	}
-
-	durationSec := time.Since(startTime).Seconds()
-
-	if generated != "" {
-		cid := ch.ID
-		_, _ = s.repo.SaveGeneratedPrompt(ctx, &domain.GeneratedPrompt{
-			AssetID:           assetPtr,
-			CharacterID:       &cid,
-			TargetProfileSlug: profileSlug,
-			SceneDirection:    strings.TrimSpace(sceneDirection),
-			OutputPrompt:      generated,
-			Provider:          usedProvider,
-			ModelName:         fmt.Sprintf("%s (think:%s)", usedModel, usedThink),
-			DurationSec:       durationSec,
-		})
-	}
-
 	return generated, durationSec, nil
 }
 
@@ -1361,7 +1096,6 @@ type SceneElementDTO struct {
 	Name        string                 `json:"name,omitempty"`
 	Label       string                 `json:"label,omitempty"`
 	PropType    string                 `json:"propType,omitempty"`
-	CharacterID int64                  `json:"characterId,omitempty"`
 	X           float64                `json:"x"`
 	Y           float64                `json:"y"`
 	Width       float64                `json:"width,omitempty"`
@@ -1582,12 +1316,6 @@ func (s *CatalogService) CompileSceneDirectorManifest(ctx context.Context, scene
 			}
 			if charName == "" {
 				charName = "Person / Character"
-			}
-
-			if el.CharacterID > 0 {
-				if char, err := s.repo.GetCharacterByID(ctx, el.CharacterID); err == nil && char != nil {
-					charName = fmt.Sprintf("%s (Trigger: %s)", char.Name, char.TriggerWords)
-				}
 			}
 
 			scaleDesc := ""

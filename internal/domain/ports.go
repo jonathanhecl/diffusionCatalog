@@ -23,7 +23,6 @@ type CatalogFilter struct {
 	ModelName         string
 	MediaType         string
 	GroupID           int64
-	CharacterID       int64
 	TagNames          []string
 	FaceMode          bool
 	Cluster           string
@@ -48,7 +47,6 @@ func (f CatalogFilter) HasActiveFilters() bool {
 		f.ModelName != "" ||
 		f.MediaType != "" ||
 		f.GroupID > 0 ||
-		f.CharacterID > 0 ||
 		len(f.TagNames) > 0 ||
 		len(f.EmbeddingAssetIDs) > 0 ||
 		f.FaceMode ||
@@ -134,9 +132,6 @@ func (f CatalogFilter) QueryValues() url.Values {
 	if f.GroupID > 0 {
 		v.Set("group_id", strconv.FormatInt(f.GroupID, 10))
 	}
-	if f.CharacterID > 0 {
-		v.Set("character_id", strconv.FormatInt(f.CharacterID, 10))
-	}
 	for _, tag := range f.TagNames {
 		t := strings.TrimSpace(tag)
 		if t != "" {
@@ -201,8 +196,6 @@ func (f CatalogFilter) FilterWithoutField(field string) CatalogFilter {
 	switch field {
 	case "group_id":
 		cp.GroupID = 0
-	case "character_id":
-		cp.CharacterID = 0
 	case "category":
 		cp.Category = ""
 		cp.Categories = nil
@@ -395,7 +388,6 @@ type CatalogPage struct {
 	Engines           []string
 	Models            []string
 	Groups            []Group
-	Characters        []Character
 }
 
 // CatalogRepository defines the persistence port for SQLite.
@@ -441,20 +433,12 @@ type CatalogRepository interface {
 	DetachAssetFromGroup(ctx context.Context, groupID, assetID int64) error
 	ListGroups(ctx context.Context) ([]Group, error)
 
-	CreateCharacter(ctx context.Context, char *Character) (int64, error)
-	UpdateCharacter(ctx context.Context, char *Character) error
-	DeleteCharacter(ctx context.Context, id int64) error
-	GetCharacterByID(ctx context.Context, id int64) (*Character, error)
-	AttachAssetToCharacter(ctx context.Context, characterID, assetID int64) error
-	DetachAssetFromCharacter(ctx context.Context, characterID, assetID int64) error
-	ListCharacters(ctx context.Context) ([]Character, error)
-
 	SaveDetectedFace(ctx context.Context, face *DetectedFace) (int64, error)
 	ListDetectedFaces(ctx context.Context, filter CatalogFilter) ([]DetectedFace, int, error)
 	ListFaceClusters(ctx context.Context, filter CatalogFilter) ([]FaceCluster, error)
 	ListFacesWithEmbeddings(ctx context.Context) ([]DetectedFace, error)
-	UpdateFaceCluster(ctx context.Context, faceID int64, clusterLabel string, characterID *int64) error
-	RenameFaceCluster(ctx context.Context, oldLabel, newLabel string, characterID *int64) error
+	UpdateFaceCluster(ctx context.Context, faceID int64, clusterLabel string) error
+	RenameFaceCluster(ctx context.Context, oldLabel, newLabel string) error
 	DeleteFacesForAsset(ctx context.Context, assetID int64) error
 
 	ListAssetsMissingMetadata(ctx context.Context) ([]MediaAsset, error)
@@ -484,8 +468,8 @@ type CatalogRepository interface {
 	GetKnowledgeSnippetByID(ctx context.Context, id int64) (*KnowledgeSnippet, error)
 
 	SaveGeneratedPrompt(ctx context.Context, gp *GeneratedPrompt) (int64, error)
-	ListGeneratedPrompts(ctx context.Context, assetID, characterID int64, limit int) ([]GeneratedPrompt, error)
-	ClearGeneratedPrompts(ctx context.Context, assetID, characterID int64) error
+	ListGeneratedPrompts(ctx context.Context, assetID int64, limit int) ([]GeneratedPrompt, error)
+	ClearGeneratedPrompts(ctx context.Context, assetID int64) error
 
 	SaveStudioComposition(ctx context.Context, comp *StudioComposition) (int64, error)
 	GetStudioCompositionByID(ctx context.Context, id int64) (*StudioComposition, error)

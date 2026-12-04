@@ -41,7 +41,7 @@ It treats your media directory as **strictly read-only**, parsing generation pro
   - **Video & Animations**: MP4/WebM video container inspection and companion sidecars.
 
 ### 🎭 2.5D Scene Director & Skeletal Rigging
-- **Visual Staging Canvas**: Place and position multiple characters and objects in 2.5D space with customizable depth, physical height scaling, facing directions, and distance.
+- **Visual Staging Canvas**: Place and position multiple subjects/actors and objects in 2.5D space with customizable depth, physical height scaling, facing directions, and distance.
 - **Interactive Skeletal Posing**: Built-in 2D rigging presets for both **Humanoid** and **Quadruped** actors (front, side, dynamic action poses).
 - **Demographic Archetypes**: Randomize and fine-tune physical attributes (age, build, height, gender presentation).
 - **Scene-to-Prompt Synthesis**: Automatically converts visual staging compositions, lighting angles, and actor arrangements into ready-to-render diffusion prompts.
@@ -58,12 +58,11 @@ It treats your media directory as **strictly read-only**, parsing generation pro
 
 ### 👤 Face & Subject Recognition
 - **Embedded Neural Models**: Single binary embeds OpenCV YuNet face detection and SFace 128-d deep facial recognition models.
-- **Automated Identity Clustering**: Groups characters across thousands of generations, enabling seamless asset tagging and character reference tracking.
+- **Automated Identity Clustering**: Groups detected faces by similarity across generations for fast filtering and cluster renaming.
 
 ### 📂 Agnostic Collections & Virtual Organization
 - **Faceted Tagging**: Tag images with arbitrary facets (`style`, `lighting`, `mood`, `artist`, `composition`).
 - **Virtual Groups & Moodboards**: Create virtual asset collections independent of disk folder hierarchies.
-- **Character Profiles**: Maintain canonical prompt templates, trigger words, and curated galleries for recurring characters.
 
 ---
 

@@ -94,9 +94,6 @@ func TestEndToEndSeedScanAndCatalogQuery(t *testing.T) {
 	if page.TotalCount != 6 {
 		t.Fatalf("expected 6 seeded diffusion assets, got %d", page.TotalCount)
 	}
-	if len(page.Characters) != 3 {
-		t.Fatalf("expected 3 character folders, got %d", len(page.Characters))
-	}
 	if len(page.Groups) != 3 {
 		t.Fatalf("expected 3 auto-indexed folder groups, got %d", len(page.Groups))
 	}
@@ -223,7 +220,7 @@ func TestRemixAndVisionOperationModeAndTargetGeneratorPersistence(t *testing.T) 
 	}
 
 	// 3. Test mode == "remix" on a video asset: MUST use TextToPrompt, NOT ImageToPrompt
-	out, _, err := catalogSvc.RunImage2Prompt(ctx, assetID, "flux", "remix", "make it neon", 0, nil, nil, domain.PromptExecutionOverride{}, false, "")
+	out, _, err := catalogSvc.RunImage2Prompt(ctx, assetID, "flux", "remix", "make it neon", nil, nil, domain.PromptExecutionOverride{}, false, "")
 	if err != nil {
 		t.Fatalf("RunImage2Prompt remix mode failed: %v", err)
 	}
@@ -235,7 +232,7 @@ func TestRemixAndVisionOperationModeAndTargetGeneratorPersistence(t *testing.T) 
 	}
 
 	// 4. Test mode == "vision" on an attached frame: MUST use ImageToPrompt
-	outVision, _, err := catalogSvc.RunImage2Prompt(ctx, assetID, "flux", "vision", "inspect visual details", 0, nil, nil, domain.PromptExecutionOverride{}, false, filepath.Join(cacheDir, "fake_frame.jpg"))
+	outVision, _, err := catalogSvc.RunImage2Prompt(ctx, assetID, "flux", "vision", "inspect visual details", nil, nil, domain.PromptExecutionOverride{}, false, filepath.Join(cacheDir, "fake_frame.jpg"))
 	if err != nil {
 		t.Fatalf("RunImage2Prompt vision mode failed: %v", err)
 	}
@@ -1009,7 +1006,7 @@ func TestRunImage2PromptWithCaptionSeparation(t *testing.T) {
 	}
 
 	// 1. Vision mode with edited Original Caption + User Request
-	_, _, err = catalogSvc.RunImage2PromptWithCaption(ctx, assetID, "flux", "vision", "edited original caption", "change sky to aurora", 0, nil, nil, domain.PromptExecutionOverride{}, false, "")
+	_, _, err = catalogSvc.RunImage2PromptWithCaption(ctx, assetID, "flux", "vision", "edited original caption", "change sky to aurora", nil, nil, domain.PromptExecutionOverride{}, false, "")
 	if err != nil {
 		t.Fatalf("RunImage2PromptWithCaption (vision) failed: %v", err)
 	}
@@ -1019,7 +1016,7 @@ func TestRunImage2PromptWithCaptionSeparation(t *testing.T) {
 	}
 
 	// 2. Remix text mode with Original Caption + User Request
-	_, _, err = catalogSvc.RunImage2PromptWithCaption(ctx, assetID, "flux", "remix", "edited original caption", "make it anime", 0, nil, nil, domain.PromptExecutionOverride{}, false, "")
+	_, _, err = catalogSvc.RunImage2PromptWithCaption(ctx, assetID, "flux", "remix", "edited original caption", "make it anime", nil, nil, domain.PromptExecutionOverride{}, false, "")
 	if err != nil {
 		t.Fatalf("RunImage2PromptWithCaption (remix) failed: %v", err)
 	}
@@ -1029,7 +1026,7 @@ func TestRunImage2PromptWithCaptionSeparation(t *testing.T) {
 	}
 
 	// 3. Clearing Original Caption explicitly must NOT fall back to asset.Metadata.PositivePrompt
-	_, _, err = catalogSvc.RunImage2PromptWithCaption(ctx, assetID, "flux", "vision", "", "only user request", 0, nil, nil, domain.PromptExecutionOverride{}, false, "")
+	_, _, err = catalogSvc.RunImage2PromptWithCaption(ctx, assetID, "flux", "vision", "", "only user request", nil, nil, domain.PromptExecutionOverride{}, false, "")
 	if err != nil {
 		t.Fatalf("RunImage2PromptWithCaption (cleared caption) failed: %v", err)
 	}

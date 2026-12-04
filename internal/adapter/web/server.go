@@ -11,7 +11,6 @@ import (
 	"log"
 	"net/http"
 	"net/url"
-	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -83,9 +82,6 @@ func pageURL(filter domain.CatalogFilter, pageNum int) string {
 	}
 	if filter.GroupID > 0 {
 		q.Set("group_id", strconv.FormatInt(filter.GroupID, 10))
-	}
-	if filter.CharacterID > 0 {
-		q.Set("character_id", strconv.FormatInt(filter.CharacterID, 10))
 	}
 	for _, tag := range filter.TagNames {
 		if t := strings.TrimSpace(tag); t != "" {
@@ -371,7 +367,6 @@ func NewServer(
 	if catalog != nil {
 		catalog.SetCacheDir(cacheDir)
 	}
-	_ = os.MkdirAll(filepath.Join(cacheDir, "characters"), 0755)
 
 	return &Server{
 		mediaDir:         mediaDir,
@@ -424,11 +419,6 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /admin/groups/delete", s.handleDeleteGroup)
 	mux.HandleFunc("POST /admin/groups/attach", s.handleAttachGroup)
 	mux.HandleFunc("POST /admin/groups/detach", s.handleDetachGroup)
-	mux.HandleFunc("POST /admin/characters/create", s.handleCreateCharacter)
-	mux.HandleFunc("POST /admin/characters/update", s.handleUpdateCharacter)
-	mux.HandleFunc("POST /admin/characters/delete", s.handleDeleteCharacter)
-	mux.HandleFunc("POST /admin/characters/attach", s.handleAttachCharacter)
-	mux.HandleFunc("POST /admin/characters/detach", s.handleDetachCharacter)
 
 	// Settings, Multi-Root Media Folders, Default Categories, DB Switcher, Generator System Prompts & Per-Model LoRA Docs
 	mux.HandleFunc("POST /admin/settings/save", s.handleSaveSettings)
@@ -447,9 +437,8 @@ func (s *Server) Handler() http.Handler {
 	// Live scan status API endpoint
 	mux.HandleFunc("GET /api/scan/status", s.handleScanStatus)
 
-	// Ollama AI Actions (Image2Prompt, Character2Prompt & Text2Prompt)
+	// Ollama AI Actions (Image2Prompt & Text2Prompt)
 	mux.HandleFunc("POST /admin/ollama/image2prompt", s.handleImage2Prompt)
-	mux.HandleFunc("POST /admin/ollama/character2prompt", s.handleCharacter2Prompt)
 	mux.HandleFunc("POST /admin/ollama/text2prompt", s.handleText2Prompt)
 	mux.HandleFunc("POST /admin/prompts/clear", s.handleClearPrompts)
 
@@ -526,7 +515,6 @@ type viewData struct {
 	AIInputConcept        string
 	AITargetProfile       string
 	AIMode                string
-	AICharacterID         int64
 	AIOverrideProvider    string
 	AIOverrideModel       string
 	AIOverrideThink       string
@@ -599,6 +587,10 @@ func (s *Server) handleCatalogIndex(w http.ResponseWriter, r *http.Request) {
 	}
 	if tab == "groups" {
 		tab = "collections"
+	}
+	if tab == "characters" {
+		http.Redirect(w, r, "/", http.StatusFound)
+		return
 	}
 	if tab == "generators" {
 		q := r.URL.Query()
@@ -705,7 +697,7 @@ func (s *Server) handleCatalogIndex(w http.ResponseWriter, r *http.Request) {
 	profiles, _ := s.catalog.ListPromptProfiles(ctx)
 	loras, _ := s.catalog.ListModelLoRAs(ctx, "")
 	knowledgeSnippets, _ := s.catalog.ListKnowledgeSnippets(ctx)
-	history, _ := s.catalog.ListGeneratedPrompts(ctx, assetID, filter.CharacterID, 20)
+	history, _ := s.catalog.ListGeneratedPrompts(ctx, assetID, 20)
 
 	selectedGenSlug := r.URL.Query().Get("gen")
 	var selectedProfile *domain.PromptProfile
@@ -732,7 +724,7 @@ func (s *Server) handleCatalogIndex(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var aiStatus usecase.AIBackendStatus
-	if tab == "settings" || tab == "studio" || tab == "director" || tab == "asset_detail" || tab == "characters" || tab == "remix" {
+	if tab == "settings" || tab == "studio" || tab == "director" || tab == "asset_detail" || tab == "remix" {
 		if r.URL.Query().Get("refresh") == "1" {
 			aiStatus = s.catalog.ForceInspectAIBackends(ctx)
 		} else {
@@ -1298,7 +1290,6 @@ func (s *Server) handleImage2Prompt(w http.ResponseWriter, r *http.Request) {
 	if userHint == "" {
 		userHint = r.FormValue("concept")
 	}
-	characterID, _ := strconv.ParseInt(r.FormValue("character_id"), 10, 64)
 	loraIDs := parseLoRAIDs(r.Form["lora_id"])
 	knowledgeIDs := parseLoRAIDs(r.Form["knowledge_id"])
 	override := parseExecutionOverride(r)
@@ -1340,9 +1331,9 @@ func (s *Server) handleImage2Prompt(w http.ResponseWriter, r *http.Request) {
 	var durationSec float64
 	var runErr error
 	if hasOriginalCaption {
-		outPrompt, durationSec, runErr = s.catalog.RunImage2PromptWithCaption(ctx, assetID, profileSlug, mode, originalCaption, userHint, characterID, loraIDs, knowledgeIDs, override, saveToAsset, frameImagePath)
+		outPrompt, durationSec, runErr = s.catalog.RunImage2PromptWithCaption(ctx, assetID, profileSlug, mode, originalCaption, userHint, loraIDs, knowledgeIDs, override, saveToAsset, frameImagePath)
 	} else {
-		outPrompt, durationSec, runErr = s.catalog.RunImage2Prompt(ctx, assetID, profileSlug, mode, userHint, characterID, loraIDs, knowledgeIDs, override, saveToAsset, frameImagePath)
+		outPrompt, durationSec, runErr = s.catalog.RunImage2Prompt(ctx, assetID, profileSlug, mode, userHint, loraIDs, knowledgeIDs, override, saveToAsset, frameImagePath)
 	}
 
 	isAJAX := r.Header.Get("X-Requested-With") == "XMLHttpRequest" || strings.Contains(r.Header.Get("Accept"), "application/json")
@@ -1393,7 +1384,7 @@ func (s *Server) handleImage2Prompt(w http.ResponseWriter, r *http.Request) {
 	profiles, _ := s.catalog.ListPromptProfiles(ctx)
 	loras, _ := s.catalog.ListModelLoRAs(ctx, "")
 	knowledgeSnippets, _ := s.catalog.ListKnowledgeSnippets(ctx)
-	history, _ := s.catalog.ListGeneratedPrompts(ctx, assetID, 0, 20)
+	history, _ := s.catalog.ListGeneratedPrompts(ctx, assetID, 20)
 	aiStatus := s.catalog.InspectAIBackends(ctx)
 
 	activeTab := "studio"
@@ -1427,77 +1418,12 @@ func (s *Server) handleImage2Prompt(w http.ResponseWriter, r *http.Request) {
 		AIInputConcept:      userHint,
 		AITargetProfile:     profileSlug,
 		AIMode:              mode,
-		AICharacterID:       characterID,
 		AIOverrideProvider:  string(override.Provider),
 		AIOverrideModel:     override.Model,
 		AIOverrideThink:     override.ThinkLevel,
 		AISelectedLoRAs:     loraIDs,
 		AISelectedKnowledge: knowledgeIDs,
 		AIAttachedData:      frameImagePath,
-		AIDurationSec:       durationSec,
-	}
-	if runErr != nil {
-		data.AIResultError = runErr.Error()
-	}
-
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	_ = s.tmpl.ExecuteTemplate(w, "catalog.html", data)
-}
-
-func (s *Server) handleCharacter2Prompt(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	_ = r.ParseForm()
-	characterID, _ := strconv.ParseInt(r.FormValue("character_id"), 10, 64)
-	profileSlug := r.FormValue("profile_slug")
-	sceneDirection := r.FormValue("scene_direction")
-	refAssetID, _ := strconv.ParseInt(r.FormValue("ref_asset_id"), 10, 64)
-	loraIDs := parseLoRAIDs(r.Form["lora_id"])
-	knowledgeIDs := parseLoRAIDs(r.Form["knowledge_id"])
-	override := parseExecutionOverride(r)
-	returnTab := r.FormValue("return_tab")
-	if returnTab == "" {
-		returnTab = "characters"
-	}
-
-	if profileSlug != "" {
-		_ = s.catalog.SetDefaultTargetGenerator(ctx, profileSlug)
-	}
-
-	outPrompt, durationSec, runErr := s.catalog.RunCharacterPrompt(ctx, characterID, profileSlug, sceneDirection, refAssetID, loraIDs, knowledgeIDs, override)
-
-	filter := parseCatalogFilter(r)
-	page, _ := s.catalog.Query(ctx, filter)
-	settings, _ := s.catalog.GetSettings(ctx)
-	profiles, _ := s.catalog.ListPromptProfiles(ctx)
-	loras, _ := s.catalog.ListModelLoRAs(ctx, "")
-	knowledgeSnippets, _ := s.catalog.ListKnowledgeSnippets(ctx)
-	history, _ := s.catalog.ListGeneratedPrompts(ctx, 0, 0, 20)
-	aiStatus := s.catalog.InspectAIBackends(ctx)
-
-	data := viewData{
-		ActiveTab:           returnTab,
-		MediaDir:            s.mediaDir,
-		CurrentDBPath:       s.catalog.CurrentDBPath(),
-		VisionEngineName:    s.visionEngineName,
-		AdminUser:           s.currentAdmin(r),
-		Filter:              filter,
-		Page:                page,
-		ScanReport:          s.scanner.LastReport(),
-		Settings:            settings,
-		PromptProfiles:      profiles,
-		ModelLoRAs:          loras,
-		KnowledgeSnippets:   knowledgeSnippets,
-		GeneratedHistory:    history,
-		AIStatus:            aiStatus,
-		AIResultPrompt:      outPrompt,
-		AIInputConcept:      sceneDirection,
-		AITargetProfile:     profileSlug,
-		AICharacterID:       characterID,
-		AIOverrideProvider:  string(override.Provider),
-		AIOverrideModel:     override.Model,
-		AIOverrideThink:     override.ThinkLevel,
-		AISelectedLoRAs:     loraIDs,
-		AISelectedKnowledge: knowledgeIDs,
 		AIDurationSec:       durationSec,
 	}
 	if runErr != nil {
@@ -1530,7 +1456,7 @@ func (s *Server) handleText2Prompt(w http.ResponseWriter, r *http.Request) {
 	profiles, _ := s.catalog.ListPromptProfiles(ctx)
 	loras, _ := s.catalog.ListModelLoRAs(ctx, "")
 	knowledgeSnippets, _ := s.catalog.ListKnowledgeSnippets(ctx)
-	history, _ := s.catalog.ListGeneratedPrompts(ctx, assetID, 0, 20)
+	history, _ := s.catalog.ListGeneratedPrompts(ctx, assetID, 20)
 	aiStatus := s.catalog.InspectAIBackends(ctx)
 
 	activeTab := "studio"
@@ -1588,13 +1514,11 @@ func (s *Server) handleClearPrompts(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	_ = r.ParseForm()
 	assetID, _ := strconv.ParseInt(r.FormValue("asset_id"), 10, 64)
-	characterID, _ := strconv.ParseInt(r.FormValue("character_id"), 10, 64)
-	all := r.FormValue("all") == "1" || r.FormValue("all") == "true" || (assetID == 0 && characterID == 0)
+	all := r.FormValue("all") == "1" || r.FormValue("all") == "true" || assetID == 0
 	if all {
 		assetID = 0
-		characterID = 0
 	}
-	if err := s.catalog.ClearGeneratedPrompts(ctx, assetID, characterID); err != nil {
+	if err := s.catalog.ClearGeneratedPrompts(ctx, assetID); err != nil {
 		http.Error(w, "Failed to clear prompt history: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
@@ -1716,8 +1640,7 @@ func (s *Server) handleRenameFaceCluster(w http.ResponseWriter, r *http.Request)
 	_ = r.ParseForm()
 	oldLabel := r.FormValue("old_label")
 	newLabel := r.FormValue("new_name")
-	createChar := r.FormValue("create_character") == "1" || r.FormValue("create_character") == "true"
-	err := s.catalog.RenameFaceCluster(r.Context(), oldLabel, newLabel, createChar)
+	err := s.catalog.RenameFaceCluster(r.Context(), oldLabel, newLabel)
 	if r.Header.Get("Accept") == "application/json" {
 		w.Header().Set("Content-Type", "application/json")
 		if err != nil {
@@ -1895,191 +1818,6 @@ func (s *Server) handleDetachGroup(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/?asset_id="+strconv.FormatInt(assetID, 10)+"&notice=Removed+from+collection", http.StatusSeeOther)
 }
 
-func (s *Server) saveCharacterImage(rawData string, fileBytes []byte, filenameHint string) (string, error) {
-	charsDir := filepath.Join(s.cacheDir, "characters")
-	if err := os.MkdirAll(charsDir, 0755); err != nil {
-		return "", err
-	}
-
-	var data []byte
-	ext := ".png"
-
-	if len(fileBytes) > 0 {
-		data = fileBytes
-		lower := strings.ToLower(filenameHint)
-		if strings.HasSuffix(lower, ".jpg") || strings.HasSuffix(lower, ".jpeg") {
-			ext = ".jpg"
-		} else if strings.HasSuffix(lower, ".webp") {
-			ext = ".webp"
-		}
-	} else if strings.TrimSpace(rawData) != "" {
-		trimmed := strings.TrimSpace(rawData)
-		if strings.HasPrefix(trimmed, "data:image/") {
-			idx := strings.Index(trimmed, ";base64,")
-			if idx != -1 {
-				mime := trimmed[len("data:image/"):idx]
-				if mime == "jpeg" || mime == "jpg" {
-					ext = ".jpg"
-				} else if mime == "webp" {
-					ext = ".webp"
-				}
-				b64 := trimmed[idx+len(";base64,"):]
-				decoded, err := base64.StdEncoding.DecodeString(b64)
-				if err != nil {
-					return "", err
-				}
-				data = decoded
-			}
-		} else {
-			decoded, err := base64.StdEncoding.DecodeString(trimmed)
-			if err != nil {
-				return "", err
-			}
-			data = decoded
-		}
-	}
-
-	if len(data) == 0 {
-		return "", nil
-	}
-
-	fn := fmt.Sprintf("ref_%d_%d%s", time.Now().UnixNano(), os.Getpid(), ext)
-	diskPath := filepath.Join(charsDir, fn)
-	if err := os.WriteFile(diskPath, data, 0644); err != nil {
-		return "", err
-	}
-	return "/cache/characters/" + fn, nil
-}
-
-func (s *Server) handleCreateCharacter(w http.ResponseWriter, r *http.Request) {
-	_ = r.ParseMultipartForm(32 << 20)
-	name := strings.TrimSpace(r.FormValue("name"))
-	desc := strings.TrimSpace(r.FormValue("description"))
-	if name == "" {
-		http.Redirect(w, r, "/?tab=characters&error=Name+is+required", http.StatusSeeOther)
-		return
-	}
-
-	var refImages []string
-	for i := 0; i < 4; i++ {
-		slotKey := fmt.Sprintf("ref_image_data_%d", i)
-		dataURL := r.FormValue(slotKey)
-		var fileBytes []byte
-		var filenameHint string
-		if r.MultipartForm != nil {
-			fileKey := fmt.Sprintf("ref_file_%d", i)
-			if file, hdr, err := r.FormFile(fileKey); err == nil && file != nil {
-				fileBytes, _ = io.ReadAll(file)
-				filenameHint = hdr.Filename
-				_ = file.Close()
-			}
-		}
-		if dataURL != "" || len(fileBytes) > 0 {
-			if savedPath, err := s.saveCharacterImage(dataURL, fileBytes, filenameHint); err == nil && savedPath != "" {
-				refImages = append(refImages, savedPath)
-			}
-		}
-	}
-
-	c := &domain.Character{
-		Name:            name,
-		Description:     desc,
-		ReferenceImages: refImages,
-	}
-	_, _ = s.catalog.CreateCharacter(r.Context(), c, 0)
-	http.Redirect(w, r, "/?tab=characters&notice=Character+created+successfully", http.StatusSeeOther)
-}
-
-func (s *Server) handleUpdateCharacter(w http.ResponseWriter, r *http.Request) {
-	_ = r.ParseMultipartForm(32 << 20)
-	id, _ := strconv.ParseInt(r.FormValue("id"), 10, 64)
-	if id <= 0 {
-		http.Redirect(w, r, "/?tab=characters&error=Invalid+character+ID", http.StatusSeeOther)
-		return
-	}
-
-	ch, err := s.catalog.GetCharacter(r.Context(), id)
-	if err != nil || ch == nil {
-		http.Redirect(w, r, "/?tab=characters&error=Character+not+found", http.StatusSeeOther)
-		return
-	}
-
-	name := strings.TrimSpace(r.FormValue("name"))
-	desc := strings.TrimSpace(r.FormValue("description"))
-	if name != "" {
-		ch.Name = name
-	}
-	ch.Description = desc
-
-	var newRefImages []string
-	for i := 0; i < 4; i++ {
-		slotKey := fmt.Sprintf("ref_image_data_%d", i)
-		existingKey := fmt.Sprintf("existing_ref_image_%d", i)
-		dataURL := r.FormValue(slotKey)
-		existingURL := strings.TrimSpace(r.FormValue(existingKey))
-
-		var fileBytes []byte
-		var filenameHint string
-		if r.MultipartForm != nil {
-			fileKey := fmt.Sprintf("ref_file_%d", i)
-			if file, hdr, err := r.FormFile(fileKey); err == nil && file != nil {
-				fileBytes, _ = io.ReadAll(file)
-				filenameHint = hdr.Filename
-				_ = file.Close()
-			}
-		}
-
-		if dataURL != "" || len(fileBytes) > 0 {
-			if savedPath, err := s.saveCharacterImage(dataURL, fileBytes, filenameHint); err == nil && savedPath != "" {
-				newRefImages = append(newRefImages, savedPath)
-			}
-		} else if existingURL != "" {
-			newRefImages = append(newRefImages, existingURL)
-		}
-	}
-	ch.ReferenceImages = newRefImages
-
-	_ = s.catalog.UpdateCharacter(r.Context(), ch)
-	http.Redirect(w, r, "/?tab=characters&notice=Character+updated+successfully", http.StatusSeeOther)
-}
-
-func (s *Server) handleDeleteCharacter(w http.ResponseWriter, r *http.Request) {
-	_ = r.ParseForm()
-	id, _ := strconv.ParseInt(r.FormValue("id"), 10, 64)
-	if id > 0 {
-		if ch, err := s.catalog.GetCharacter(r.Context(), id); err == nil && ch != nil {
-			for _, imgPath := range ch.ReferenceImages {
-				if strings.HasPrefix(imgPath, "/cache/characters/") {
-					diskFile := filepath.Join(s.cacheDir, "characters", strings.TrimPrefix(imgPath, "/cache/characters/"))
-					_ = os.Remove(diskFile)
-				}
-			}
-			_ = s.catalog.DeleteCharacter(r.Context(), id)
-		}
-	}
-	http.Redirect(w, r, "/?tab=characters&notice=Character+deleted", http.StatusSeeOther)
-}
-
-func (s *Server) handleAttachCharacter(w http.ResponseWriter, r *http.Request) {
-	_ = r.ParseForm()
-	assetID, _ := strconv.ParseInt(r.FormValue("asset_id"), 10, 64)
-	charID, _ := strconv.ParseInt(r.FormValue("character_id"), 10, 64)
-	if assetID > 0 && charID > 0 {
-		_ = s.catalog.AssignAssetToCharacter(r.Context(), charID, assetID)
-	}
-	http.Redirect(w, r, "/?asset_id="+strconv.FormatInt(assetID, 10), http.StatusSeeOther)
-}
-
-func (s *Server) handleDetachCharacter(w http.ResponseWriter, r *http.Request) {
-	_ = r.ParseForm()
-	assetID, _ := strconv.ParseInt(r.FormValue("asset_id"), 10, 64)
-	charID, _ := strconv.ParseInt(r.FormValue("character_id"), 10, 64)
-	if assetID > 0 && charID > 0 {
-		_ = s.catalog.RemoveAssetFromCharacter(r.Context(), charID, assetID)
-	}
-	http.Redirect(w, r, "/?asset_id="+strconv.FormatInt(assetID, 10)+"&notice=Removed+from+character", http.StatusSeeOther)
-}
-
 func (s *Server) currentAdmin(r *http.Request) string {
 	c, err := r.Cookie("dc_admin_session")
 	if err != nil {
@@ -2095,7 +1833,7 @@ func hasExplicitFilterParams(q url.Values) bool {
 	return q.Has("root_id") || q.Has("category") || q.Has("subcategory") ||
 		q.Has("favorites") || q.Has("min_rating") || q.Has("trigger") ||
 		q.Has("engine") || q.Has("model") || q.Has("media_type") ||
-		q.Has("group_id") || q.Has("character_id") || q.Has("tag") ||
+		q.Has("group_id") || q.Has("tag") ||
 		q.Has("q") || q.Has("sort") || q.Has("face_mode") || q.Has("cluster")
 }
 
@@ -2132,7 +1870,6 @@ func parseCatalogFilterFromValues(q url.Values) domain.CatalogFilter {
 	}
 
 	groupID, _ := strconv.ParseInt(q.Get("group_id"), 10, 64)
-	charID, _ := strconv.ParseInt(q.Get("character_id"), 10, 64)
 	minRating, _ := strconv.Atoi(q.Get("min_rating"))
 	favoritesOnly := q.Get("favorites") == "1" || q.Get("favorites") == "true" || q.Get("favorites") == "on"
 	faceMode := q.Get("face_mode") == "1" || q.Get("face_mode") == "true"
@@ -2156,7 +1893,6 @@ func parseCatalogFilterFromValues(q url.Values) domain.CatalogFilter {
 		ModelName:     q.Get("model"),
 		MediaType:     mediaType,
 		GroupID:       groupID,
-		CharacterID:   charID,
 		TagNames:      q["tag"],
 		FaceMode:      faceMode,
 		Cluster:       cluster,

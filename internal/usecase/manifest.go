@@ -139,18 +139,6 @@ func SyncAssetToFolderManifest(rootPath string, asset *domain.MediaAsset, defaul
 		entry.Groups = groups
 	}
 
-	if len(asset.Characters) > 0 {
-		var chars []string
-		seen := make(map[string]bool)
-		for _, c := range asset.Characters {
-			if !seen[c.Name] {
-				seen[c.Name] = true
-				chars = append(chars, c.Name)
-			}
-		}
-		entry.Characters = chars
-	}
-
 	m.Assets[key] = entry
 
 	// Ensure assigned category/subcategory is also listed in the folder's categories list

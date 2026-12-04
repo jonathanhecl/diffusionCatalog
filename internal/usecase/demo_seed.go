@@ -24,7 +24,6 @@ type demoSpec struct {
 	PaletteAccent  color.RGBA
 	PatternMode    int
 	Tags           []struct{ Name, Facet string }
-	CharacterName  string
 	ExpressionTag  string
 	ClusterLabel   string
 	Views          int64
@@ -34,7 +33,7 @@ type demoSpec struct {
 
 // SeedDemoFolderIfEmpty checks if mediaDir contains any media files; if empty, it creates
 // synthetic PNG files with real embedded PNG tEXt chunks (A1111, ComfyUI, Fooocus, SwarmUI)
-// and seeds agnostic tags, groups, character profiles, and sample face crops.
+// and seeds agnostic tags, groups, and sample face crops.
 func SeedDemoFolderIfEmpty(ctx context.Context, mediaDir, cacheDir string, repo domain.CatalogRepository, scanner *ScannerService) error {
 	_ = os.MkdirAll(mediaDir, 0755)
 	entries, err := os.ReadDir(mediaDir)
@@ -67,7 +66,6 @@ Steps: 30, Sampler: DPM++ 2M Karras, Schedule type: Karras, CFG scale: 6.5, Seed
 				{"close-up", "composition"},
 				{"visor", "subject"},
 			},
-			CharacterName: "Kaelen-7 (Netrunner)",
 			ExpressionTag: "Focused Gaze",
 			ClusterLabel:  "Cluster #01 (Kaelen)",
 			Views:         1420,
@@ -94,7 +92,6 @@ Steps: 30, Sampler: DPM++ 2M Karras, Schedule type: Karras, CFG scale: 6.5, Seed
 				{"medium-shot", "composition"},
 				{"hologram", "subject"},
 			},
-			CharacterName: "Kaelen-7 (Netrunner)",
 			ExpressionTag: "Analytical",
 			ClusterLabel:  "Cluster #01 (Kaelen)",
 			Views:         980,
@@ -117,7 +114,6 @@ Steps: 34, Sampler: Euler a, Schedule type: Automatic, CFG scale: 7.0, Seed: 771
 				{"portrait", "composition"},
 				{"astrolabe", "subject"},
 			},
-			CharacterName: "Lyra Vance (Astrolabe Chronicler)",
 			ExpressionTag: "Wonder",
 			ClusterLabel:  "Cluster #02 (Lyra)",
 			Views:         1650,
@@ -147,7 +143,6 @@ Steps: 34, Sampler: Euler a, Schedule type: Automatic, CFG scale: 7.0, Seed: 771
 				{"close-up", "composition"},
 				{"codex", "subject"},
 			},
-			CharacterName: "Lyra Vance (Astrolabe Chronicler)",
 			ExpressionTag: "Serene Smile",
 			ClusterLabel:  "Cluster #02 (Lyra)",
 			Views:         1120,
@@ -170,7 +165,6 @@ Steps: 36, Sampler: DPM++ SDE Karras, Schedule type: Karras, CFG scale: 7.5, See
 				{"wide-angle", "composition"},
 				{"mecha-frame", "subject"},
 			},
-			CharacterName: "Unit-09 Solaris (Orbital Frame)",
 			ExpressionTag: "Optic Array Active",
 			ClusterLabel:  "Cluster #03 (Solaris)",
 			Views:         840,
@@ -200,7 +194,6 @@ Steps: 36, Sampler: DPM++ SDE Karras, Schedule type: Karras, CFG scale: 7.5, See
 				{"dynamic-angle", "composition"},
 				{"orbital-drop", "subject"},
 			},
-			CharacterName: "Unit-09 Solaris (Orbital Frame)",
 			ExpressionTag: "Combat Telemetry",
 			ClusterLabel:  "Cluster #03 (Solaris)",
 			Views:         1310,
@@ -231,48 +224,6 @@ Steps: 36, Sampler: DPM++ SDE Karras, Schedule type: Karras, CFG scale: 7.5, See
 		return err
 	}
 
-	// Create Character Profiles with canonical prompts & attach examples + face crops
-	charDefs := map[string]*domain.Character{
-		"Kaelen-7 (Netrunner)": {
-			Name:                  "Kaelen-7 (Netrunner)",
-			Archetype:             "Cyberpunk Protagonist",
-			Description:           "Neural-interface archivist operating in Neo-Veridia's deep-grid sectors. Consistent obsidian visor and high-collar tactical coat.",
-			TriggerWords:          "kaelen7, cybernetic obsidian visor, silver undercut hair, high-collar tactical coat",
-			BasePositivePrompt:    "masterpiece, best quality, cinematic portrait of kaelen7, cybernetic obsidian visor, silver undercut hair, high-collar tactical coat, volumetric neon lighting, <lora:kaelen_v3:0.85>",
-			BaseNegativePrompt:    "lowres, blurry, bad anatomy, extra fingers, watermark, oversaturated",
-			RecommendedCheckpoint: "juggernautXL_v9 / flux1-dev-fp8",
-			LoRAs:                 []string{"kaelen_v3", "anamorphe_lens"},
-		},
-		"Lyra Vance (Astrolabe Chronicler)": {
-			Name:                  "Lyra Vance (Astrolabe Chronicler)",
-			Archetype:             "Astral Scholar",
-			Description:           "Keeper of celestial cartography and luminescent glass codices. Warm amber rim lighting and ornate brass instruments.",
-			TriggerWords:          "lyra_vance, astral scholar robes, brass astrolabe halo, amber eyes",
-			BasePositivePrompt:    "editorial fantasy illustration, lyra_vance, astral scholar robes, brass astrolabe halo, floating starlight motes, golden hour bounce light, <lora:lyra_astral_v2:0.9>",
-			BaseNegativePrompt:    "ugly, flat shading, text, watermark, deformed hands",
-			RecommendedCheckpoint: "animagineXL_v31 / sdxl_albedoBase_v21",
-			LoRAs:                 []string{"lyra_astral_v2"},
-		},
-		"Unit-09 Solaris (Orbital Frame)": {
-			Name:                  "Unit-09 Solaris (Orbital Frame)",
-			Archetype:             "Heavy Mecha Subject",
-			Description:           "Hard-surface orbital reconnaissance frame with dual optic sensor array and weathered ceramic armor plating.",
-			TriggerWords:          "unit09_solaris, heavy orbital mecha frame, orange optic array, weathered white ceramic armor",
-			BasePositivePrompt:    "architectural concept art, unit09_solaris, heavy orbital mecha frame, orange optic array, dramatic volumetric lighting, <lora:hard_surface_mech:0.75>",
-			BaseNegativePrompt:    "blurry, cartoon, low detail, asymmetrical optics",
-			RecommendedCheckpoint: "realvisXL_v40 / flux1-schnell-fp8",
-			LoRAs:                 []string{"hard_surface_mech"},
-		},
-	}
-
-	charIDs := make(map[string]int64)
-	for name, cdef := range charDefs {
-		cid, err := repo.CreateCharacter(ctx, cdef)
-		if err == nil {
-			charIDs[name] = cid
-		}
-	}
-
 	page, err := repo.QueryCatalog(ctx, domain.CatalogFilter{PerPage: 50})
 	if err != nil {
 		return err
@@ -292,15 +243,7 @@ Steps: 36, Sampler: DPM++ SDE Karras, Schedule type: Karras, CFG scale: 7.5, See
 					}
 				}
 
-				if cid, ok := charIDs[sp.CharacterName]; ok {
-					_ = repo.AttachAssetToCharacter(ctx, cid, asset.ID)
-					cdef := charDefs[sp.CharacterName]
-					if cdef.AvatarAssetID == nil {
-						idCopy := asset.ID
-						cdef.AvatarAssetID = &idCopy
-						_, _ = repo.CreateCharacter(ctx, cdef)
-					}
-
+				if sp.ClusterLabel != "" {
 					// Create a cropped focus/face thumbnail in .cache/crops for the optional Face Explorer view
 					cropName := "crop_" + sp.FileName
 					cropAbs := filepath.Join(cropsDir, cropName)
@@ -309,7 +252,6 @@ Steps: 36, Sampler: DPM++ SDE Karras, Schedule type: Karras, CFG scale: 7.5, See
 						_ = png.Encode(f, cropImg)
 						_ = f.Close()
 					}
-					cidCopy := cid
 					_, _ = repo.SaveDetectedFace(ctx, &domain.DetectedFace{
 						AssetID:       asset.ID,
 						Box:           domain.BoundingBox{X: 110, Y: 70, Width: 260, Height: 260},
@@ -317,7 +259,6 @@ Steps: 36, Sampler: DPM++ SDE Karras, Schedule type: Karras, CFG scale: 7.5, See
 						Confidence:    0.97,
 						ClusterLabel:  sp.ClusterLabel,
 						ExpressionTag: sp.ExpressionTag,
-						CharacterID:   &cidCopy,
 					})
 				}
 			}

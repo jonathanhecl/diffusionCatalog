@@ -48,7 +48,6 @@ func TestPageURL(t *testing.T) {
 				ModelName:     "flux1-dev.safetensors",
 				MediaType:     "image",
 				GroupID:       5,
-				CharacterID:   2,
 				TagNames:      []string{"cyberpunk", "neon"},
 				FaceMode:      true,
 				SortBy:        "rating",
@@ -69,7 +68,6 @@ func TestPageURL(t *testing.T) {
 				"model=flux1-dev.safetensors",
 				"media_type=image",
 				"group_id=5",
-				"character_id=2",
 				"tag=cyberpunk",
 				"tag=neon",
 				"face_mode=1",
@@ -613,7 +611,7 @@ func TestClearPromptsEndpoint(t *testing.T) {
 		t.Fatalf("failed to save generated prompt: %v", err)
 	}
 
-	historyBefore, _ := catalogSvc.ListGeneratedPrompts(ctx, 0, 0, 10)
+	historyBefore, _ := catalogSvc.ListGeneratedPrompts(ctx, 0, 10)
 	if len(historyBefore) != 1 {
 		t.Fatalf("expected 1 prompt in history, got %d", len(historyBefore))
 	}
@@ -635,7 +633,7 @@ func TestClearPromptsEndpoint(t *testing.T) {
 	}
 
 	// Verify history is now empty in DB
-	historyAfter, _ := catalogSvc.ListGeneratedPrompts(ctx, 0, 0, 10)
+	historyAfter, _ := catalogSvc.ListGeneratedPrompts(ctx, 0, 10)
 	if len(historyAfter) != 0 {
 		t.Fatalf("expected 0 prompts in history after clear, got %d", len(historyAfter))
 	}

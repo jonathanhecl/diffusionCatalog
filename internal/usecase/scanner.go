@@ -1040,14 +1040,10 @@ func (s *ScannerService) ClusterDetectedFaces(ctx context.Context, similarityThr
 		clusterCount++
 		// Determine label: if any face in the cluster already has a user-defined name, keep it
 		chosenLabel := ""
-		var linkedCharID *int64
 		for _, faceIdx := range c.faceIndices {
 			lbl := strings.TrimSpace(faces[faceIdx].ClusterLabel)
 			if lbl != "" && lbl != "Unassigned" && lbl != "Detected Subject" && !strings.HasPrefix(lbl, "Person #") && !strings.HasPrefix(lbl, "Cluster #") {
 				chosenLabel = lbl
-				if faces[faceIdx].CharacterID != nil {
-					linkedCharID = faces[faceIdx].CharacterID
-				}
 				break
 			}
 		}
@@ -1057,7 +1053,7 @@ func (s *ScannerService) ClusterDetectedFaces(ctx context.Context, similarityThr
 
 		for _, faceIdx := range c.faceIndices {
 			f := faces[faceIdx]
-			_ = s.repo.UpdateFaceCluster(ctx, f.ID, chosenLabel, linkedCharID)
+			_ = s.repo.UpdateFaceCluster(ctx, f.ID, chosenLabel)
 		}
 	}
 
