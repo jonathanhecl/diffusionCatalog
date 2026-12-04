@@ -172,6 +172,34 @@ func TestScannerAndCatalogEmbeddingIntegration(t *testing.T) {
 	if mockOllama.lastImageModel != "embeddinggemma-2-new" {
 		t.Errorf("expected lastImageModel embeddinggemma-2-new, got %s", mockOllama.lastImageModel)
 	}
+
+	// 7. Assign EmbeddingRole to a dedicated custom provider ID
+	_ = repo.SaveSettings(ctx, domain.AppSettings{
+		Providers: []domain.AIProvider{
+			{ID: "ollama-main", Label: "Ollama Main", Type: domain.ProviderOllama, BaseURL: "http://127.0.0.1:11434"},
+			{ID: "ollama-embed", Label: "Ollama Embed", Type: domain.ProviderOllama, BaseURL: "http://10.0.0.5:11434", APIKey: "emb-key"},
+		},
+		ProvidersConfigured: true,
+		EmbeddingEnabled:    true,
+		EmbeddingRole: domain.AIRoleConfig{
+			ProviderID: "ollama-embed",
+			Model:      "siglip-vision-embed",
+		},
+	})
+	_, err = scannerSvc.Scan(ctx)
+	if err != nil {
+		t.Fatalf("scan with custom embedding provider failed: %v", err)
+	}
+	if mockOllama.embedImageCalls != 3 || mockOllama.lastImageModel != "siglip-vision-embed" {
+		t.Errorf("expected EmbedImage call #3 with siglip-vision-embed, got calls=%d model=%s", mockOllama.embedImageCalls, mockOllama.lastImageModel)
+	}
+	pageCustom, err := catalogSvc.Query(ctx, domain.CatalogFilter{Query: "gato"})
+	if err != nil {
+		t.Fatalf("catalog query with custom embedding provider failed: %v", err)
+	}
+	if mockOllama.lastTextModel != "siglip-vision-embed" || len(pageCustom.Assets) != 1 {
+		t.Errorf("expected query with siglip-vision-embed to return 1 asset, got model=%s len=%d", mockOllama.lastTextModel, len(pageCustom.Assets))
+	}
 }
 
 func setupEmbeddingTestEnv(t *testing.T) (context.Context, string, domain.CatalogRepository, *usecase.ScannerService, *usecase.CatalogService, *embeddingMockOllama) {

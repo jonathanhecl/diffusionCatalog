@@ -2,14 +2,21 @@ package web_test
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/jonathanhecl/diffusionCatalog/internal/adapter/metadata"
+	"github.com/jonathanhecl/diffusionCatalog/internal/adapter/storage/sqlite"
+	"github.com/jonathanhecl/diffusionCatalog/internal/adapter/vision"
+	"github.com/jonathanhecl/diffusionCatalog/internal/adapter/web"
 	"github.com/jonathanhecl/diffusionCatalog/internal/domain"
+	"github.com/jonathanhecl/diffusionCatalog/internal/usecase"
 )
 
 func TestSimplifiedLLMSettingsWorkflow(t *testing.T) {
@@ -22,23 +29,27 @@ func TestSimplifiedLLMSettingsWorkflow(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetSettings error: %v", err)
 	}
-	if !initial.OllamaEnabled || !initial.OpenAIEnabled {
-		t.Errorf("expected both providers enabled by default")
+	if len(initial.EffectiveProviders()) < 2 {
+		t.Errorf("expected at least 2 default synthesized providers, got %d", len(initial.EffectiveProviders()))
 	}
 
-	// 2. Submit new simplified settings
+	// 2. Submit new multi-provider + 3-role settings (3 providers assigned to separate roles)
+	providersPayload := `[
+		{"id":"ollama-local","label":"Ollama Local","type":"ollama","base_url":"http://192.168.1.100:11434","api_key":""},
+		{"id":"omlx-studio","label":"Mac Mini oMLX","type":"openai","base_url":"http://192.168.1.100:8000","api_key":"test-secret-key"},
+		{"id":"ollama-embed","label":"Ollama Embed","type":"ollama","base_url":"http://192.168.1.105:11434","api_key":"emb-secret"}
+	]`
 	form := url.Values{
-		"ollama_enabled":           {"1"},
-		"ollama_base_url":          {"http://192.168.1.100:11434"},
-		"ollama_default_model":     {"qwen2.5-vl:7b"},
-		"ollama_default_think":     {"low"},
-		"openai_enabled":           {"1"},
-		"openai_base_url":          {"http://192.168.1.100:8000"},
-		"openai_api_key":           {"test-secret-key"},
-		"openai_default_model":     {"SuperQwen3.8-27b-vision"},
-		"openai_default_think":     {"medium"},
-		"remix_default_provider":   {"ollama"},
-		"studio_default_provider":  {"openai"},
+		"providers_json":           {providersPayload},
+		"vision_provider_id":       {"ollama-local"},
+		"vision_model":             {"qwen2.5-vl:7b"},
+		"vision_think":             {"low"},
+		"completion_provider_id":   {"omlx-studio"},
+		"completion_model":         {"SuperQwen3.8-27b-vision"},
+		"completion_think":         {"medium"},
+		"embedding_enabled":        {"1"},
+		"embedding_provider_id":    {"ollama-embed"},
+		"embedding_model":          {"embeddinggemma-2"},
 		"default_target_generator": {"flux"},
 	}
 
@@ -56,47 +67,36 @@ func TestSimplifiedLLMSettingsWorkflow(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetSettings after save error: %v", err)
 	}
-
-	if saved.OllamaBaseURL != "http://192.168.1.100:11434" {
-		t.Errorf("expected ollama_base_url 'http://192.168.1.100:11434', got %q", saved.OllamaBaseURL)
-	}
-	if saved.OllamaDefaultModel != "qwen2.5-vl:7b" {
-		t.Errorf("expected ollama_default_model 'qwen2.5-vl:7b', got %q", saved.OllamaDefaultModel)
-	}
-	if saved.OllamaDefaultThink != "low" {
-		t.Errorf("expected ollama_default_think 'low', got %q", saved.OllamaDefaultThink)
-	}
-	if saved.OpenAIBaseURL != "http://192.168.1.100:8000" {
-		t.Errorf("expected openai_base_url 'http://192.168.1.100:8000', got %q", saved.OpenAIBaseURL)
-	}
-	if saved.OpenAIAPIKey != "test-secret-key" {
-		t.Errorf("expected openai_api_key 'test-secret-key', got %q", saved.OpenAIAPIKey)
-	}
-	if saved.OpenAIDefaultModel != "SuperQwen3.8-27b-vision" {
-		t.Errorf("expected openai_default_model 'SuperQwen3.8-27b-vision', got %q", saved.OpenAIDefaultModel)
-	}
-	if saved.OpenAIDefaultThink != "medium" {
-		t.Errorf("expected openai_default_think 'medium', got %q", saved.OpenAIDefaultThink)
-	}
-	if saved.RemixDefaultProvider != domain.ProviderOllama {
-		t.Errorf("expected remix_default_provider 'ollama', got %q", saved.RemixDefaultProvider)
-	}
-	if saved.StudioDefaultProvider != domain.ProviderOpenAI {
-		t.Errorf("expected studio_default_provider 'openai', got %q", saved.StudioDefaultProvider)
+	if len(saved.Providers) != 3 {
+		t.Fatalf("expected 3 saved providers, got %d", len(saved.Providers))
 	}
 
-	// 4. Verify helper methods
+	vis := saved.ResolveRole(domain.AIRoleVision)
+	if vis.ProviderID != "ollama-local" || vis.BaseURL != "http://192.168.1.100:11434" || vis.Model != "qwen2.5-vl:7b" || vis.ThinkLevel != "low" {
+		t.Errorf("unexpected vision role resolution: %+v", vis)
+	}
+
+	comp := saved.ResolveRole(domain.AIRoleCompletion)
+	if comp.ProviderID != "omlx-studio" || comp.BaseURL != "http://192.168.1.100:8000" || comp.APIKey != "test-secret-key" || comp.Model != "SuperQwen3.8-27b-vision" || comp.ThinkLevel != "medium" {
+		t.Errorf("unexpected completion role resolution: %+v", comp)
+	}
+
+	emb := saved.ResolveEmbeddingRoute()
+	if !saved.EmbeddingEnabled || emb.ProviderID != "ollama-embed" || emb.BaseURL != "http://192.168.1.105:11434" || emb.APIKey != "emb-secret" || emb.Model != "embeddinggemma-2" {
+		t.Errorf("unexpected embedding role resolution: %+v", emb)
+	}
+
+	// 4. Verify unified helper methods (Vision = Remix, Completion = Studio)
 	remixProv, remixMod, remixThk := saved.GetRemixDefaults()
 	if remixProv != domain.ProviderOllama || remixMod != "qwen2.5-vl:7b" || remixThk != "low" {
 		t.Errorf("unexpected RemixDefaults: %v, %v, %v", remixProv, remixMod, remixThk)
 	}
-
 	studioProv, studioMod, studioThk := saved.GetStudioDefaults()
 	if studioProv != domain.ProviderOpenAI || studioMod != "SuperQwen3.8-27b-vision" || studioThk != "medium" {
 		t.Errorf("unexpected StudioDefaults: %v, %v, %v", studioProv, studioMod, studioThk)
 	}
 
-	// 5. Verify Settings view rendering
+	// 5. Verify Settings view rendering has multi-provider + 3-role UI and NO separate Remix/Studio default provider controls
 	reqView := httptest.NewRequest("GET", "/?tab=settings", nil)
 	wView := httptest.NewRecorder()
 	handler.ServeHTTP(wView, reqView)
@@ -105,20 +105,76 @@ func TestSimplifiedLLMSettingsWorkflow(t *testing.T) {
 		t.Fatalf("expected status 200 on settings view, got %d", wView.Code)
 	}
 	body := wView.Body.String()
-	if !strings.Contains(body, "1. Ollama Provider") {
-		t.Errorf("expected '1. Ollama Provider' in settings view")
+	for _, want := range []string{
+		"1. Configured AI Providers",
+		"2. Role Model Assignments",
+		"Vision Role",
+		"Completion (Text) Role",
+		"Embedding Role",
+		`id="roleVisionProvider"`,
+		`id="roleCompletionProvider"`,
+		`id="roleEmbeddingProvider"`,
+		"Ollama Local",
+		"Mac Mini oMLX",
+		"Ollama Embed",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("expected %q in settings view", want)
+		}
 	}
-	if !strings.Contains(body, "2. OpenAI Compatible") {
-		t.Errorf("expected '2. OpenAI Compatible' in settings view")
+	if strings.Contains(body, `name="remix_default_provider"`) || strings.Contains(body, `name="studio_default_provider"`) {
+		t.Errorf("expected legacy separate remix_default_provider / studio_default_provider selects to be removed")
 	}
-	if !strings.Contains(body, "3. Remix Default Provider") {
-		t.Errorf("expected '3. Remix Default Provider' in settings view")
+}
+
+func TestAPIProbeProvider(t *testing.T) {
+	ctx := context.Background()
+	tmpDir := t.TempDir()
+	mediaDir := filepath.Join(tmpDir, "media")
+	cacheDir := filepath.Join(tmpDir, "cache")
+	db, err := sqlite.Open(ctx, filepath.Join(tmpDir, "probe.db"))
+	if err != nil {
+		t.Fatalf("sqlite.Open error: %v", err)
 	}
-	if !strings.Contains(body, "4. Studio 2D / General Default Provider") {
-		t.Errorf("expected '4. Studio 2D / General Default Provider' in settings view")
+	defer db.Close()
+
+	repo := sqlite.NewRepository(db)
+	authSvc, _ := usecase.NewAuthService(ctx, repo, "admin", "admin123")
+	scannerSvc := usecase.NewScannerService(mediaDir, cacheDir, repo, metadata.NewExtractor(), vision.NewNoopEngine())
+	catalogSvc := usecase.NewCatalogService(mediaDir, repo, &modelFilterTestOllamaMock{})
+	server, err := web.NewServer(mediaDir, cacheDir, "noop", catalogSvc, scannerSvc, authSvc)
+	if err != nil {
+		t.Fatalf("web.NewServer error: %v", err)
 	}
-	if !strings.Contains(body, "Vision Required 👁️") {
-		t.Errorf("expected 'Vision Required 👁️' note in model selectors")
+	handler := server.Handler()
+
+	// Empty base_url -> 400
+	reqBad := httptest.NewRequest("POST", "/api/v1/ai-providers/probe", strings.NewReader(`{"label":"Empty","type":"ollama","base_url":""}`))
+	reqBad.Header.Set("Content-Type", "application/json")
+	wBad := httptest.NewRecorder()
+	handler.ServeHTTP(wBad, reqBad)
+	if wBad.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for empty base_url, got %d", wBad.Code)
+	}
+
+	// Valid probe -> 200 JSON with models
+	reqOK := httptest.NewRequest("POST", "/api/v1/ai-providers/probe", strings.NewReader(`{"id":"custom-ollama","label":"Custom Ollama","type":"ollama","base_url":"http://127.0.0.1:11434"}`))
+	reqOK.Header.Set("Content-Type", "application/json")
+	wOK := httptest.NewRecorder()
+	handler.ServeHTTP(wOK, reqOK)
+	if wOK.Code != http.StatusOK {
+		t.Fatalf("expected 200 for valid probe, got %d", wOK.Code)
+	}
+	var resp struct {
+		ProviderID string                   `json:"provider_id"`
+		Online     bool                     `json:"online"`
+		Models     []domain.OllamaModelInfo `json:"models"`
+	}
+	if err := json.NewDecoder(wOK.Body).Decode(&resp); err != nil {
+		t.Fatalf("failed decoding probe JSON: %v", err)
+	}
+	if resp.ProviderID != "custom-ollama" || !resp.Online || len(resp.Models) != 5 {
+		t.Errorf("unexpected probe response: %+v", resp)
 	}
 }
 

@@ -205,6 +205,11 @@ type openAIChatResponse struct {
 
 // CheckStatus queries GET /api/version to determine if Ollama is online and its version string.
 func (c *Client) CheckStatus(ctx context.Context, baseURL string) (string, bool) {
+	return c.CheckStatusWithKey(ctx, baseURL, "")
+}
+
+// CheckStatusWithKey queries GET /api/version with optional Bearer authentication.
+func (c *Client) CheckStatusWithKey(ctx context.Context, baseURL, apiKey string) (string, bool) {
 	baseURL = NormalizeOllamaURL(baseURL)
 	shortCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
@@ -212,6 +217,9 @@ func (c *Client) CheckStatus(ctx context.Context, baseURL string) (string, bool)
 	req, err := http.NewRequestWithContext(shortCtx, http.MethodGet, baseURL+"/api/version", nil)
 	if err != nil {
 		return "", false
+	}
+	if strings.TrimSpace(apiKey) != "" {
+		req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(apiKey))
 	}
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
@@ -232,6 +240,11 @@ func (c *Client) CheckStatus(ctx context.Context, baseURL string) (string, bool)
 // ListModels fetches installed models from GET /api/tags and enriches each model concurrently with
 // capability metadata from POST /api/show (vision, thinking, tools, completion, context length).
 func (c *Client) ListModels(ctx context.Context, baseURL string) ([]domain.OllamaModelInfo, error) {
+	return c.ListModelsWithKey(ctx, baseURL, "")
+}
+
+// ListModelsWithKey fetches installed Ollama models using optional Bearer authentication.
+func (c *Client) ListModelsWithKey(ctx context.Context, baseURL, apiKey string) ([]domain.OllamaModelInfo, error) {
 	baseURL = NormalizeOllamaURL(baseURL)
 	tagsCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
 	defer cancel()
@@ -239,6 +252,9 @@ func (c *Client) ListModels(ctx context.Context, baseURL string) ([]domain.Ollam
 	req, err := http.NewRequestWithContext(tagsCtx, http.MethodGet, baseURL+"/api/tags", nil)
 	if err != nil {
 		return nil, err
+	}
+	if strings.TrimSpace(apiKey) != "" {
+		req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(apiKey))
 	}
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
@@ -275,6 +291,11 @@ func (c *Client) ListModels(ctx context.Context, baseURL string) ([]domain.Ollam
 		}
 		if len(m.Capabilities) > 0 {
 			hasComp = false
+			hasVis = false
+			visStatus = "none"
+			hasEmb = false
+			hasThink = false
+			hasTools = false
 			for _, capName := range m.Capabilities {
 				switch strings.ToLower(capName) {
 				case "completion":
@@ -322,7 +343,7 @@ func (c *Client) ListModels(ctx context.Context, baseURL string) ([]domain.Ollam
 			case <-showCtx.Done():
 				return
 			}
-			if show, err := c.inspectModel(showCtx, baseURL, out[idx].Name); err == nil {
+			if show, err := c.inspectModel(showCtx, baseURL, apiKey, out[idx].Name); err == nil {
 				hasComp := out[idx].HasCompletion
 				hasVis := out[idx].HasVision
 				visStatus := out[idx].VisionStatus
@@ -418,7 +439,7 @@ func (c *Client) cacheModelContextLength(baseURL, model string, ctxLen int) {
 	c.ctxMu.Unlock()
 }
 
-func (c *Client) resolveOllamaContextLength(ctx context.Context, baseURL, model string) int {
+func (c *Client) resolveOllamaContextLength(ctx context.Context, baseURL, apiKey, model string) int {
 	key := NormalizeOllamaURL(baseURL) + "|" + model
 	c.ctxMu.RLock()
 	if c.modelCtx != nil {
@@ -431,7 +452,7 @@ func (c *Client) resolveOllamaContextLength(ctx context.Context, baseURL, model 
 
 	showCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	show, err := c.inspectModel(showCtx, baseURL, model)
+	show, err := c.inspectModel(showCtx, baseURL, apiKey, model)
 	if err != nil || show == nil {
 		return 0
 	}
@@ -520,9 +541,22 @@ func (c *Client) ListOMLXModels(ctx context.Context, baseURL, apiKey string) ([]
 			visStatus = "inferred"
 		}
 
-		hasThink := m.Thinking || m.SupportsThinking || inferThinkingFromName(m.ID)
-		hasTools := m.Tools || m.SupportsTools || inferToolsFromName(m.ID)
+		hasThink := m.Thinking || m.SupportsThinking
+		hasTools := m.Tools || m.SupportsTools
+		if !hasExplicitCapMeta {
+			if !hasThink {
+				hasThink = inferThinkingFromName(m.ID)
+			}
+			if !hasTools {
+				hasTools = inferToolsFromName(m.ID)
+			}
+		}
 		hasEmb := inferEmbeddingFromName(m.ID)
+		for _, field := range []string{m.Type, m.ModelType, m.Architecture} {
+			if strings.Contains(strings.ToLower(strings.TrimSpace(field)), "embed") {
+				hasEmb = true
+			}
+		}
 		hasComp := inferCompletionFromName(m.ID)
 
 		for _, mod := range append(m.Modalities, m.InputModalities...) {
@@ -580,13 +614,16 @@ func (c *Client) ListOMLXModels(ctx context.Context, baseURL, apiKey string) ([]
 	return out, nil
 }
 
-func (c *Client) inspectModel(ctx context.Context, baseURL, modelName string) (*showResponse, error) {
+func (c *Client) inspectModel(ctx context.Context, baseURL, apiKey, modelName string) (*showResponse, error) {
 	payload, _ := json.Marshal(showRequest{Model: modelName})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, baseURL+"/api/show", bytes.NewReader(payload))
 	if err != nil {
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
+	if strings.TrimSpace(apiKey) != "" {
+		req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(apiKey))
+	}
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
 		return nil, err
@@ -685,7 +722,7 @@ func (c *Client) AnalyzeImages(ctx context.Context, provider domain.AIProviderTy
 		Images:  b64Images,
 	})
 
-	return c.executeOllamaChat(ctx, NormalizeOllamaURL(baseURL), model, messages, thinkLevel)
+	return c.executeOllamaChat(ctx, NormalizeOllamaURL(baseURL), apiKey, model, messages, thinkLevel)
 }
 
 // ImageToPrompt encodes an image (either from a local file path or in-memory data URL/base64)
@@ -729,7 +766,7 @@ func (c *Client) TextToPrompt(ctx context.Context, provider domain.AIProviderTyp
 		Content: inputConcept,
 	})
 
-	return c.executeOllamaChat(ctx, NormalizeOllamaURL(baseURL), model, messages, thinkLevel)
+	return c.executeOllamaChat(ctx, NormalizeOllamaURL(baseURL), apiKey, model, messages, thinkLevel)
 }
 
 func mapOllamaThinkParam(model, thinkLevel string) interface{} {
@@ -752,26 +789,26 @@ func mapOllamaThinkParam(model, thinkLevel string) interface{} {
 	}
 }
 
-func (c *Client) executeOllamaChat(ctx context.Context, baseURL, model string, messages []ollamaChatMessage, thinkLevel string) (string, error) {
+func (c *Client) executeOllamaChat(ctx context.Context, baseURL, apiKey, model string, messages []ollamaChatMessage, thinkLevel string) (string, error) {
 	reqPayload := ollamaChatRequest{
 		Model:    model,
 		Messages: messages,
 		Stream:   false,
 		Think:    mapOllamaThinkParam(model, thinkLevel),
 	}
-	if ctxLen := c.resolveOllamaContextLength(ctx, baseURL, model); ctxLen > 0 {
+	if ctxLen := c.resolveOllamaContextLength(ctx, baseURL, apiKey, model); ctxLen > 0 {
 		reqPayload.Options = map[string]interface{}{
 			"num_ctx": ctxLen,
 		}
 	}
-	out, statusCode, body, err := c.doOllamaChatAttempt(ctx, baseURL, reqPayload)
+	out, statusCode, body, err := c.doOllamaChatAttempt(ctx, baseURL, apiKey, reqPayload)
 	if err != nil {
 		return "", err
 	}
 	// Graceful fallback if the selected model does not support thinking or rejects the think parameter
 	if statusCode == http.StatusBadRequest && reqPayload.Think != nil {
 		reqPayload.Think = nil
-		out, statusCode, body, err = c.doOllamaChatAttempt(ctx, baseURL, reqPayload)
+		out, statusCode, body, err = c.doOllamaChatAttempt(ctx, baseURL, apiKey, reqPayload)
 		if err != nil {
 			return "", err
 		}
@@ -791,7 +828,7 @@ func (c *Client) executeOllamaChat(ctx context.Context, baseURL, model string, m
 	return CleanAIPrompt(out.Message.Content), nil
 }
 
-func (c *Client) doOllamaChatAttempt(ctx context.Context, baseURL string, reqPayload ollamaChatRequest) (ollamaChatResponse, int, []byte, error) {
+func (c *Client) doOllamaChatAttempt(ctx context.Context, baseURL, apiKey string, reqPayload ollamaChatRequest) (ollamaChatResponse, int, []byte, error) {
 	var out ollamaChatResponse
 	payload, err := json.Marshal(reqPayload)
 	if err != nil {
@@ -803,6 +840,9 @@ func (c *Client) doOllamaChatAttempt(ctx context.Context, baseURL string, reqPay
 		return out, 0, nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
+	if strings.TrimSpace(apiKey) != "" {
+		req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(apiKey))
+	}
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
@@ -1381,10 +1421,7 @@ type openaiEmbeddingsResponse struct {
 // EmbedText generates a vector embedding for a text query using Ollama's /api/embed or OpenAI-compatible /v1/embeddings.
 func (c *Client) EmbedText(ctx context.Context, provider domain.AIProviderType, baseURL, apiKey, model, text string) ([]float32, error) {
 	if provider == domain.ProviderOpenAI || provider == domain.ProviderOMLX {
-		baseURL = strings.TrimRight(baseURL, "/")
-		if baseURL == "" {
-			baseURL = "http://127.0.0.1:8000"
-		}
+		baseURL = NormalizeOMLXURL(baseURL)
 		model = strings.TrimSpace(model)
 		if model == "" {
 			return nil, fmt.Errorf("embedding model is not specified")
@@ -1397,9 +1434,6 @@ func (c *Client) EmbedText(ctx context.Context, provider domain.AIProviderType, 
 			return nil, err
 		}
 		endpoint := baseURL + "/v1/embeddings"
-		if strings.HasSuffix(baseURL, "/v1") {
-			endpoint = baseURL + "/embeddings"
-		}
 		req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(payload))
 		if err != nil {
 			return nil, err
@@ -1427,10 +1461,7 @@ func (c *Client) EmbedText(ctx context.Context, provider domain.AIProviderType, 
 		return out.Data[0].Embedding, nil
 	}
 
-	baseURL = strings.TrimRight(baseURL, "/")
-	if baseURL == "" {
-		baseURL = "http://127.0.0.1:11434"
-	}
+	baseURL = NormalizeOllamaURL(baseURL)
 	model = strings.TrimSpace(model)
 	if model == "" {
 		return nil, fmt.Errorf("embedding model is not specified")
@@ -1449,6 +1480,9 @@ func (c *Client) EmbedText(ctx context.Context, provider domain.AIProviderType, 
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
+	if strings.TrimSpace(apiKey) != "" {
+		req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(apiKey))
+	}
 
 	resp, err := c.httpClient.Do(req)
 	if err == nil && resp.StatusCode == http.StatusOK {
@@ -1472,6 +1506,9 @@ func (c *Client) EmbedText(ctx context.Context, provider domain.AIProviderType, 
 		return nil, err
 	}
 	reqLegacy.Header.Set("Content-Type", "application/json")
+	if strings.TrimSpace(apiKey) != "" {
+		reqLegacy.Header.Set("Authorization", "Bearer "+strings.TrimSpace(apiKey))
+	}
 
 	respLegacy, err := c.httpClient.Do(reqLegacy)
 	if err != nil {
@@ -1497,10 +1534,7 @@ func (c *Client) EmbedText(ctx context.Context, provider domain.AIProviderType, 
 // EmbedImage generates a vector embedding for an image using Ollama's multimodal /api/embed or OpenAI-compatible endpoint.
 func (c *Client) EmbedImage(ctx context.Context, provider domain.AIProviderType, baseURL, apiKey, model string, imageBytes []byte) ([]float32, error) {
 	if provider == domain.ProviderOpenAI || provider == domain.ProviderOMLX {
-		baseURL = strings.TrimRight(baseURL, "/")
-		if baseURL == "" {
-			baseURL = "http://127.0.0.1:8000"
-		}
+		baseURL = NormalizeOMLXURL(baseURL)
 		model = strings.TrimSpace(model)
 		if model == "" {
 			return nil, fmt.Errorf("embedding model is not specified")
@@ -1517,9 +1551,6 @@ func (c *Client) EmbedImage(ctx context.Context, provider domain.AIProviderType,
 			return nil, err
 		}
 		endpoint := baseURL + "/v1/embeddings"
-		if strings.HasSuffix(baseURL, "/v1") {
-			endpoint = baseURL + "/embeddings"
-		}
 		req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(payload))
 		if err != nil {
 			return nil, err
@@ -1547,10 +1578,7 @@ func (c *Client) EmbedImage(ctx context.Context, provider domain.AIProviderType,
 		return out.Data[0].Embedding, nil
 	}
 
-	baseURL = strings.TrimRight(baseURL, "/")
-	if baseURL == "" {
-		baseURL = "http://127.0.0.1:11434"
-	}
+	baseURL = NormalizeOllamaURL(baseURL)
 	model = strings.TrimSpace(model)
 	if model == "" {
 		return nil, fmt.Errorf("embedding model is not specified")
@@ -1575,6 +1603,9 @@ func (c *Client) EmbedImage(ctx context.Context, provider domain.AIProviderType,
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
+	if strings.TrimSpace(apiKey) != "" {
+		req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(apiKey))
+	}
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {

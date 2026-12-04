@@ -749,7 +749,7 @@ func (r *Repository) UpdateAssetRating(ctx context.Context, assetID int64, ratin
 	return err
 }
 
-// GetSettings retrieves the application, Ollama, and OpenAI configuration from SQLite.
+// GetSettings retrieves the application, multi-provider, and role-routing configuration from SQLite.
 func (r *Repository) GetSettings(ctx context.Context) (domain.AppSettings, error) {
 	db := r.readConn()
 	s := domain.AppSettings{
@@ -786,100 +786,162 @@ func (r *Repository) GetSettings(ctx context.Context) (domain.AppSettings, error
 	}
 	defer rows.Close()
 
+	rawMap := make(map[string]string)
 	for rows.Next() {
 		var k, v string
 		if err := rows.Scan(&k, &v); err == nil {
-			v = strings.Trim(strings.TrimSpace(v), "\"'")
-			switch k {
-			case "ollama_enabled":
-				s.OllamaEnabled = (v == "true" || v == "1")
-			case "ollama_base_url":
-				s.OllamaBaseURL = v
-			case "ollama_default_model":
-				s.OllamaDefaultModel = v
-			case "ollama_default_think":
-				s.OllamaDefaultThink = v
-			case "openai_enabled":
-				s.OpenAIEnabled = (v == "true" || v == "1")
-			case "openai_base_url":
+			rawMap[k] = v
+		}
+	}
+
+	for k, rawVal := range rawMap {
+		if k == "ai_providers_json" || k == "ai_role_vision_json" || k == "ai_role_completion_json" || k == "ai_role_embedding_json" {
+			continue
+		}
+		v := strings.Trim(strings.TrimSpace(rawVal), "\"'")
+		switch k {
+		case "ollama_enabled":
+			s.OllamaEnabled = (v == "true" || v == "1")
+		case "ollama_base_url":
+			s.OllamaBaseURL = v
+		case "ollama_default_model":
+			s.OllamaDefaultModel = v
+		case "ollama_default_think":
+			s.OllamaDefaultThink = v
+		case "openai_enabled":
+			s.OpenAIEnabled = (v == "true" || v == "1")
+		case "openai_base_url":
+			s.OpenAIBaseURL = v
+			s.OMLXBaseURL = v
+		case "openai_api_key":
+			s.OpenAIAPIKey = v
+			s.OMLXAPIKey = v
+		case "openai_default_model":
+			s.OpenAIDefaultModel = v
+		case "openai_default_think":
+			s.OpenAIDefaultThink = v
+		case "remix_default_provider":
+			s.RemixDefaultProvider = domain.AIProviderType(v)
+		case "studio_default_provider":
+			s.StudioDefaultProvider = domain.AIProviderType(v)
+		case "omlx_base_url":
+			if s.OpenAIBaseURL == "" {
 				s.OpenAIBaseURL = v
-				s.OMLXBaseURL = v
-			case "openai_api_key":
+			}
+			s.OMLXBaseURL = v
+		case "omlx_api_key":
+			if s.OpenAIAPIKey == "" {
 				s.OpenAIAPIKey = v
-				s.OMLXAPIKey = v
-			case "openai_default_model":
-				s.OpenAIDefaultModel = v
-			case "openai_default_think":
-				s.OpenAIDefaultThink = v
-			case "remix_default_provider":
+			}
+			s.OMLXAPIKey = v
+		case "vision_provider":
+			s.VisionProvider = domain.AIProviderType(v)
+		case "vision_model":
+			s.VisionModel = v
+			if s.OllamaDefaultModel == "" {
+				s.OllamaDefaultModel = v
+			}
+		case "vision_think":
+			s.VisionThink = v
+			if s.OllamaDefaultThink == "" {
+				s.OllamaDefaultThink = v
+			}
+		case "image2prompt_provider":
+			s.Image2PromptProvider = domain.AIProviderType(v)
+			if s.RemixDefaultProvider == "" {
 				s.RemixDefaultProvider = domain.AIProviderType(v)
-			case "studio_default_provider":
+			}
+		case "image2prompt_model":
+			s.Image2PromptModel = v
+		case "image2prompt_think":
+			s.Image2PromptThink = v
+		case "text2prompt_provider":
+			s.Text2PromptProvider = domain.AIProviderType(v)
+			if s.StudioDefaultProvider == "" {
 				s.StudioDefaultProvider = domain.AIProviderType(v)
-			case "omlx_base_url":
-				if s.OpenAIBaseURL == "" {
-					s.OpenAIBaseURL = v
-				}
-				s.OMLXBaseURL = v
-			case "omlx_api_key":
-				if s.OpenAIAPIKey == "" {
-					s.OpenAIAPIKey = v
-				}
-				s.OMLXAPIKey = v
-			case "vision_provider":
-				s.VisionProvider = domain.AIProviderType(v)
-			case "vision_model":
-				s.VisionModel = v
-				if s.OllamaDefaultModel == "" {
-					s.OllamaDefaultModel = v
-				}
-			case "vision_think":
-				s.VisionThink = v
-				if s.OllamaDefaultThink == "" {
-					s.OllamaDefaultThink = v
-				}
-			case "image2prompt_provider":
-				s.Image2PromptProvider = domain.AIProviderType(v)
-				if s.RemixDefaultProvider == "" {
-					s.RemixDefaultProvider = domain.AIProviderType(v)
-				}
-			case "image2prompt_model":
-				s.Image2PromptModel = v
-			case "image2prompt_think":
-				s.Image2PromptThink = v
-			case "text2prompt_provider":
-				s.Text2PromptProvider = domain.AIProviderType(v)
-				if s.StudioDefaultProvider == "" {
-					s.StudioDefaultProvider = domain.AIProviderType(v)
-				}
-			case "text2prompt_model":
-				s.Text2PromptModel = v
-				if s.OpenAIDefaultModel == "" {
-					s.OpenAIDefaultModel = v
-				}
-			case "text2prompt_think":
-				s.Text2PromptThink = v
-				if s.OpenAIDefaultThink == "" {
-					s.OpenAIDefaultThink = v
-				}
-			case "default_target_generator":
-				s.DefaultTargetGenerator = v
-			case "auto_caption_on_scan":
-				s.AutoCaptionOnScan = (v == "true" || v == "1")
-			case "embedding_enabled":
-				s.EmbeddingEnabled = (v == "true" || v == "1")
-			case "embedding_provider":
-				s.EmbeddingProvider = domain.AIProviderType(v)
-			case "embedding_model":
-				s.EmbeddingModel = v
+			}
+		case "text2prompt_model":
+			s.Text2PromptModel = v
+			if s.OpenAIDefaultModel == "" {
+				s.OpenAIDefaultModel = v
+			}
+		case "text2prompt_think":
+			s.Text2PromptThink = v
+			if s.OpenAIDefaultThink == "" {
+				s.OpenAIDefaultThink = v
+			}
+		case "default_target_generator":
+			s.DefaultTargetGenerator = v
+		case "auto_caption_on_scan":
+			s.AutoCaptionOnScan = (v == "true" || v == "1")
+		case "embedding_enabled":
+			s.EmbeddingEnabled = (v == "true" || v == "1")
+		case "embedding_provider":
+			s.EmbeddingProvider = domain.AIProviderType(v)
+		case "embedding_model":
+			s.EmbeddingModel = v
+		}
+	}
+
+	if rawProv, ok := rawMap["ai_providers_json"]; ok {
+		trimmed := strings.TrimSpace(rawProv)
+		if trimmed != "" {
+			var providers []domain.AIProvider
+			if err := json.Unmarshal([]byte(trimmed), &providers); err == nil {
+				s.Providers = providers
+				s.ProvidersConfigured = true
 			}
 		}
 	}
+	if rawVis, ok := rawMap["ai_role_vision_json"]; ok && strings.TrimSpace(rawVis) != "" {
+		var rc domain.AIRoleConfig
+		if err := json.Unmarshal([]byte(strings.TrimSpace(rawVis)), &rc); err == nil {
+			s.VisionRole = rc
+		}
+	}
+	if rawComp, ok := rawMap["ai_role_completion_json"]; ok && strings.TrimSpace(rawComp) != "" {
+		var rc domain.AIRoleConfig
+		if err := json.Unmarshal([]byte(strings.TrimSpace(rawComp)), &rc); err == nil {
+			s.CompletionRole = rc
+		}
+	}
+	if rawEmb, ok := rawMap["ai_role_embedding_json"]; ok && strings.TrimSpace(rawEmb) != "" {
+		var rc domain.AIRoleConfig
+		if err := json.Unmarshal([]byte(strings.TrimSpace(rawEmb)), &rc); err == nil {
+			s.EmbeddingRole = rc
+		}
+	}
+
+	s.Normalize()
 	return s, nil
 }
 
-// SaveSettings persists application, Ollama, and OpenAI settings into SQLite.
+// SaveSettings persists application, multi-provider, and role-routing settings into SQLite.
 func (r *Repository) SaveSettings(ctx context.Context, s domain.AppSettings) error {
 	db := r.conn()
+	s.Normalize()
+
+	providersSlice := s.Providers
+	if providersSlice == nil {
+		providersSlice = []domain.AIProvider{}
+	}
+	providersJSON, err := json.Marshal(providersSlice)
+	if err != nil {
+		return err
+	}
+	visionJSON, err := json.Marshal(s.VisionRole)
+	if err != nil {
+		return err
+	}
+	completionJSON, err := json.Marshal(s.CompletionRole)
+	if err != nil {
+		return err
+	}
+	embeddingJSON, err := json.Marshal(s.EmbeddingRole)
+	if err != nil {
+		return err
+	}
+
 	autoCap := "false"
 	if s.AutoCaptionOnScan {
 		autoCap = "true"
@@ -896,21 +958,6 @@ func (r *Repository) SaveSettings(ctx context.Context, s domain.AppSettings) err
 	if s.EmbeddingEnabled {
 		embeddingEnabled = "true"
 	}
-	if s.OllamaDefaultThink == "" {
-		s.OllamaDefaultThink = "off"
-	}
-	if s.OpenAIDefaultThink == "" {
-		s.OpenAIDefaultThink = "low"
-	}
-	if s.RemixDefaultProvider == "" {
-		s.RemixDefaultProvider = domain.ProviderOllama
-	}
-	if s.EmbeddingProvider == "" {
-		s.EmbeddingProvider = domain.ProviderOllama
-	}
-	if s.StudioDefaultProvider == "" {
-		s.StudioDefaultProvider = domain.ProviderOpenAI
-	}
 
 	openaiBase := s.OpenAIBaseURL
 	if openaiBase == "" {
@@ -922,6 +969,10 @@ func (r *Repository) SaveSettings(ctx context.Context, s domain.AppSettings) err
 	}
 
 	pairs := map[string]string{
+		"ai_providers_json":        string(providersJSON),
+		"ai_role_vision_json":      string(visionJSON),
+		"ai_role_completion_json":  string(completionJSON),
+		"ai_role_embedding_json":   string(embeddingJSON),
 		"ollama_enabled":           ollamaEnabled,
 		"ollama_base_url":          strings.TrimSpace(s.OllamaBaseURL),
 		"ollama_default_model":     strings.TrimSpace(s.OllamaDefaultModel),
@@ -942,15 +993,15 @@ func (r *Repository) SaveSettings(ctx context.Context, s domain.AppSettings) err
 		// Compatibility sync
 		"omlx_base_url":         strings.TrimSpace(openaiBase),
 		"omlx_api_key":          strings.TrimSpace(openaiKey),
-		"vision_provider":       string(s.RemixDefaultProvider),
-		"vision_model":          strings.TrimSpace(s.OllamaDefaultModel),
-		"vision_think":          strings.TrimSpace(s.OllamaDefaultThink),
-		"image2prompt_provider": string(s.RemixDefaultProvider),
-		"image2prompt_model":    strings.TrimSpace(s.OllamaDefaultModel),
-		"image2prompt_think":    strings.TrimSpace(s.OllamaDefaultThink),
-		"text2prompt_provider":  string(s.StudioDefaultProvider),
-		"text2prompt_model":     strings.TrimSpace(s.OpenAIDefaultModel),
-		"text2prompt_think":     strings.TrimSpace(s.OpenAIDefaultThink),
+		"vision_provider":       string(s.VisionProvider),
+		"vision_model":          strings.TrimSpace(s.VisionModel),
+		"vision_think":          strings.TrimSpace(s.VisionThink),
+		"image2prompt_provider": string(s.Image2PromptProvider),
+		"image2prompt_model":    strings.TrimSpace(s.Image2PromptModel),
+		"image2prompt_think":    strings.TrimSpace(s.Image2PromptThink),
+		"text2prompt_provider":  string(s.Text2PromptProvider),
+		"text2prompt_model":     strings.TrimSpace(s.Text2PromptModel),
+		"text2prompt_think":     strings.TrimSpace(s.Text2PromptThink),
 	}
 	for k, v := range pairs {
 		if _, err := db.ExecContext(ctx, `

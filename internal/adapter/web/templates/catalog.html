@@ -1178,11 +1178,17 @@
 
             <!-- Target Backend Status Indicator -->
             <div style="background:var(--bg-input);border:1px solid var(--border-navy);border-radius:6px;padding:10px 12px;font-size:11.5px;color:var(--text-muted);">
-              <div>Remix Default: <strong>[{{.Settings.RemixDefaultProvider}}]</strong> <code>{{if eq .Settings.RemixDefaultProvider "openai"}}{{.Settings.OpenAIDefaultModel}}{{else}}{{.Settings.OllamaDefaultModel}}{{end}}</code></div>
-              <div>Studio 2D Default: <strong>[{{.Settings.StudioDefaultProvider}}]</strong> <code>{{if eq .Settings.StudioDefaultProvider "openai"}}{{.Settings.OpenAIDefaultModel}}{{else}}{{.Settings.OllamaDefaultModel}}{{end}}</code></div>
-              <div style="margin-top:4px;">
-                Ollama: {{if .AIStatus.OllamaOnline}}<span style="color:#34d399;">Online</span>{{else}}<span style="color:#f87171;">Offline</span>{{end}} |
-                OpenAI: {{if .AIStatus.OMLXOnline}}<span style="color:#34d399;">Online ({{len .AIStatus.OMLXModels}} models)</span>{{else}}<span style="color:#f87171;">Offline</span>{{end}}
+              <div>Vision (Remix): <strong>[{{if .VisionRole.ProviderID}}{{providerLabelByID .AIProviders .VisionRole.ProviderID}}{{else}}unassigned{{end}}]</strong> <code>{{if .VisionRole.Model}}{{.VisionRole.Model}}{{else}}none{{end}}</code>{{if .VisionRole.ThinkLevel}} <span style="opacity:0.8;">(think:{{.VisionRole.ThinkLevel}})</span>{{end}}</div>
+              <div>Completion (Studio): <strong>[{{if .CompletionRole.ProviderID}}{{providerLabelByID .AIProviders .CompletionRole.ProviderID}}{{else}}unassigned{{end}}]</strong> <code>{{if .CompletionRole.Model}}{{.CompletionRole.Model}}{{else}}none{{end}}</code>{{if .CompletionRole.ThinkLevel}} <span style="opacity:0.8;">(think:{{.CompletionRole.ThinkLevel}})</span>{{end}}</div>
+              <div id="studioProvidersSummary" style="margin-top:4px;display:flex;flex-wrap:wrap;gap:8px;">
+                {{if .AIProviders}}
+                  {{range .AIProviders}}
+                    {{$pst := index $.AIStatus.Providers .ID}}
+                    <span>{{.Label}}: {{if $pst.Online}}<span style="color:#34d399;">Online ({{len $pst.Models}})</span>{{else if $.AIStatus.Checked}}<span style="color:#f87171;">Offline</span>{{else}}<span style="color:var(--text-muted);">Checking...</span>{{end}}</span>
+                  {{end}}
+                {{else}}
+                  <span style="color:#f87171;">No AI providers configured</span>
+                {{end}}
               </div>
             </div>
           </div>
@@ -1264,12 +1270,29 @@
                 </div>
 
                 <!-- Quick Overrides -->
-                <div style="display:grid;grid-template-columns:130px 1.5fr 110px;gap:8px;align-items:flex-end;">
+                {{$isVision := or (eq $.AIMode "vision") (and (eq $.AIMode "") $.SelectedAsset)}}
+                {{$roleProv := $.CompletionRole.ProviderID}}
+                {{$roleMod := $.CompletionRole.Model}}
+                {{$roleThink := $.CompletionRole.ThinkLevel}}
+                {{if $isVision}}
+                  {{$roleProv = $.VisionRole.ProviderID}}
+                  {{$roleMod = $.VisionRole.Model}}
+                  {{$roleThink = $.VisionRole.ThinkLevel}}
+                {{end}}
+                {{$activeProv := or $.AIOverrideProvider $roleProv}}
+                {{$activeMod := or $.AIOverrideModel $roleMod}}
+                {{$activeThink := or $.AIOverrideThink $roleThink}}
+                <div style="display:grid;grid-template-columns:150px 1.5fr 120px;gap:8px;align-items:flex-end;">
                   <div>
                     <label class="kv-label">AI Provider</label>
                     <select name="override_provider" id="remixProviderSelect" class="input-dark" onchange="switchProviderSelect('remix')">
-                      <option value="ollama" {{if or (eq .AIOverrideProvider "ollama") (and (eq .AIOverrideProvider "") (eq .Settings.RemixDefaultProvider "ollama"))}}selected{{end}}>Ollama</option>
-                      <option value="openai" {{if or (eq .AIOverrideProvider "openai") (eq .AIOverrideProvider "omlx") (and (eq .AIOverrideProvider "") (or (eq .Settings.RemixDefaultProvider "openai") (eq .Settings.RemixDefaultProvider "omlx")))}}selected{{end}}>OpenAI Comp.</option>
+                      {{if $.AIProviders}}
+                        {{range $.AIProviders}}
+                          <option value="{{.ID}}" {{if eq $activeProv .ID}}selected{{end}}>{{.Label}}</option>
+                        {{end}}
+                      {{else}}
+                        <option value="">No providers configured</option>
+                      {{end}}
                     </select>
                   </div>
                   <div>
@@ -1277,39 +1300,29 @@
                       <label class="kv-label" style="margin-bottom:0;">Model</label>
                       <button type="button" class="btn-ghost" onclick="handleProbeRefresh(event)" style="font-size:10px;padding:1px 6px;cursor:pointer;" title="Force reload models from servers">&#x21bb; Reload</button>
                     </div>
-                    <select name="override_model" id="remixModelSelect" class="input-dark">
-                      {{$isVision := or (eq $.AIMode "vision") (and (eq $.AIMode "") $.SelectedAsset)}}
-                      {{$activeProv := or $.AIOverrideProvider $.Settings.RemixDefaultProvider}}
-                      {{$activeMod := or $.AIOverrideModel (or $.Settings.OllamaDefaultModel $.Settings.OpenAIDefaultModel)}}
-                      {{if or (eq $activeProv "openai") (eq $activeProv "omlx")}}
-                        <option value="{{.Settings.OpenAIDefaultModel}}" {{if eq $activeMod .Settings.OpenAIDefaultModel}}selected{{end}}>{{.Settings.OpenAIDefaultModel}} (default)</option>
-                        {{range .AIStatus.OMLXModels}}
+                    <select name="override_model" id="remixModelSelect" class="input-dark" onchange="updateThinkControlVisibility('remix')">
+                      {{$provModels := providerModelsByID $.AIStatus $.Settings $activeProv}}
+                      {{if $provModels}}
+                        {{range $provModels}}
                           {{if .IsCompletionModel}}
                             {{if or (not $isVision) .HasVision}}
-                              <option value="{{.Name}}" {{if eq $activeMod .Name}}selected{{end}}>{{.Name}} {{if .ParameterSize}}({{.ParameterSize}}){{end}}{{if .HasVision}} [vision 👁️]{{end}}</option>
+                              <option value="{{.Name}}" {{if eq $activeMod .Name}}selected{{end}}>{{.Name}} {{if .ParameterSize}}({{.ParameterSize}}){{end}}{{if .HasVision}} [vision 👁️]{{end}}{{if .HasThinking}} [think]{{end}}</option>
                             {{end}}
                           {{end}}
                         {{end}}
-                      {{else}}
-                        <option value="{{.Settings.OllamaDefaultModel}}" {{if eq $activeMod .Settings.OllamaDefaultModel}}selected{{end}}>{{.Settings.OllamaDefaultModel}} (default)</option>
-                        {{range .AIStatus.OllamaModels}}
-                          {{if .IsCompletionModel}}
-                            {{if or (not $isVision) .HasVision}}
-                              <option value="{{.Name}}" {{if eq $activeMod .Name}}selected{{end}}>{{.Name}} {{if .ParameterSize}}({{.ParameterSize}}){{end}}{{if .HasVision}} [vision 👁️]{{end}}</option>
-                            {{end}}
-                          {{end}}
-                        {{end}}
+                      {{else if $activeMod}}
+                        <option value="{{$activeMod}}" selected>{{$activeMod}} (configured)</option>
                       {{end}}
                     </select>
                   </div>
-                  <div>
+                  <div id="remixThinkWrap">
                     <label class="kv-label">Thinking Mode</label>
                     <select name="override_think" id="remixThinkSelect" class="input-dark">
-                      <option value="default" {{if or (eq .AIOverrideThink "") (eq .AIOverrideThink "default")}}selected{{end}}>Default</option>
-                      <option value="off" {{if eq .AIOverrideThink "off"}}selected{{end}}>Off</option>
-                      <option value="low" {{if eq .AIOverrideThink "low"}}selected{{end}}>Low</option>
-                      <option value="medium" {{if eq .AIOverrideThink "medium"}}selected{{end}}>Medium</option>
-                      <option value="high" {{if eq .AIOverrideThink "high"}}selected{{end}}>High</option>
+                      <option value="default" {{if or (eq $activeThink "") (eq $activeThink "default")}}selected{{end}}>Default</option>
+                      <option value="off" {{if eq $activeThink "off"}}selected{{end}}>Off</option>
+                      <option value="low" {{if eq $activeThink "low"}}selected{{end}}>Low</option>
+                      <option value="medium" {{if eq $activeThink "medium"}}selected{{end}}>Medium</option>
+                      <option value="high" {{if eq $activeThink "high"}}selected{{end}}>High</option>
                     </select>
                   </div>
                 </div>
@@ -2000,35 +2013,37 @@
                   <label style="font-size:11px;font-weight:600;color:var(--text-main);">AI Provider, Model &amp; Reasoning:</label>
                   <button type="button" class="btn-ghost" onclick="handleProbeRefresh(event)" style="font-size:10px;padding:1px 7px;cursor:pointer;" title="Force reload models from servers">&#x21bb; Reload Models</button>
                 </div>
-                <div style="display:grid;grid-template-columns:120px 1fr 105px;gap:8px;">
+                <div style="display:grid;grid-template-columns:135px 1fr 110px;gap:8px;">
                   <select id="directorProvider" style="width:100%;background:var(--bg-input);border:1px solid var(--border-navy);border-radius:6px;padding:6px 8px;color:var(--text-main);font-size:11.5px;" onchange="switchProviderSelect('director')">
-                    <option value="ollama" {{if eq .Settings.StudioDefaultProvider "ollama"}}selected{{end}}>Ollama</option>
-                    <option value="openai" {{if or (eq .Settings.StudioDefaultProvider "openai") (eq .Settings.StudioDefaultProvider "omlx")}}selected{{end}}>OpenAI Comp.</option>
-                  </select>
-                  <select id="directorModel" style="width:100%;background:var(--bg-input);border:1px solid var(--border-navy);border-radius:6px;padding:6px 8px;color:var(--text-main);font-size:11.5px;" onchange="updateDirectorActiveIndicator()">
-                    {{if or (eq .Settings.StudioDefaultProvider "openai") (eq .Settings.StudioDefaultProvider "omlx")}}
-                      <option value="{{.Settings.OpenAIDefaultModel}}" selected>{{.Settings.OpenAIDefaultModel}} (default)</option>
-                      {{range .AIStatus.OMLXModels}}
-                        {{if .IsCompletionModel}}
-                          <option value="{{.Name}}">{{.Name}} {{if .ParameterSize}}({{.ParameterSize}}){{end}}{{if .HasVision}} [vision 👁️]{{end}}</option>
-                        {{end}}
+                    {{if $.AIProviders}}
+                      {{range $.AIProviders}}
+                        <option value="{{.ID}}" {{if eq $.CompletionRole.ProviderID .ID}}selected{{end}}>{{.Label}}</option>
                       {{end}}
                     {{else}}
-                      <option value="{{.Settings.OllamaDefaultModel}}" selected>{{.Settings.OllamaDefaultModel}} (default)</option>
-                      {{range .AIStatus.OllamaModels}}
-                        {{if .IsCompletionModel}}
-                          <option value="{{.Name}}">{{.Name}} {{if .ParameterSize}}({{.ParameterSize}}){{end}}{{if .HasVision}} [vision 👁️]{{end}}</option>
-                        {{end}}
-                      {{end}}
+                      <option value="">No providers</option>
                     {{end}}
                   </select>
-                  <select id="directorThink" style="width:100%;background:var(--bg-input);border:1px solid var(--border-navy);border-radius:6px;padding:6px 8px;color:var(--text-main);font-size:11.5px;" onchange="updateDirectorActiveIndicator()">
-                    <option value="default">Think: Def</option>
-                    <option value="off">Think: Off</option>
-                    <option value="low">Think: Low</option>
-                    <option value="medium">Think: Med</option>
-                    <option value="high">Think: High</option>
+                  <select id="directorModel" style="width:100%;background:var(--bg-input);border:1px solid var(--border-navy);border-radius:6px;padding:6px 8px;color:var(--text-main);font-size:11.5px;" onchange="updateThinkControlVisibility('director'); updateDirectorActiveIndicator();">
+                    {{$dirModels := providerModelsByID $.AIStatus $.Settings $.CompletionRole.ProviderID}}
+                    {{if $dirModels}}
+                      {{range $dirModels}}
+                        {{if .IsCompletionModel}}
+                          <option value="{{.Name}}" {{if eq $.CompletionRole.Model .Name}}selected{{end}}>{{.Name}} {{if .ParameterSize}}({{.ParameterSize}}){{end}}{{if .HasVision}} [vision 👁️]{{end}}{{if .HasThinking}} [think]{{end}}</option>
+                        {{end}}
+                      {{end}}
+                    {{else if $.CompletionRole.Model}}
+                      <option value="{{$.CompletionRole.Model}}" selected>{{$.CompletionRole.Model}} (default)</option>
+                    {{end}}
                   </select>
+                  <div id="directorThinkWrap">
+                    <select id="directorThink" style="width:100%;background:var(--bg-input);border:1px solid var(--border-navy);border-radius:6px;padding:6px 8px;color:var(--text-main);font-size:11.5px;" onchange="updateDirectorActiveIndicator()">
+                      <option value="default" {{if or (eq $.CompletionRole.ThinkLevel "") (eq $.CompletionRole.ThinkLevel "default")}}selected{{end}}>Think: Def</option>
+                      <option value="off" {{if eq $.CompletionRole.ThinkLevel "off"}}selected{{end}}>Think: Off</option>
+                      <option value="low" {{if eq $.CompletionRole.ThinkLevel "low"}}selected{{end}}>Think: Low</option>
+                      <option value="medium" {{if eq $.CompletionRole.ThinkLevel "medium"}}selected{{end}}>Think: Med</option>
+                      <option value="high" {{if eq $.CompletionRole.ThinkLevel "high"}}selected{{end}}>Think: High</option>
+                    </select>
+                  </div>
                 </div>
               </div>
 
@@ -2713,16 +2728,17 @@
             </div>
 
             <!-- Provider & Model overrides -->
-            <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+            <div style="display:grid;grid-template-columns:130px 1fr 105px;gap:10px;align-items:end;">
               <div>
                 <label style="font-size:11px;font-weight:600;color:var(--text-muted);display:block;margin-bottom:4px;">AI Provider:</label>
-                {{$i2sDefaultProv := "ollama"}}
-                {{if or (eq .Settings.RemixDefaultProvider "openai") (eq .Settings.RemixDefaultProvider "omlx") (eq .Settings.Image2PromptProvider "openai") (eq .Settings.Image2PromptProvider "omlx")}}
-                  {{$i2sDefaultProv = "openai"}}
-                {{end}}
                 <select id="i2sProviderSelect" class="director-select" style="width:100%;font-size:11.5px;" onchange="switchI2SProvider()">
-                  <option value="ollama" {{if eq $i2sDefaultProv "ollama"}}selected{{end}}>Ollama</option>
-                  <option value="openai" {{if eq $i2sDefaultProv "openai"}}selected{{end}}>OpenAI / oMLX</option>
+                  {{if $.AIProviders}}
+                    {{range $.AIProviders}}
+                      <option value="{{.ID}}" {{if eq $.VisionRole.ProviderID .ID}}selected{{end}}>{{.Label}}</option>
+                    {{end}}
+                  {{else}}
+                    <option value="">No providers</option>
+                  {{end}}
                 </select>
               </div>
               <div>
@@ -2730,34 +2746,29 @@
                   <label style="font-size:11px;font-weight:600;color:var(--text-muted);">Vision Model:</label>
                   <button type="button" class="btn-ghost" onclick="handleProbeRefresh(event)" style="font-size:10px;padding:1px 6px;cursor:pointer;" title="Force reload models from servers">&#x21bb; Reload</button>
                 </div>
-                <select id="i2sModelSelect" class="director-select" style="width:100%;font-size:11.5px;">
-                  {{if eq $i2sDefaultProv "openai"}}
-                    {{if .Settings.OpenAIDefaultModel}}
-                      <option value="{{.Settings.OpenAIDefaultModel}}" selected>{{.Settings.OpenAIDefaultModel}} (default vision)</option>
-                    {{end}}
-                    <optgroup label="Vision Models 👁️">
-                      {{range .AIStatus.OMLXModels}}
-                        {{if and .IsCompletionModel .HasVision}}
-                          <option value="{{.Name}}" {{if eq $.Settings.OpenAIDefaultModel .Name}}selected{{end}}>
-                            {{.Name}} {{if .ParameterSize}}({{.ParameterSize}}){{end}} [vision 👁️]
-                          </option>
-                        {{end}}
+                <select id="i2sModelSelect" class="director-select" style="width:100%;font-size:11.5px;" onchange="updateThinkControlVisibility('i2s')">
+                  {{$i2sModels := providerModelsByID $.AIStatus $.Settings $.VisionRole.ProviderID}}
+                  {{if $i2sModels}}
+                    {{range $i2sModels}}
+                      {{if .IsVisionModel}}
+                        <option value="{{.Name}}" {{if eq $.VisionRole.Model .Name}}selected{{end}}>
+                          {{.Name}} {{if .ParameterSize}}({{.ParameterSize}}){{end}} [vision 👁️]{{if .HasThinking}} [think]{{end}}
+                        </option>
                       {{end}}
-                    </optgroup>
-                  {{else}}
-                    {{if .Settings.OllamaDefaultModel}}
-                      <option value="{{.Settings.OllamaDefaultModel}}" selected>{{.Settings.OllamaDefaultModel}} (default vision)</option>
                     {{end}}
-                    <optgroup label="Vision Models 👁️">
-                      {{range .AIStatus.OllamaModels}}
-                        {{if and .IsCompletionModel .HasVision}}
-                          <option value="{{.Name}}" {{if eq $.Settings.OllamaDefaultModel .Name}}selected{{end}}>
-                            {{.Name}} {{if .ParameterSize}}({{.ParameterSize}}){{end}} [vision 👁️]
-                          </option>
-                        {{end}}
-                      {{end}}
-                    </optgroup>
+                  {{else if $.VisionRole.Model}}
+                    <option value="{{$.VisionRole.Model}}" selected>{{$.VisionRole.Model}} (default vision)</option>
                   {{end}}
+                </select>
+              </div>
+              <div id="i2sThinkWrap">
+                <label style="font-size:11px;font-weight:600;color:var(--text-muted);display:block;margin-bottom:4px;">Thinking:</label>
+                <select id="i2sThinkSelect" class="director-select" style="width:100%;font-size:11.5px;">
+                  <option value="default" {{if or (eq $.VisionRole.ThinkLevel "") (eq $.VisionRole.ThinkLevel "default")}}selected{{end}}>Default</option>
+                  <option value="off" {{if eq $.VisionRole.ThinkLevel "off"}}selected{{end}}>Off</option>
+                  <option value="low" {{if eq $.VisionRole.ThinkLevel "low"}}selected{{end}}>Low</option>
+                  <option value="medium" {{if eq $.VisionRole.ThinkLevel "medium"}}selected{{end}}>Medium</option>
+                  <option value="high" {{if eq $.VisionRole.ThinkLevel "high"}}selected{{end}}>High</option>
                 </select>
               </div>
             </div>
@@ -9517,20 +9528,19 @@
   window.switchI2SProvider = function() {
     const provEl = document.getElementById('i2sProviderSelect');
     const modEl = document.getElementById('i2sModelSelect');
+    const thinkEl = document.getElementById('i2sThinkSelect');
     if (!provEl || !modEl) return;
 
     const cleanStr = (s) => (s || '').replace(/^["'\s]+|["'\s]+$/g, '');
-    let prov = cleanStr(provEl.value || 'ollama').toLowerCase();
-    if (prov === 'omlx') prov = 'openai';
-
-    const conf = (window.aiProviderConfig && window.aiProviderConfig[prov]) ? window.aiProviderConfig[prov] : null;
-    if (!conf) return;
+    const provId = cleanStr(provEl.value);
+    const provObj = (window.getProviderById && provId) ? window.getProviderById(provId) : null;
 
     const currentVal = cleanStr(modEl.value);
-    const defModel = cleanStr(conf.defaultModel);
+    const roleVis = (window.aiAppConfig && window.aiAppConfig.roles && window.aiAppConfig.roles.vision) ? window.aiAppConfig.roles.vision : {};
+    const defModel = (cleanStr(roleVis.provider_id) === provId) ? cleanStr(roleVis.model) : '';
     modEl.innerHTML = '';
 
-    const models = conf.models || [];
+    const models = provObj && Array.isArray(provObj.models) ? provObj.models : [];
     const visionModels = models.filter(m => m.vision && m.completion !== false);
 
     let selectedSet = false;
@@ -9543,7 +9553,7 @@
         if (!mName) return;
         const opt = document.createElement('option');
         opt.value = mName;
-        opt.textContent = mName + (m.size ? ' (' + cleanStr(m.size) + ')' : '') + ' [vision 👁️]';
+        opt.textContent = mName + (m.size ? ' (' + cleanStr(m.size) + ')' : '') + ' [vision 👁️]' + (m.thinking ? ' [think]' : '');
         if (!selectedSet && (mName === currentVal || mName === defModel)) {
           opt.selected = true;
           selectedSet = true;
@@ -9551,6 +9561,13 @@
         grp.appendChild(opt);
       });
       modEl.appendChild(grp);
+    } else if (defModel) {
+      const opt = document.createElement('option');
+      opt.value = defModel;
+      opt.textContent = defModel + ' (configured)';
+      opt.selected = true;
+      modEl.appendChild(opt);
+      selectedSet = true;
     } else {
       const opt = document.createElement('option');
       opt.value = '';
@@ -9558,17 +9575,14 @@
       modEl.appendChild(opt);
     }
 
-    if (!selectedSet && defModel) {
-      const opt = document.createElement('option');
-      opt.value = defModel;
-      opt.textContent = defModel + ' (default vision)';
-      opt.selected = true;
-      modEl.insertBefore(opt, modEl.firstChild);
-      selectedSet = true;
-    }
-
     if (!selectedSet && modEl.options.length > 0) {
       modEl.options[0].selected = true;
+    }
+    if (thinkEl && cleanStr(roleVis.provider_id) === provId && cleanStr(roleVis.think_level)) {
+      thinkEl.value = cleanStr(roleVis.think_level);
+    }
+    if (typeof window.updateThinkControlVisibility === 'function') {
+      window.updateThinkControlVisibility('i2s');
     }
   };
 
@@ -9710,11 +9724,14 @@
             canvasH = dim.h;
           }
 
+          const i2sThinkEl = document.getElementById('i2sThinkSelect');
           const payload = {
             image_data: currentI2SDataUrl,
             user_hint: i2sHintInput ? i2sHintInput.value.trim() : "",
+            provider_id: i2sProviderSelect ? i2sProviderSelect.value : "",
             provider: i2sProviderSelect ? i2sProviderSelect.value : "",
             model: i2sModelSelect ? (i2sModelSelect.value || '').trim() : "",
+            think_level: (i2sThinkEl && !i2sThinkEl.disabled) ? i2sThinkEl.value : "",
             aspect_ratio: targetRatio,
             canvas_width: canvasW,
             canvas_height: canvasH
@@ -9840,7 +9857,8 @@
 
     const reqProv = document.getElementById('directorProvider') ? (document.getElementById('directorProvider').value || '').replace(/^["'\s]+|["'\s]+$/g, '') : '';
     const reqMod = document.getElementById('directorModel') ? (document.getElementById('directorModel').value || '').replace(/^["'\s]+|["'\s]+$/g, '') : '';
-    const thinkVal = document.getElementById('directorThink') ? (document.getElementById('directorThink').value || '').replace(/^["'\s]+|["'\s]+$/g, '') : '';
+    const dirThinkEl = document.getElementById('directorThink');
+    const thinkVal = (dirThinkEl && !dirThinkEl.disabled) ? (dirThinkEl.value || '').replace(/^["'\s]+|["'\s]+$/g, '') : '';
 
     try {
       const resp = await fetch('/admin/compositions/synthesize', {
@@ -9852,6 +9870,7 @@
           canvas_image_data: canvasImageData,
           target_profile: targetProfile,
           user_hint: userHint,
+          provider_id: reqProv,
           provider: reqProv,
           model: reqMod,
           think_level: thinkVal
@@ -9928,10 +9947,12 @@
     const thinkEl = document.getElementById('directorThink');
     const hintEl = document.getElementById('directorLLMCurrentHint');
     if (!hintEl) return;
-    const p = provEl ? (provEl.value || '').replace(/^["'\s]+|["'\s]+$/g, '') : '';
+    const p = (provEl && provEl.selectedOptions && provEl.selectedOptions[0])
+      ? provEl.selectedOptions[0].textContent.trim()
+      : (provEl ? (provEl.value || '').replace(/^["'\s]+|["'\s]+$/g, '') : '');
     const m = modEl ? (modEl.value || '').replace(/^["'\s]+|["'\s]+$/g, '') : '';
     let label = `[${p}] ${m}`;
-    if (thinkEl && thinkEl.value && thinkEl.value !== 'default') {
+    if (thinkEl && !thinkEl.disabled && thinkEl.value && thinkEl.value !== 'default') {
       label += ` (${thinkEl.value})`;
     }
     hintEl.textContent = label;
@@ -10501,245 +10522,223 @@
               </div>
             </div>
           {{else}}
-            <!-- Default / Providers: Remote / Local Ollama & OpenAI-Compatible Server Routing -->
+            <!-- Default / Providers: Multi-Provider Registry & Role Routing -->
             <div style="background:var(--bg-panel);border:1px solid var(--border-navy);border-radius:8px;padding:20px;">
-              <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:14px;flex-wrap:wrap;gap:10px;">
+              <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:16px;flex-wrap:wrap;gap:10px;">
                 <div>
-                  <h2 style="font-size:17px;font-weight:600;">Remote / Local Ollama &amp; OpenAI-Compatible Server Routing</h2>
+                  <h2 style="font-size:17px;font-weight:600;">AI Providers &amp; Role Routing</h2>
                   <p style="color:var(--text-muted);font-size:12px;">
-                    Connect to local or remote servers (e.g. <code>http://127.0.0.1:11434</code> for Ollama and <code>http://127.0.0.1:8000</code> for OpenAI-compatible LLM/vision server) and select which model handles each task from the dropdowns.
+                    Configure any number of Ollama or OpenAI-compatible inference servers (label, URL, optional API key) and assign each role (Vision, Completion, Embedding) to the provider and capability-matching model you want.
                   </p>
                 </div>
-                <div style="display:flex;gap:8px;flex-wrap:wrap;">
-                  {{if .AIStatus.OllamaOnline}}
-                    <span id="ollamaStatusBadge" class="badge-chip" style="background:rgba(16,185,129,0.12);color:#6ee7b7;border-color:rgba(16,185,129,0.35);padding:4px 10px;font-size:11.5px;">
-                      Ollama Online (v{{.AIStatus.OllamaVersion}}) — {{len .AIStatus.OllamaModels}} models
-                    </span>
-                  {{else if not .AIStatus.Checked}}
-                    <span id="ollamaStatusBadge" class="badge-chip" style="padding:4px 10px;font-size:11.5px;">
-                      Checking Ollama...
-                    </span>
-                  {{else}}
-                    <span id="ollamaStatusBadge" class="badge-chip" style="background:rgba(127,29,29,0.25);color:#fca5a5;border-color:rgba(239,68,68,0.4);padding:4px 10px;font-size:11.5px;">
-                      Ollama Unreachable ({{.Settings.OllamaBaseURL}})
-                    </span>
-                  {{end}}
-
-                  {{if .AIStatus.OMLXOnline}}
-                    <span id="openaiStatusBadge" class="badge-chip" style="background:rgba(16,185,129,0.12);color:#6ee7b7;border-color:rgba(16,185,129,0.35);padding:4px 10px;font-size:11.5px;">
-                      OpenAI Server Online — {{len .AIStatus.OMLXModels}} models
-                    </span>
-                  {{else if not .AIStatus.Checked}}
-                    <span id="openaiStatusBadge" class="badge-chip" style="padding:4px 10px;font-size:11.5px;">
-                      Checking OpenAI Server...
-                    </span>
-                  {{else}}
-                    <span id="openaiStatusBadge" class="badge-chip" style="background:rgba(127,29,29,0.25);color:#fca5a5;border-color:rgba(239,68,68,0.4);padding:4px 10px;font-size:11.5px;">
-                      OpenAI Server Unreachable ({{if .Settings.OpenAIBaseURL}}{{.Settings.OpenAIBaseURL}}{{else}}{{.Settings.OMLXBaseURL}}{{end}})
-                    </span>
-                  {{end}}
+                <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                  <button type="button" class="btn-primary" onclick="addAIProviderRow()" style="font-size:12px;padding:6px 12px;">+ Add Provider</button>
+                  <a href="/?tab=settings&amp;section=providers&amp;refresh=1" class="btn-ghost" id="probeRefreshBtn" onclick="handleProbeRefresh(event)" style="font-size:12px;padding:6px 12px;">&#x21bb; Probe All</a>
                 </div>
               </div>
 
-              <form action="/admin/settings/save" method="POST" autocomplete="off" style="display:flex;flex-direction:column;gap:18px;">
+              <form id="aiSettingsForm" action="/admin/settings/save" method="POST" autocomplete="off" onsubmit="serializeProvidersBeforeSave(event)" style="display:flex;flex-direction:column;gap:20px;">
                 <input type="hidden" name="default_target_generator" value="{{.Settings.DefaultTargetGenerator}}">
+                <input type="hidden" name="providers_json" id="providersJsonInput" value="">
 
-                <!-- 2-Column Grid for Ollama and OpenAI Providers -->
-                <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;">
-                  
-                  <!-- 1. Ollama Provider -->
-                  <div style="background:var(--bg-input);border:1px solid var(--border-navy);border-radius:8px;padding:16px;display:flex;flex-direction:column;gap:12px;">
-                    <div style="display:flex;justify-content:space-between;align-items:center;">
-                      <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:13.5px;font-weight:600;color:var(--text-main);">
-                        <input type="checkbox" name="ollama_enabled" value="1" {{if .Settings.OllamaEnabled}}checked{{end}}>
-                        <span>1. Ollama Provider</span>
-                      </label>
-                      {{if .AIStatus.OllamaOnline}}
-                        <span id="ollamaCardBadge" class="badge-chip" style="background:rgba(16,185,129,0.12);color:#6ee7b7;border-color:rgba(16,185,129,0.35);padding:2px 8px;font-size:11px;">
-                          Online (v{{.AIStatus.OllamaVersion}}) &bull; {{len .AIStatus.OllamaModels}} models
-                        </span>
-                      {{else if not .AIStatus.Checked}}
-                        <span id="ollamaCardBadge" class="badge-chip" style="padding:2px 8px;font-size:11px;">
-                          Checking...
-                        </span>
-                      {{else}}
-                        <span id="ollamaCardBadge" class="badge-chip" style="background:rgba(127,29,29,0.25);color:#fca5a5;border-color:rgba(239,68,68,0.4);padding:2px 8px;font-size:11px;">
-                          Unreachable
-                        </span>
-                      {{end}}
-                    </div>
-
-                    <div>
-                      <label style="display:block;font-size:11.5px;color:var(--text-muted);margin-bottom:3px;">Ollama Endpoint URL</label>
-                      <input type="text" name="ollama_base_url" value="{{.Settings.OllamaBaseURL}}" class="input-dark" placeholder="http://127.0.0.1:11434" required>
-                    </div>
-
-                    <div>
-                      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:3px;">
-                        <label style="font-size:11.5px;color:var(--text-muted);">
-                          Default Model <strong style="color:var(--text-main);">(Vision Required 👁️)</strong>
-                        </label>
-                        <button type="button" class="btn-ghost" onclick="handleProbeRefresh(event)" style="font-size:10.5px;padding:2px 7px;cursor:pointer;" title="Test endpoint and reload models">&#x21bb; Load Models</button>
-                      </div>
-                      <select name="ollama_default_model" id="ollamaDefaultModelSelect" class="input-dark" required>
-                        {{if .Settings.OllamaDefaultModel}}
-                          <option value="{{.Settings.OllamaDefaultModel}}" selected>{{.Settings.OllamaDefaultModel}} (current default)</option>
-                        {{else}}
-                          <option value="">Select Default Vision Model...</option>
-                        {{end}}
-                        <optgroup label="Detected Vision Models">
-                          {{range .AIStatus.OllamaModels}}
-                            {{if and .IsCompletionModel .HasVision}}
-                              <option value="{{.Name}}" {{if eq $.Settings.OllamaDefaultModel .Name}}selected{{end}}>
-                                {{.Name}} {{if .ParameterSize}}({{.ParameterSize}}){{end}} [vision 👁️] {{if .ContextLength}}[ctx:{{.ContextLength}}]{{end}}
-                              </option>
-                            {{end}}
-                          {{end}}
-                        </optgroup>
-                        <optgroup label="Other Discovered Completion Models">
-                          {{range .AIStatus.OllamaModels}}
-                            {{if and .IsCompletionModel (not .HasVision)}}
-                              <option value="{{.Name}}" {{if eq $.Settings.OllamaDefaultModel .Name}}selected{{end}}>
-                                {{.Name}} {{if .ParameterSize}}({{.ParameterSize}}){{end}} {{if .ContextLength}}[ctx:{{.ContextLength}}]{{end}}
-                              </option>
-                            {{end}}
-                          {{end}}
-                        </optgroup>
-                      </select>
-                    </div>
-
-                    <div>
-                      <label style="display:block;font-size:11.5px;color:var(--text-muted);margin-bottom:3px;">Default Reasoning / Thinking Level</label>
-                      <select name="ollama_default_think" class="input-dark">
-                        <option value="off" {{if eq .Settings.OllamaDefaultThink "off"}}selected{{end}}>Off (Fastest / No Reasoning)</option>
-                        <option value="low" {{if eq .Settings.OllamaDefaultThink "low"}}selected{{end}}>Low</option>
-                        <option value="medium" {{if eq .Settings.OllamaDefaultThink "medium"}}selected{{end}}>Medium</option>
-                        <option value="high" {{if eq .Settings.OllamaDefaultThink "high"}}selected{{end}}>High</option>
-                        <option value="default" {{if eq .Settings.OllamaDefaultThink "default"}}selected{{end}}>Model Default</option>
-                      </select>
-                    </div>
+                <!-- 1. Configured AI Providers -->
+                <div style="display:flex;flex-direction:column;gap:10px;">
+                  <div style="display:flex;justify-content:space-between;align-items:center;">
+                    <h3 style="font-size:13.5px;font-weight:600;color:var(--text-main);margin:0;">1. Configured AI Providers</h3>
+                    <span id="providersCountBadge" class="badge-chip" style="font-size:11px;padding:2px 8px;">{{len .AIProviders}} configured</span>
                   </div>
-
-                  <!-- 2. OpenAI-Compatible Provider -->
-                  <div style="background:var(--bg-input);border:1px solid var(--border-navy);border-radius:8px;padding:16px;display:flex;flex-direction:column;gap:12px;">
-                    <div style="display:flex;justify-content:space-between;align-items:center;">
-                      <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:13.5px;font-weight:600;color:var(--text-main);">
-                        <input type="checkbox" name="openai_enabled" value="1" {{if .Settings.OpenAIEnabled}}checked{{end}}>
-                        <span>2. OpenAI Compatible (oMLX, vLLM, OpenAI)</span>
-                      </label>
-                      {{if .AIStatus.OMLXOnline}}
-                        <span id="openaiCardBadge" class="badge-chip" style="background:rgba(16,185,129,0.12);color:#6ee7b7;border-color:rgba(16,185,129,0.35);padding:2px 8px;font-size:11px;">
-                          Online &bull; {{len .AIStatus.OMLXModels}} models
-                        </span>
-                      {{else if not .AIStatus.Checked}}
-                        <span id="openaiCardBadge" class="badge-chip" style="padding:2px 8px;font-size:11px;">
-                          Checking...
-                        </span>
-                      {{else}}
-                        <span id="openaiCardBadge" class="badge-chip" style="background:rgba(127,29,29,0.25);color:#fca5a5;border-color:rgba(239,68,68,0.4);padding:2px 8px;font-size:11px;">
-                          Unreachable
-                        </span>
-                      {{end}}
-                    </div>
-
-                    <div style="display:grid;grid-template-columns:1.4fr 1fr;gap:8px;">
-                      <div>
-                        <label style="display:block;font-size:11.5px;color:var(--text-muted);margin-bottom:3px;">Endpoint URL</label>
-                        <input type="text" name="openai_base_url" value="{{if .Settings.OpenAIBaseURL}}{{.Settings.OpenAIBaseURL}}{{else}}{{.Settings.OMLXBaseURL}}{{end}}" class="input-dark" placeholder="http://127.0.0.1:8000">
-                      </div>
-                      <div>
-                        <label style="display:block;font-size:11.5px;color:var(--text-muted);margin-bottom:3px;">API Key (Optional)</label>
-                        <input type="text" name="openai_api_key" value="{{if .Settings.OpenAIAPIKey}}{{.Settings.OpenAIAPIKey}}{{else}}{{.Settings.OMLXAPIKey}}{{end}}" class="input-dark" placeholder="Bearer token...">
-                      </div>
-                    </div>
-
-                    <div>
-                      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:3px;">
-                        <label style="font-size:11.5px;color:var(--text-muted);">
-                          Default Model <strong style="color:var(--text-main);">(Vision Required 👁️)</strong>
-                        </label>
-                        <button type="button" class="btn-ghost" onclick="handleProbeRefresh(event)" style="font-size:10.5px;padding:2px 7px;cursor:pointer;" title="Test endpoint and reload models">&#x21bb; Load Models</button>
-                      </div>
-                      <select name="openai_default_model" id="openaiDefaultModelSelect" class="input-dark" required>
-                        {{if .Settings.OpenAIDefaultModel}}
-                          <option value="{{.Settings.OpenAIDefaultModel}}" selected>{{.Settings.OpenAIDefaultModel}} (current default)</option>
-                        {{else}}
-                          <option value="">Select Default Vision Model...</option>
-                        {{end}}
-                        <optgroup label="Detected Vision Models">
-                          {{range .AIStatus.OMLXModels}}
-                            {{if .HasVision}}
-                              <option value="{{.Name}}" {{if eq $.Settings.OpenAIDefaultModel .Name}}selected{{end}}>
-                                {{.Name}} {{if .ParameterSize}}({{.ParameterSize}}){{end}} [vision 👁️] {{if .ContextLength}}[ctx:{{.ContextLength}}]{{end}}
-                              </option>
+                  <div id="aiProvidersList" style="display:flex;flex-direction:column;gap:10px;">
+                    {{range $idx, $p := .AIProviders}}
+                      {{$pst := index $.AIStatus.Providers $p.ID}}
+                      <div class="ai-provider-card" data-provider-id="{{$p.ID}}" style="background:var(--bg-input);border:1px solid var(--border-navy);border-radius:8px;padding:14px;display:flex;flex-direction:column;gap:10px;">
+                        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+                          <div style="display:flex;align-items:center;gap:8px;">
+                            <strong style="font-size:13px;color:var(--text-main);">{{$p.Label}}</strong>
+                            <span class="badge-chip" style="font-size:10.5px;">{{$p.Type}}</span>
+                            {{if $pst.Online}}
+                              <span class="badge-chip" style="background:rgba(16,185,129,0.12);color:#6ee7b7;border-color:rgba(16,185,129,0.35);font-size:10.5px;">Online &bull; {{len $pst.Models}} models</span>
+                            {{else if $.AIStatus.Checked}}
+                              <span class="badge-chip" style="background:rgba(127,29,29,0.25);color:#fca5a5;border-color:rgba(239,68,68,0.4);font-size:10.5px;">Offline</span>
+                            {{else}}
+                              <span class="badge-chip" style="font-size:10.5px;">Untested</span>
                             {{end}}
-                          {{end}}
-                        </optgroup>
-                        <optgroup label="All Discovered Models">
-                          {{range .AIStatus.OMLXModels}}
-                            {{if not .HasVision}}
-                              <option value="{{.Name}}" {{if eq $.Settings.OpenAIDefaultModel .Name}}selected{{end}}>
-                                {{.Name}} {{if .ParameterSize}}({{.ParameterSize}}){{end}} {{if .ContextLength}}[ctx:{{.ContextLength}}]{{end}}
-                              </option>
-                            {{end}}
-                          {{end}}
-                        </optgroup>
-                      </select>
-                    </div>
-
-                    <div>
-                      <label style="display:block;font-size:11.5px;color:var(--text-muted);margin-bottom:3px;">Default Reasoning / Thinking Level</label>
-                      <select name="openai_default_think" class="input-dark">
-                        <option value="off" {{if eq .Settings.OpenAIDefaultThink "off"}}selected{{end}}>Off (Fastest / No Reasoning)</option>
-                        <option value="low" {{if eq .Settings.OpenAIDefaultThink "low"}}selected{{end}}>Low</option>
-                        <option value="medium" {{if eq .Settings.OpenAIDefaultThink "medium"}}selected{{end}}>Medium</option>
-                        <option value="high" {{if eq .Settings.OpenAIDefaultThink "high"}}selected{{end}}>High</option>
-                        <option value="default" {{if eq .Settings.OpenAIDefaultThink "default"}}selected{{end}}>Model Default</option>
-                      </select>
-                    </div>
+                          </div>
+                        </div>
+                        <div style="display:grid;grid-template-columns:1.1fr 140px 1.6fr 1.2fr;gap:8px;">
+                          <div>
+                            <label class="kv-label">Label</label>
+                            <input type="text" value="{{$p.Label}}" class="input-dark" readonly>
+                          </div>
+                          <div>
+                            <label class="kv-label">Protocol</label>
+                            <input type="text" value="{{$p.Type}}" class="input-dark" readonly>
+                          </div>
+                          <div>
+                            <label class="kv-label">Endpoint URL</label>
+                            <input type="text" value="{{$p.BaseURL}}" class="input-dark" readonly>
+                          </div>
+                          <div>
+                            <label class="kv-label">API Key</label>
+                            <input type="text" value="{{$p.APIKey}}" class="input-dark" placeholder="Optional" readonly>
+                          </div>
+                        </div>
+                      </div>
+                    {{end}}
                   </div>
                 </div>
 
-                <!-- Role-based defaults (Remix & Studio 2D) -->
-                <div style="background:var(--bg-input);border:1px solid var(--border-navy);border-radius:8px;padding:16px;">
-                  <h3 style="font-size:13px;font-weight:600;color:var(--text-main);margin-bottom:10px;">Role &amp; Feature Defaults (Orientation)</h3>
-                  <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;">
-                    <div>
-                      <label style="display:block;font-size:12px;color:var(--text-main);margin-bottom:4px;font-weight:600;">
-                        3. Remix Default Provider
-                      </label>
-                      <select name="remix_default_provider" class="input-dark">
-                        <option value="ollama" {{if eq .Settings.RemixDefaultProvider "ollama"}}selected{{end}}>
-                          Ollama Default ({{if .Settings.OllamaDefaultModel}}{{.Settings.OllamaDefaultModel}}{{else}}Ollama Vision{{end}})
-                        </option>
-                        <option value="openai" {{if eq .Settings.RemixDefaultProvider "openai"}}selected{{end}}>
-                          OpenAI Compatible Default ({{if .Settings.OpenAIDefaultModel}}{{.Settings.OpenAIDefaultModel}}{{else}}OpenAI Vision{{end}})
-                        </option>
-                      </select>
-                      <div style="font-size:11px;color:var(--text-muted);margin-top:4px;">
-                        Pre-selected in Prompt Studio &amp; Image Remix. Can be switched on-the-fly per prompt.
-                      </div>
-                    </div>
+                <!-- 2. Role Model Assignments -->
+                <div style="background:var(--bg-input);border:1px solid var(--border-navy);border-radius:8px;padding:16px;display:flex;flex-direction:column;gap:14px;">
+                  <div>
+                    <h3 style="font-size:13.5px;font-weight:600;color:var(--text-main);margin:0 0 4px 0;">2. Role Model Assignments</h3>
+                    <p style="font-size:11.5px;color:var(--text-muted);margin:0;">
+                      Vision handles <strong>Image Remix</strong>, <strong>Vision Analysis</strong>, and <strong>Image-to-Scene</strong>. Completion handles <strong>Prompt Studio (Text)</strong> and <strong>Scene Director</strong>. Embedding handles <strong>Multimodal Semantic Search</strong>.
+                    </p>
+                  </div>
 
-                    <div>
-                      <label style="display:block;font-size:12px;color:var(--text-main);margin-bottom:4px;font-weight:600;">
-                        4. Studio 2D / General Default Provider
-                      </label>
-                      <select name="studio_default_provider" class="input-dark">
-                        <option value="openai" {{if or (eq .Settings.StudioDefaultProvider "openai") (eq .Settings.StudioDefaultProvider "omlx")}}selected{{end}}>
-                          OpenAI Compatible Default ({{if .Settings.OpenAIDefaultModel}}{{.Settings.OpenAIDefaultModel}}{{else}}OpenAI Vision{{end}})
-                        </option>
-                        <option value="ollama" {{if eq .Settings.StudioDefaultProvider "ollama"}}selected{{end}}>
-                          Ollama Default ({{if .Settings.OllamaDefaultModel}}{{.Settings.OllamaDefaultModel}}{{else}}Ollama Vision{{end}})
-                        </option>
-                      </select>
-                      <div style="font-size:11px;color:var(--text-muted);margin-top:4px;">
-                        Pre-selected in 2D Scene Director. Can be switched on-the-fly.
+                  <!-- Role: Vision -->
+                  <div style="background:var(--bg-panel);border:1px solid var(--border-navy);border-radius:7px;padding:14px;display:flex;flex-direction:column;gap:10px;">
+                    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;">
+                      <div>
+                        <strong style="font-size:13px;color:var(--text-main);">Vision Role</strong>
+                        <span style="font-size:11px;color:var(--text-muted);margin-left:6px;">Requires <code>vision</code> + <code>completion</code> capability &bull; Used for Image Remix &amp; Image-to-Scene</span>
+                      </div>
+                      <button type="button" class="btn-ghost" onclick="probeAndPopulateRole('vision')" style="font-size:11px;padding:3px 9px;">&#x21bb; List Models</button>
+                    </div>
+                    <div style="display:grid;grid-template-columns:1fr 1.5fr 1fr;gap:10px;align-items:end;">
+                      <div>
+                        <label class="kv-label">Provider</label>
+                        <select name="vision_provider_id" id="roleVisionProvider" class="input-dark" onchange="onRoleProviderChange('vision')">
+                          {{range $.AIProviders}}
+                            <option value="{{.ID}}" {{if eq $.VisionRole.ProviderID .ID}}selected{{end}}>{{.Label}}</option>
+                          {{end}}
+                        </select>
+                      </div>
+                      <div>
+                        <label class="kv-label">Vision Model</label>
+                        <select name="vision_model" id="roleVisionModel" class="input-dark" onchange="onRoleModelChange('vision')">
+                          {{if $.VisionRole.Model}}
+                            <option value="{{$.VisionRole.Model}}" selected>{{$.VisionRole.Model}}</option>
+                          {{else}}
+                            <option value="">Select Vision Model...</option>
+                          {{end}}
+                          {{$visProvModels := providerModelsByID $.AIStatus $.Settings $.VisionRole.ProviderID}}
+                          {{range $visProvModels}}
+                            {{if .IsVisionModel}}
+                              <option value="{{.Name}}" {{if eq $.VisionRole.Model .Name}}selected{{end}}>{{.Name}} {{if .ParameterSize}}({{.ParameterSize}}){{end}} [vision]{{if .SupportsThinking}} [think]{{end}}</option>
+                            {{end}}
+                          {{end}}
+                        </select>
+                      </div>
+                      <div id="roleVisionThinkWrap">
+                        <label class="kv-label">Thinking Level</label>
+                        <select name="vision_think" id="roleVisionThink" class="input-dark">
+                          <option value="off" {{if eq $.VisionRole.ThinkLevel "off"}}selected{{end}}>Off (No Reasoning)</option>
+                          <option value="low" {{if eq $.VisionRole.ThinkLevel "low"}}selected{{end}}>Low</option>
+                          <option value="medium" {{if eq $.VisionRole.ThinkLevel "medium"}}selected{{end}}>Medium</option>
+                          <option value="high" {{if eq $.VisionRole.ThinkLevel "high"}}selected{{end}}>High</option>
+                          <option value="default" {{if or (eq $.VisionRole.ThinkLevel "") (eq $.VisionRole.ThinkLevel "default")}}selected{{end}}>Model Default</option>
+                        </select>
+                        <div id="roleVisionThinkNA" style="display:none;font-size:11px;color:var(--text-muted);padding:7px 10px;background:var(--bg-input);border:1px solid var(--border-navy);border-radius:5px;">
+                          Thinking not declared by model
+                        </div>
                       </div>
                     </div>
                   </div>
 
-                  <div style="margin-top:14px;display:flex;align-items:center;">
+                  <!-- Role: Completion (Text) -->
+                  <div style="background:var(--bg-panel);border:1px solid var(--border-navy);border-radius:7px;padding:14px;display:flex;flex-direction:column;gap:10px;">
+                    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;">
+                      <div>
+                        <strong style="font-size:13px;color:var(--text-main);">Completion (Text) Role</strong>
+                        <span style="font-size:11px;color:var(--text-muted);margin-left:6px;">Requires <code>completion</code> capability &bull; Used for Prompt Studio &amp; Scene Director</span>
+                      </div>
+                      <button type="button" class="btn-ghost" onclick="probeAndPopulateRole('completion')" style="font-size:11px;padding:3px 9px;">&#x21bb; List Models</button>
+                    </div>
+                    <div style="display:grid;grid-template-columns:1fr 1.5fr 1fr;gap:10px;align-items:end;">
+                      <div>
+                        <label class="kv-label">Provider</label>
+                        <select name="completion_provider_id" id="roleCompletionProvider" class="input-dark" onchange="onRoleProviderChange('completion')">
+                          {{range $.AIProviders}}
+                            <option value="{{.ID}}" {{if eq $.CompletionRole.ProviderID .ID}}selected{{end}}>{{.Label}}</option>
+                          {{end}}
+                        </select>
+                      </div>
+                      <div>
+                        <label class="kv-label">Completion Model</label>
+                        <select name="completion_model" id="roleCompletionModel" class="input-dark" onchange="onRoleModelChange('completion')">
+                          {{if $.CompletionRole.Model}}
+                            <option value="{{$.CompletionRole.Model}}" selected>{{$.CompletionRole.Model}}</option>
+                          {{else}}
+                            <option value="">Select Completion Model...</option>
+                          {{end}}
+                          {{$compProvModels := providerModelsByID $.AIStatus $.Settings $.CompletionRole.ProviderID}}
+                          {{range $compProvModels}}
+                            {{if .IsCompletionModel}}
+                              <option value="{{.Name}}" {{if eq $.CompletionRole.Model .Name}}selected{{end}}>{{.Name}} {{if .ParameterSize}}({{.ParameterSize}}){{end}}{{if .HasVision}} [vision]{{end}}{{if .SupportsThinking}} [think]{{end}}</option>
+                            {{end}}
+                          {{end}}
+                        </select>
+                      </div>
+                      <div id="roleCompletionThinkWrap">
+                        <label class="kv-label">Thinking Level</label>
+                        <select name="completion_think" id="roleCompletionThink" class="input-dark">
+                          <option value="off" {{if eq $.CompletionRole.ThinkLevel "off"}}selected{{end}}>Off (No Reasoning)</option>
+                          <option value="low" {{if eq $.CompletionRole.ThinkLevel "low"}}selected{{end}}>Low</option>
+                          <option value="medium" {{if eq $.CompletionRole.ThinkLevel "medium"}}selected{{end}}>Medium</option>
+                          <option value="high" {{if eq $.CompletionRole.ThinkLevel "high"}}selected{{end}}>High</option>
+                          <option value="default" {{if or (eq $.CompletionRole.ThinkLevel "") (eq $.CompletionRole.ThinkLevel "default")}}selected{{end}}>Model Default</option>
+                        </select>
+                        <div id="roleCompletionThinkNA" style="display:none;font-size:11px;color:var(--text-muted);padding:7px 10px;background:var(--bg-input);border:1px solid var(--border-navy);border-radius:5px;">
+                          Thinking not declared by model
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- Role: Multimodal Embedding -->
+                  <div style="background:var(--bg-panel);border:1px solid var(--border-navy);border-radius:7px;padding:14px;display:flex;flex-direction:column;gap:10px;">
+                    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;">
+                      <label class="checkbox-item" style="font-size:13px;color:var(--text-main);font-weight:600;margin:0;">
+                        <span>
+                          <input type="checkbox" name="embedding_enabled" id="setting_embedding_enabled" {{if .Settings.EmbeddingEnabled}}checked{{end}}>
+                          Embedding Role (Multimodal Semantic Search)
+                        </span>
+                      </label>
+                      <button type="button" class="btn-ghost" onclick="probeAndPopulateRole('embedding')" style="font-size:11px;padding:3px 9px;">&#x21bb; List Models</button>
+                    </div>
+                    <div style="font-size:11px;color:var(--text-muted);">
+                      Requires BOTH <code>embedding</code> AND <code>vision</code> capabilities (e.g. <code>embeddinggemma-2</code>). Changing this model re-embeds assets on the next scan.
+                    </div>
+                    <div style="display:grid;grid-template-columns:1fr 1.5fr;gap:10px;align-items:end;">
+                      <div>
+                        <label class="kv-label">Provider</label>
+                        <select name="embedding_provider_id" id="roleEmbeddingProvider" class="input-dark" onchange="onRoleProviderChange('embedding')">
+                          {{range $.AIProviders}}
+                            <option value="{{.ID}}" {{if eq $.EmbeddingRole.ProviderID .ID}}selected{{end}}>{{.Label}}</option>
+                          {{end}}
+                        </select>
+                      </div>
+                      <div>
+                        <label class="kv-label">Embedding + Vision Model</label>
+                        <select name="embedding_model" id="roleEmbeddingModel" class="input-dark">
+                          {{if $.EmbeddingRole.Model}}
+                            <option value="{{$.EmbeddingRole.Model}}" selected>{{$.EmbeddingRole.Model}}</option>
+                          {{else}}
+                            <option value="">Select Embedding + Vision Model...</option>
+                          {{end}}
+                          {{$embProvModels := providerModelsByID $.AIStatus $.Settings $.EmbeddingRole.ProviderID}}
+                          {{range $embProvModels}}
+                            {{if .IsEmbeddingVision}}
+                              <option value="{{.Name}}" {{if eq $.EmbeddingRole.Model .Name}}selected{{end}}>{{.Name}} {{if .ParameterSize}}({{.ParameterSize}}){{end}} [vision] [embedding]</option>
+                            {{end}}
+                          {{end}}
+                        </select>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div style="padding-top:4px;">
                     <label class="checkbox-item" style="font-size:12px;color:var(--text-muted);">
                       <span>
                         <input type="checkbox" name="auto_caption_on_scan" {{if .Settings.AutoCaptionOnScan}}checked{{end}}>
@@ -10747,80 +10746,13 @@
                       </span>
                     </label>
                   </div>
-
-                  <div style="margin-top:14px;padding-top:14px;border-top:1px solid var(--border-navy);">
-                    <label class="checkbox-item" style="font-size:12px;color:var(--text-main);font-weight:600;">
-                      <span>
-                        <input type="checkbox" name="embedding_enabled" id="setting_embedding_enabled" {{if .Settings.EmbeddingEnabled}}checked{{end}}>
-                        Enable Multimodal Vision &amp; Text Embeddings (Semantic Search)
-                      </span>
-                    </label>
-                    <div style="font-size:11px;color:var(--text-muted);margin:4px 0 12px 22px;">
-                      Directly vectors images and video first frames using multimodal models (such as <code>embeddinggemma-2</code>) during scan. Allows searching for concepts ("gato", "sunset") even when prompts don't contain those words. If left unconfigured, embeddings are completely bypassed.
-                    </div>
-
-                    <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-left:22px;max-width:760px;">
-                      <div>
-                        <label style="display:block;font-size:11.5px;color:var(--text-muted);margin-bottom:4px;font-weight:600;">
-                          Embedding Provider
-                        </label>
-                        <select name="embedding_provider" id="embeddingProviderSelect" class="input-dark" onchange="filterEmbeddingModels()">
-                          <option value="ollama" {{if or (eq .Settings.EmbeddingProvider "ollama") (eq .Settings.EmbeddingProvider "")}}selected{{end}}>
-                            Ollama ({{if .Settings.OllamaBaseURL}}{{.Settings.OllamaBaseURL}}{{else}}http://127.0.0.1:11434{{end}})
-                          </option>
-                          <option value="openai" {{if or (eq .Settings.EmbeddingProvider "openai") (eq .Settings.EmbeddingProvider "omlx")}}selected{{end}}>
-                            OpenAI / oMLX Compatible ({{if .Settings.OpenAIBaseURL}}{{.Settings.OpenAIBaseURL}}{{else}}http://127.0.0.1:8000{{end}})
-                          </option>
-                        </select>
-                      </div>
-
-                      <div>
-                        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
-                          <label style="font-size:11.5px;color:var(--text-muted);font-weight:600;">
-                            Embedding Model
-                          </label>
-                          <button type="button" class="btn-ghost" onclick="handleProbeRefresh(event)" style="font-size:10px;padding:1px 6px;cursor:pointer;" title="Reload models from server">&#x21bb; Reload</button>
-                        </div>
-                        <select name="embedding_model" id="embeddingModelSelect" class="input-dark">
-                          {{if and .Settings.EmbeddingModel (ne .Settings.EmbeddingModel "embeddinggemma-2")}}
-                            <option value="{{.Settings.EmbeddingModel}}" selected>{{.Settings.EmbeddingModel}} (current)</option>
-                          {{end}}
-                          <option value="embeddinggemma-2" {{if or (eq .Settings.EmbeddingModel "embeddinggemma-2") (eq .Settings.EmbeddingModel "")}}selected{{end}} data-provider="ollama">
-                            embeddinggemma-2 (recommended Ollama)
-                          </option>
-                          <optgroup label="Discovered Ollama Vision Embedding Models" id="embOptgroupOllama">
-                            {{range .AIStatus.OllamaModels}}
-                              {{if .IsEmbeddingVision}}
-                                <option value="{{.Name}}" data-provider="ollama" {{if eq $.Settings.EmbeddingModel .Name}}selected{{end}}>
-                                  {{.Name}} {{if .ParameterSize}}({{.ParameterSize}}){{end}} [vision 👁️] [embedding]
-                                </option>
-                              {{end}}
-                            {{end}}
-                          </optgroup>
-                          <optgroup label="Discovered OpenAI / oMLX Vision Embedding Models" id="embOptgroupOpenAI">
-                            {{range .AIStatus.OMLXModels}}
-                              {{if .IsEmbeddingVision}}
-                                <option value="{{.Name}}" data-provider="openai" {{if eq $.Settings.EmbeddingModel .Name}}selected{{end}}>
-                                  {{.Name}} {{if .ParameterSize}}({{.ParameterSize}}){{end}} [vision 👁️] [embedding]
-                                </option>
-                              {{end}}
-                            {{end}}
-                          </optgroup>
-                        </select>
-                      </div>
-                    </div>
-
-                    <div style="font-size:11px;color:var(--text-muted);margin:8px 0 0 22px;">
-                      Note: Changing this model invalidates previously generated embeddings and re-embeds assets during the next scan.
-                    </div>
-                  </div>
                 </div>
 
-                <div style="display:flex;justify-content:space-between;align-items:center;padding-top:4px;">
-                  <button type="submit" class="btn-primary">Save Server &amp; App Settings</button>
+                <div style="display:flex;justify-content:space-between;align-items:center;padding-top:4px;flex-wrap:wrap;gap:8px;">
+                  <button type="submit" class="btn-primary">Save Providers &amp; Role Settings</button>
                   <div style="display:flex;gap:8px;">
                     <a href="/?tab=settings&amp;section=generators" class="btn-ghost">Configure Generator Models &amp; LoRAs &rarr;</a>
-                    <a href="/?tab=settings&amp;section=providers&amp;refresh=1" class="btn-ghost" id="probeRefreshBtn" onclick="handleProbeRefresh(event)">Probe &amp; Refresh Models from Servers</a>
+                    <a href="/?tab=settings&amp;section=providers&amp;refresh=1" class="btn-ghost" onclick="handleProbeRefresh(event)">Probe &amp; Refresh Models from Servers</a>
                   </div>
                 </div>
               </form>
@@ -11581,26 +11513,89 @@
     {{end}}
   </main>
   <script>
-    window.aiProviderConfig = {
-      ollama: {
-        enabled: {{if .Settings.OllamaEnabled}}true{{else}}false{{end}},
-        defaultModel: {{.Settings.OllamaDefaultModel}},
-        defaultThink: {{.Settings.OllamaDefaultThink}},
-        models: [
-          {{range .AIStatus.OllamaModels}}
-            { name: {{.Name}}, vision: {{.HasVision}}, completion: {{.IsCompletionModel}}, size: {{.ParameterSize}} },
-          {{end}}
-        ]
-      },
-      openai: {
-        enabled: {{if .Settings.OpenAIEnabled}}true{{else}}false{{end}},
-        defaultModel: {{.Settings.OpenAIDefaultModel}},
-        defaultThink: {{.Settings.OpenAIDefaultThink}},
-        models: [
-          {{range .AIStatus.OMLXModels}}
-            { name: {{.Name}}, vision: {{.HasVision}}, completion: {{.IsCompletionModel}}, size: {{.ParameterSize}} },
-          {{end}}
-        ]
+    window.aiAppConfig = {{.AIFrontendConfig}};
+
+    window.cleanAIStr = function(s) {
+      return (s || '').replace(/^["'\s]+|["'\s]+$/g, '');
+    };
+
+    window.mapBackendModel = function(m) {
+      var caps = (m.capabilities || m.Capabilities || []).map(function(c) { return String(c).toLowerCase(); });
+      var hasVis = (m.vision !== undefined) ? !!m.vision : ((m.has_vision !== undefined) ? !!m.has_vision : !!m.HasVision);
+      var hasComp = (m.completion !== undefined) ? !!m.completion : ((m.has_completion !== undefined) ? !!m.has_completion : (m.is_completion !== undefined ? !!m.is_completion : true));
+      var hasThink = (m.thinking !== undefined) ? !!m.thinking : ((m.has_thinking !== undefined) ? !!m.has_thinking : !!m.HasThinking);
+      var hasEmb = (m.embedding !== undefined) ? !!m.embedding : ((m.has_embedding !== undefined) ? !!m.has_embedding : !!m.HasEmbedding);
+      if (caps.indexOf('vision') !== -1) hasVis = true;
+      if (caps.indexOf('thinking') !== -1 || caps.indexOf('reasoning') !== -1) hasThink = true;
+      if (caps.indexOf('embedding') !== -1) hasEmb = true;
+      if (caps.indexOf('completion') !== -1) hasComp = true;
+      return {
+        name: m.name || m.Name || '',
+        provider: m.provider || m.Provider || '',
+        provider_id: m.provider_id || m.ProviderID || '',
+        size: m.size || m.parameter_size || m.ParameterSize || '',
+        family: m.family || m.Family || '',
+        capabilities: caps,
+        completion: hasComp,
+        vision: hasVis,
+        thinking: hasThink,
+        embedding: hasEmb,
+        context_length: m.context_length || m.ContextLength || 0
+      };
+    };
+
+    window.getProviderById = function(id) {
+      var target = cleanAIStr(id).toLowerCase();
+      var provs = (window.aiAppConfig && Array.isArray(window.aiAppConfig.providers)) ? window.aiAppConfig.providers : [];
+      for (var i = 0; i < provs.length; i++) {
+        if (cleanAIStr(provs[i].id).toLowerCase() === target) return provs[i];
+      }
+      for (var j = 0; j < provs.length; j++) {
+        if (cleanAIStr(provs[j].type).toLowerCase() === target) return provs[j];
+      }
+      return null;
+    };
+
+    window.findProviderModel = function(provId, modelName) {
+      var prov = getProviderById(provId);
+      if (!prov || !Array.isArray(prov.models)) return null;
+      var target = cleanAIStr(modelName);
+      for (var i = 0; i < prov.models.length; i++) {
+        if (cleanAIStr(prov.models[i].name) === target) return prov.models[i];
+      }
+      return null;
+    };
+
+    window.updateThinkControlVisibility = function(prefix) {
+      var provEl = document.getElementById(prefix + 'ProviderSelect') || document.getElementById(prefix + 'Provider');
+      var modEl = document.getElementById(prefix + 'ModelSelect') || document.getElementById(prefix + 'Model');
+      var thinkEl = document.getElementById(prefix + 'ThinkSelect') || document.getElementById(prefix + 'Think');
+      var wrapEl = document.getElementById(prefix + 'ThinkWrap');
+      if (!provEl || !modEl || !thinkEl) return;
+
+      var prov = getProviderById(provEl.value);
+      var modName = cleanAIStr(modEl.value);
+      var m = findProviderModel(provEl.value, modName);
+
+      // Hide/disable thinking control ONLY when model metadata is loaded and explicitly shows no thinking capability
+      var hasModelList = !!(prov && Array.isArray(prov.models) && prov.models.length > 0);
+      var unsupported = (m && !m.thinking) || (hasModelList && modName && !m);
+      if (m && m.thinking) {
+        unsupported = false;
+      }
+
+      if (unsupported) {
+        thinkEl.disabled = true;
+        if (wrapEl) {
+          wrapEl.style.opacity = '0.45';
+          wrapEl.title = 'Selected model does not declare thinking capability';
+        }
+      } else {
+        thinkEl.disabled = false;
+        if (wrapEl) {
+          wrapEl.style.opacity = '1';
+          wrapEl.title = '';
+        }
       }
     };
 
@@ -11610,19 +11605,13 @@
       var thinkEl = document.getElementById(prefix + 'ThinkSelect') || document.getElementById(prefix + 'Think');
       if (!provEl || !modEl) return;
 
-      var cleanStr = function(s) {
-        return (s || '').replace(/^["'\s]+|["'\s]+$/g, '');
-      };
-
-      var prov = cleanStr(provEl.value || 'ollama').toLowerCase();
-      if (prov === 'omlx') prov = 'openai';
-      var conf = window.aiProviderConfig[prov] || window.aiProviderConfig['ollama'];
-      if (!conf) return;
-
-      var prevVal = cleanStr(modEl.value);
-      var defModel = cleanStr(conf.defaultModel);
-      var defThink = cleanStr(conf.defaultThink);
-      modEl.innerHTML = '';
+      var provId = cleanAIStr(provEl.value);
+      var prov = getProviderById(provId);
+      if (!prov && window.aiAppConfig && Array.isArray(window.aiAppConfig.providers) && window.aiAppConfig.providers.length > 0) {
+        prov = window.aiAppConfig.providers[0];
+        provEl.value = prov.id;
+        provId = prov.id;
+      }
 
       var requireVision = false;
       if (prefix === 'remix') {
@@ -11634,24 +11623,30 @@
         requireVision = true;
       }
 
-      if (conf.models && conf.models.length > 0) {
+      var roles = (window.aiAppConfig && window.aiAppConfig.roles) ? window.aiAppConfig.roles : {};
+      var roleConf = requireVision ? (roles.vision || {}) : (roles.completion || {});
+      var defModel = (cleanAIStr(roleConf.provider_id) === provId) ? cleanAIStr(roleConf.model) : '';
+      var defThink = (cleanAIStr(roleConf.provider_id) === provId) ? cleanAIStr(roleConf.think_level) : '';
+
+      var prevVal = cleanAIStr(modEl.value);
+      modEl.innerHTML = '';
+
+      var models = (prov && Array.isArray(prov.models)) ? prov.models : [];
+      if (models.length > 0) {
         var foundPrev = false;
         var foundDef = false;
-        conf.models.forEach(function(m) {
-          var mName = cleanStr(m.name);
+        models.forEach(function(m) {
+          var mName = cleanAIStr(m.name);
           if (!mName) return;
-
-          // RULE: Prompt generation requires completion capability! Never embedding or decision.
           if (m.completion === false) return;
-
-          // RULE: In Vision Analysis mode, ONLY models with vision capability are allowed!
           if (requireVision && !m.vision) return;
 
           var opt = document.createElement('option');
           opt.value = mName;
           var label = mName;
-          if (m.size) label += ' (' + cleanStr(m.size) + ')';
+          if (m.size) label += ' (' + cleanAIStr(m.size) + ')';
           if (m.vision) label += ' [vision 👁️]';
+          if (m.thinking) label += ' [think]';
           opt.textContent = label;
           if (mName === prevVal) {
             opt.selected = true;
@@ -11664,8 +11659,8 @@
         });
 
         if (!foundPrev && !foundDef && defModel) {
-          var isDefEligible = conf.models.some(function(m) {
-            return cleanStr(m.name) === defModel && m.completion !== false && (!requireVision || m.vision);
+          var isDefEligible = models.some(function(m) {
+            return cleanAIStr(m.name) === defModel && m.completion !== false && (!requireVision || m.vision);
           });
           if (isDefEligible) {
             var opt = document.createElement('option');
@@ -11675,10 +11670,10 @@
             modEl.insertBefore(opt, modEl.firstChild);
           }
         }
-      } else if (defModel && !requireVision) {
+      } else if (defModel) {
         var opt = document.createElement('option');
         opt.value = defModel;
-        opt.textContent = defModel + ' (default)';
+        opt.textContent = defModel + ' (configured)';
         opt.selected = true;
         modEl.appendChild(opt);
       }
@@ -11693,9 +11688,382 @@
       if (thinkEl && (thinkEl.value === 'default' || thinkEl.value === '') && defThink) {
         thinkEl.value = defThink;
       }
+      updateThinkControlVisibility(prefix);
       if (prefix === 'director' && typeof updateDirectorActiveIndicator === 'function') {
         updateDirectorActiveIndicator();
       }
+    };
+
+    // --- Dynamic Multi-Provider & Role Management (Settings -> Providers) ---
+    window.slugifyProviderId = function(label, usedIds) {
+      var base = cleanAIStr(label).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'provider';
+      if (!usedIds[base]) return base;
+      var n = 2;
+      while (usedIds[base + '-' + n]) n++;
+      return base + '-' + n;
+    };
+
+    window.renderProvidersEditor = function() {
+      var listEl = document.getElementById('aiProvidersList');
+      if (!listEl || !window.aiAppConfig) return;
+      var provs = window.aiAppConfig.providers || [];
+      var countBadge = document.getElementById('providersCountBadge');
+      if (countBadge) countBadge.textContent = provs.length + ' configured';
+
+      listEl.innerHTML = '';
+      if (provs.length === 0) {
+        listEl.innerHTML = '<div style="padding:14px;background:var(--bg-input);border:1px dashed var(--border-navy);border-radius:8px;color:var(--text-muted);font-size:12px;text-align:center;">No providers configured yet. Click <strong>+ Add Provider</strong> above to add Ollama or an OpenAI-compatible server.</div>';
+        return;
+      }
+
+      provs.forEach(function(p, idx) {
+        var card = document.createElement('div');
+        card.className = 'ai-provider-card';
+        card.setAttribute('data-provider-id', p.id || '');
+        card.style.cssText = 'background:var(--bg-input);border:1px solid var(--border-navy);border-radius:8px;padding:14px;display:flex;flex-direction:column;gap:10px;';
+
+        var statusHtml = '';
+        var mCount = Array.isArray(p.models) ? p.models.length : 0;
+        if (p._probing) {
+          statusHtml = '<span class="badge-chip" style="font-size:10.5px;">Probing...</span>';
+        } else if (p.online) {
+          var ver = p.version ? ' (v' + escapeHtml(p.version) + ')' : '';
+          statusHtml = '<span class="badge-chip" style="background:rgba(16,185,129,0.12);color:#6ee7b7;border-color:rgba(16,185,129,0.35);font-size:10.5px;">Online' + ver + ' &bull; ' + mCount + ' models</span>';
+        } else if (p.error || window.aiAppConfig.checked) {
+          var errTitle = p.error ? ' title="' + escapeHtml(p.error) + '"' : '';
+          statusHtml = '<span class="badge-chip"' + errTitle + ' style="background:rgba(127,29,29,0.25);color:#fca5a5;border-color:rgba(239,68,68,0.4);font-size:10.5px;">Offline</span>';
+        } else {
+          statusHtml = '<span class="badge-chip" style="font-size:10.5px;">Untested</span>';
+        }
+
+        card.innerHTML =
+          '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">' +
+            '<div style="display:flex;align-items:center;gap:8px;">' +
+              '<strong style="font-size:13px;color:var(--text-main);">' + escapeHtml(p.label || 'Unnamed Provider') + '</strong>' +
+              '<span class="badge-chip" style="font-size:10.5px;">' + escapeHtml(p.type || 'ollama') + '</span>' +
+              statusHtml +
+            '</div>' +
+            '<div style="display:flex;gap:6px;align-items:center;">' +
+              '<button type="button" class="btn-ghost" onclick="probeSingleProviderRow(' + idx + ')" style="font-size:11px;padding:3px 9px;">&#x21bb; List Models</button>' +
+              '<button type="button" class="btn-ghost" onclick="removeAIProviderRow(' + idx + ')" style="font-size:11px;padding:3px 9px;color:#fca5a5;">Remove</button>' +
+            '</div>' +
+          '</div>' +
+          '<div style="display:grid;grid-template-columns:1.1fr 150px 1.6fr 1.1fr;gap:8px;">' +
+            '<div>' +
+              '<label class="kv-label">Label</label>' +
+              '<input type="text" class="input-dark prov-field-label" value="' + escapeHtml(p.label || '') + '" placeholder="e.g. Ollama Local">' +
+            '</div>' +
+            '<div>' +
+              '<label class="kv-label">Protocol</label>' +
+              '<select class="input-dark prov-field-type">' +
+                '<option value="ollama"' + ((p.type || 'ollama') === 'ollama' ? ' selected' : '') + '>Ollama</option>' +
+                '<option value="openai"' + (p.type === 'openai' ? ' selected' : '') + '>OpenAI Compatible</option>' +
+              '</select>' +
+            '</div>' +
+            '<div>' +
+              '<label class="kv-label">Endpoint URL</label>' +
+              '<input type="text" class="input-dark prov-field-url" value="' + escapeHtml(p.base_url || '') + '" placeholder="http://127.0.0.1:11434">' +
+            '</div>' +
+            '<div>' +
+              '<label class="kv-label">API Key (Optional)</label>' +
+              '<input type="text" class="input-dark prov-field-key" value="' + escapeHtml(p.api_key || '') + '" placeholder="Leave empty if local">' +
+            '</div>' +
+          '</div>';
+
+        var labelInp = card.querySelector('.prov-field-label');
+        var typeSel = card.querySelector('.prov-field-type');
+        var urlInp = card.querySelector('.prov-field-url');
+        var keyInp = card.querySelector('.prov-field-key');
+
+        labelInp.addEventListener('input', function() {
+          p.label = labelInp.value;
+          var strongEl = card.querySelector('strong');
+          if (strongEl) strongEl.textContent = p.label || 'Unnamed Provider';
+          refreshRoleProviderSelects();
+        });
+        typeSel.addEventListener('change', function() {
+          p.type = typeSel.value;
+          if (!cleanAIStr(urlInp.value)) {
+            urlInp.value = (p.type === 'openai') ? 'http://127.0.0.1:8000' : 'http://127.0.0.1:11434';
+            p.base_url = urlInp.value;
+          }
+          renderProvidersEditor();
+          refreshRoleProviderSelects();
+        });
+        urlInp.addEventListener('input', function() { p.base_url = urlInp.value; });
+        keyInp.addEventListener('input', function() { p.api_key = keyInp.value; });
+
+        listEl.appendChild(card);
+      });
+    };
+
+    window.addAIProviderRow = function() {
+      if (!window.aiAppConfig) window.aiAppConfig = { providers: [], roles: {} };
+      if (!Array.isArray(window.aiAppConfig.providers)) window.aiAppConfig.providers = [];
+      var used = {};
+      window.aiAppConfig.providers.forEach(function(p) { used[p.id] = true; });
+      var label = 'Provider ' + (window.aiAppConfig.providers.length + 1);
+      var newId = slugifyProviderId(label, used);
+      window.aiAppConfig.providers.push({
+        id: newId,
+        label: label,
+        type: 'ollama',
+        base_url: 'http://127.0.0.1:11434',
+        api_key: '',
+        online: false,
+        models: []
+      });
+      renderProvidersEditor();
+      refreshRoleProviderSelects();
+      var listEl = document.getElementById('aiProvidersList');
+      if (listEl) {
+        var inputs = listEl.querySelectorAll('.prov-field-label');
+        if (inputs.length > 0) inputs[inputs.length - 1].focus();
+      }
+    };
+
+    window.removeAIProviderRow = function(idx) {
+      if (!window.aiAppConfig || !Array.isArray(window.aiAppConfig.providers)) return;
+      window.aiAppConfig.providers.splice(idx, 1);
+      renderProvidersEditor();
+      refreshRoleProviderSelects();
+      populateAllRoleControls();
+    };
+
+    window.probeSingleProviderRow = function(idx) {
+      if (!window.aiAppConfig || !Array.isArray(window.aiAppConfig.providers)) return Promise.resolve();
+      var p = window.aiAppConfig.providers[idx];
+      if (!p) return Promise.resolve();
+      p._probing = true;
+      renderProvidersEditor();
+
+      return fetch('/api/v1/ai-providers/probe', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: p.id,
+          label: p.label,
+          type: p.type,
+          base_url: p.base_url,
+          api_key: p.api_key
+        })
+      })
+      .then(function(res) { return res.json(); })
+      .then(function(st) {
+        p._probing = false;
+        p.online = !!st.online;
+        p.version = st.version || '';
+        p.error = st.error || '';
+        p.models = Array.isArray(st.models) ? st.models.map(mapBackendModel) : [];
+        renderProvidersEditor();
+        populateAllRoleControls();
+      })
+      .catch(function(err) {
+        p._probing = false;
+        p.online = false;
+        p.error = err.message || 'probe failed';
+        renderProvidersEditor();
+      });
+    };
+
+    window.probeAndPopulateRole = function(role) {
+      var ids = {
+        vision: 'roleVisionProvider',
+        completion: 'roleCompletionProvider',
+        embedding: 'roleEmbeddingProvider'
+      };
+      var provEl = document.getElementById(ids[role]);
+      if (!provEl || !window.aiAppConfig) return;
+      var provId = cleanAIStr(provEl.value);
+      var provs = window.aiAppConfig.providers || [];
+      for (var i = 0; i < provs.length; i++) {
+        if (cleanAIStr(provs[i].id) === provId) {
+          probeSingleProviderRow(i).then(function() {
+            populateRoleModelSelect(role);
+          });
+          return;
+        }
+      }
+    };
+
+    window.refreshRoleProviderSelects = function() {
+      var provs = (window.aiAppConfig && Array.isArray(window.aiAppConfig.providers)) ? window.aiAppConfig.providers : [];
+      var roles = (window.aiAppConfig && window.aiAppConfig.roles) ? window.aiAppConfig.roles : {};
+      var map = [
+        { elId: 'roleVisionProvider', roleKey: 'vision' },
+        { elId: 'roleCompletionProvider', roleKey: 'completion' },
+        { elId: 'roleEmbeddingProvider', roleKey: 'embedding' },
+        { elId: 'remixProviderSelect', roleKey: null },
+        { elId: 'directorProvider', roleKey: 'completion' },
+        { elId: 'i2sProviderSelect', roleKey: 'vision' }
+      ];
+      map.forEach(function(item) {
+        var sel = document.getElementById(item.elId);
+        if (!sel) return;
+        var prev = cleanAIStr(sel.value);
+        if (!prev && item.roleKey && roles[item.roleKey]) {
+          prev = cleanAIStr(roles[item.roleKey].provider_id);
+        }
+        sel.innerHTML = '';
+        if (provs.length === 0) {
+          var opt = document.createElement('option');
+          opt.value = '';
+          opt.textContent = 'No providers configured';
+          sel.appendChild(opt);
+          return;
+        }
+        var found = false;
+        provs.forEach(function(p) {
+          var opt = document.createElement('option');
+          opt.value = p.id;
+          opt.textContent = p.label || p.id;
+          if (cleanAIStr(p.id) === prev) {
+            opt.selected = true;
+            found = true;
+          }
+          sel.appendChild(opt);
+        });
+        if (!found && sel.options.length > 0) {
+          sel.options[0].selected = true;
+        }
+      });
+    };
+
+    window.updateRoleThinkVisibility = function(role) {
+      if (role !== 'vision' && role !== 'completion') return;
+      var prefix = (role === 'vision') ? 'roleVision' : 'roleCompletion';
+      var provEl = document.getElementById(prefix + 'Provider');
+      var modEl = document.getElementById(prefix + 'Model');
+      var thinkEl = document.getElementById(prefix + 'Think');
+      var naEl = document.getElementById(prefix + 'ThinkNA');
+      if (!provEl || !modEl || !thinkEl) return;
+
+      var prov = getProviderById(provEl.value);
+      var modName = cleanAIStr(modEl.value);
+      var m = findProviderModel(provEl.value, modName);
+      var hasModelList = !!(prov && Array.isArray(prov.models) && prov.models.length > 0);
+      var supportsThink = !m ? !hasModelList : !!m.thinking;
+
+      if (supportsThink) {
+        thinkEl.style.display = '';
+        thinkEl.disabled = false;
+        if (naEl) naEl.style.display = 'none';
+      } else {
+        thinkEl.style.display = 'none';
+        thinkEl.disabled = true;
+        if (naEl) naEl.style.display = 'block';
+      }
+    };
+
+    window.populateRoleModelSelect = function(role) {
+      var prefixMap = {
+        vision: 'roleVision',
+        completion: 'roleCompletion',
+        embedding: 'roleEmbedding'
+      };
+      var prefix = prefixMap[role];
+      if (!prefix) return;
+      var provEl = document.getElementById(prefix + 'Provider');
+      var modEl = document.getElementById(prefix + 'Model');
+      if (!provEl || !modEl) return;
+
+      var provId = cleanAIStr(provEl.value);
+      var prov = getProviderById(provId);
+      var roles = (window.aiAppConfig && window.aiAppConfig.roles) ? window.aiAppConfig.roles : {};
+      var savedModel = (roles[role] && cleanAIStr(roles[role].provider_id) === provId) ? cleanAIStr(roles[role].model) : '';
+      var curVal = cleanAIStr(modEl.value) || savedModel;
+
+      modEl.innerHTML = '';
+      var models = (prov && Array.isArray(prov.models)) ? prov.models : [];
+      var filtered = models.filter(function(m) {
+        if (role === 'vision') return m.vision && m.completion !== false;
+        if (role === 'completion') return m.completion !== false;
+        if (role === 'embedding') return m.embedding && m.vision;
+        return true;
+      });
+
+      if (filtered.length > 0) {
+        var found = false;
+        filtered.forEach(function(m) {
+          var opt = document.createElement('option');
+          opt.value = m.name;
+          var badges = '';
+          if (m.vision) badges += ' [vision]';
+          if (m.embedding) badges += ' [embedding]';
+          if (m.thinking) badges += ' [think]';
+          opt.textContent = m.name + (m.size ? ' (' + m.size + ')' : '') + badges;
+          if (cleanAIStr(m.name) === curVal) {
+            opt.selected = true;
+            found = true;
+          }
+          modEl.appendChild(opt);
+        });
+        if (!found && modEl.options.length > 0) {
+          modEl.options[0].selected = true;
+        }
+      } else if (curVal && models.length === 0) {
+        var opt = document.createElement('option');
+        opt.value = curVal;
+        opt.textContent = curVal + ' (saved)';
+        opt.selected = true;
+        modEl.appendChild(opt);
+      } else {
+        var opt = document.createElement('option');
+        opt.value = '';
+        if (role === 'vision') opt.textContent = 'No vision+completion models on this provider';
+        else if (role === 'embedding') opt.textContent = 'No embedding+vision models on this provider';
+        else opt.textContent = 'No completion models on this provider';
+        modEl.appendChild(opt);
+      }
+
+      updateRoleThinkVisibility(role);
+    };
+
+    window.populateAllRoleControls = function() {
+      populateRoleModelSelect('vision');
+      populateRoleModelSelect('completion');
+      populateRoleModelSelect('embedding');
+    };
+
+    window.onRoleProviderChange = function(role) {
+      populateRoleModelSelect(role);
+      var ids = {
+        vision: 'roleVisionProvider',
+        completion: 'roleCompletionProvider',
+        embedding: 'roleEmbeddingProvider'
+      };
+      var provEl = document.getElementById(ids[role]);
+      if (provEl) {
+        var prov = getProviderById(provEl.value);
+        if (prov && cleanAIStr(prov.base_url) && !prov._probing && (!Array.isArray(prov.models) || prov.models.length === 0)) {
+          probeAndPopulateRole(role);
+        }
+      }
+    };
+
+    window.onRoleModelChange = function(role) {
+      updateRoleThinkVisibility(role);
+    };
+
+    window.serializeProvidersBeforeSave = function() {
+      var inp = document.getElementById('providersJsonInput');
+      if (!inp || !window.aiAppConfig) return;
+      var used = {};
+      var out = (window.aiAppConfig.providers || []).map(function(p) {
+        var id = cleanAIStr(p.id).toLowerCase();
+        if (!id || used[id]) {
+          id = slugifyProviderId(p.label || p.type || 'provider', used);
+        }
+        used[id] = true;
+        return {
+          id: id,
+          label: (p.label || '').trim(),
+          type: (p.type === 'openai') ? 'openai' : 'ollama',
+          base_url: (p.base_url || '').trim(),
+          api_key: (p.api_key || '').trim()
+        };
+      });
+      inp.value = JSON.stringify(out);
     };
 
     window.refreshAIStatusAsync = function(force) {
@@ -11707,24 +12075,21 @@
         })
         .then(function(st) {
           if (!st) return;
-          var mapModel = function(m) {
-            return {
-              name: m.name || m.Name || '',
-              vision: (m.has_vision !== undefined) ? m.has_vision : !!m.HasVision,
-              completion: (m.has_completion !== undefined) ? m.has_completion : (m.is_completion !== undefined ? m.is_completion : true),
-              size: m.parameter_size || m.ParameterSize || ''
-            };
-          };
-          if (Array.isArray(st.ollama_models)) {
-            window.aiProviderConfig.ollama.models = st.ollama_models.map(mapModel);
-          } else if (st.checked) {
-            window.aiProviderConfig.ollama.models = [];
+          if (!window.aiAppConfig) window.aiAppConfig = { providers: [], roles: {} };
+          window.aiAppConfig.checked = !!st.checked;
+
+          if (st.providers && typeof st.providers === 'object') {
+            (window.aiAppConfig.providers || []).forEach(function(p) {
+              var pst = st.providers[p.id];
+              if (pst) {
+                p.online = !!pst.online;
+                p.version = pst.version || '';
+                p.error = pst.error || '';
+                p.models = Array.isArray(pst.models) ? pst.models.map(mapBackendModel) : [];
+              }
+            });
           }
-          if (Array.isArray(st.omlx_models)) {
-            window.aiProviderConfig.openai.models = st.omlx_models.map(mapModel);
-          } else if (st.checked) {
-            window.aiProviderConfig.openai.models = [];
-          }
+
           var dlAll = document.getElementById('ai-models-all');
           if (dlAll && Array.isArray(st.all_models)) {
             dlAll.innerHTML = '';
@@ -11734,7 +12099,7 @@
               var fam = (m.family || m.Family) ? ' ' + (m.family || m.Family) : '';
               var sz = (m.parameter_size || m.ParameterSize) ? ' (' + (m.parameter_size || m.ParameterSize) + ')' : '';
               var ctx = (m.context_length || m.ContextLength) ? ' ctx:' + (m.context_length || m.ContextLength) : '';
-              var prov = m.provider || m.Provider || '';
+              var prov = m.provider_id || m.provider || m.Provider || '';
               opt.textContent = '[' + prov + ']' + fam + sz + ctx;
               dlAll.appendChild(opt);
             });
@@ -11749,216 +12114,34 @@
               opt.value = m.name || m.Name || '';
               var status = (m.vision_status || m.VisionStatus) ? ' (' + (m.vision_status || m.VisionStatus) + ')' : '';
               var ctx = (m.context_length || m.ContextLength) ? ' ctx:' + (m.context_length || m.ContextLength) : '';
-              var prov = m.provider || m.Provider || '';
+              var prov = m.provider_id || m.provider || m.Provider || '';
               opt.textContent = '[' + prov + '] Vision' + status + ctx;
               dlVis.appendChild(opt);
             });
           }
+
+          var summaryEl = document.getElementById('studioProvidersSummary');
+          if (summaryEl && Array.isArray(window.aiAppConfig.providers)) {
+            if (window.aiAppConfig.providers.length === 0) {
+              summaryEl.innerHTML = '<span style="color:#f87171;">No AI providers configured</span>';
+            } else {
+              summaryEl.innerHTML = window.aiAppConfig.providers.map(function(p) {
+                var cnt = Array.isArray(p.models) ? p.models.length : 0;
+                var stBadge = p.online
+                  ? '<span style="color:#34d399;">Online (' + cnt + ')</span>'
+                  : '<span style="color:#f87171;">Offline</span>';
+                return '<span>' + escapeHtml(p.label || p.id) + ': ' + stBadge + '</span>';
+              }).join('');
+            }
+          }
+
+          if (document.getElementById('aiProvidersList')) renderProvidersEditor();
+          refreshRoleProviderSelects();
+          populateAllRoleControls();
           if (document.getElementById('remixProviderSelect')) switchProviderSelect('remix');
           if (document.getElementById('directorProvider')) switchProviderSelect('director');
           if (window.switchI2SProvider) window.switchI2SProvider();
 
-          var ollamaStatusBadge = document.getElementById('ollamaStatusBadge');
-          if (ollamaStatusBadge) {
-            if (st.ollama_online) {
-              ollamaStatusBadge.className = 'badge-chip';
-              ollamaStatusBadge.style.background = 'rgba(16,185,129,0.12)';
-              ollamaStatusBadge.style.color = '#6ee7b7';
-              ollamaStatusBadge.style.borderColor = 'rgba(16,185,129,0.35)';
-              ollamaStatusBadge.textContent = 'Ollama Online (v' + (st.ollama_version || '') + ') — ' + (st.ollama_models ? st.ollama_models.length : 0) + ' models';
-            } else if (!st.checked) {
-              ollamaStatusBadge.className = 'badge-chip';
-              ollamaStatusBadge.style.background = 'var(--badge-bg)';
-              ollamaStatusBadge.style.color = 'var(--text-muted)';
-              ollamaStatusBadge.style.borderColor = 'var(--border-navy)';
-              ollamaStatusBadge.textContent = 'Checking Ollama...';
-            } else {
-              ollamaStatusBadge.className = 'badge-chip';
-              ollamaStatusBadge.style.background = 'rgba(127,29,29,0.25)';
-              ollamaStatusBadge.style.color = '#fca5a5';
-              ollamaStatusBadge.style.borderColor = 'rgba(239,68,68,0.4)';
-              ollamaStatusBadge.textContent = 'Ollama Unreachable';
-            }
-          }
-          var openaiStatusBadge = document.getElementById('openaiStatusBadge');
-          if (openaiStatusBadge) {
-            if (st.omlx_online) {
-              openaiStatusBadge.className = 'badge-chip';
-              openaiStatusBadge.style.background = 'rgba(16,185,129,0.12)';
-              openaiStatusBadge.style.color = '#6ee7b7';
-              openaiStatusBadge.style.borderColor = 'rgba(16,185,129,0.35)';
-              openaiStatusBadge.textContent = 'OpenAI Server Online — ' + (st.omlx_models ? st.omlx_models.length : 0) + ' models';
-            } else if (!st.checked) {
-              openaiStatusBadge.className = 'badge-chip';
-              openaiStatusBadge.style.background = 'var(--badge-bg)';
-              openaiStatusBadge.style.color = 'var(--text-muted)';
-              openaiStatusBadge.style.borderColor = 'var(--border-navy)';
-              openaiStatusBadge.textContent = 'Checking OpenAI Server...';
-            } else {
-              openaiStatusBadge.className = 'badge-chip';
-              openaiStatusBadge.style.background = 'rgba(127,29,29,0.25)';
-              openaiStatusBadge.style.color = '#fca5a5';
-              openaiStatusBadge.style.borderColor = 'rgba(239,68,68,0.4)';
-              openaiStatusBadge.textContent = 'OpenAI Server Unreachable';
-            }
-          }
-
-          // Update Settings card badges
-          var ollamaCardBadge = document.getElementById('ollamaCardBadge');
-          if (ollamaCardBadge) {
-            if (st.ollama_online) {
-              ollamaCardBadge.style.background = 'rgba(16,185,129,0.12)';
-              ollamaCardBadge.style.color = '#6ee7b7';
-              ollamaCardBadge.style.borderColor = 'rgba(16,185,129,0.35)';
-              ollamaCardBadge.textContent = 'Online (v' + (st.ollama_version || '') + ') • ' + (st.ollama_models ? st.ollama_models.length : 0) + ' models';
-            } else if (!st.checked) {
-              ollamaCardBadge.style.background = 'var(--badge-bg)';
-              ollamaCardBadge.style.color = 'var(--text-muted)';
-              ollamaCardBadge.style.borderColor = 'var(--border-navy)';
-              ollamaCardBadge.textContent = 'Checking...';
-            } else {
-              ollamaCardBadge.style.background = 'rgba(127,29,29,0.25)';
-              ollamaCardBadge.style.color = '#fca5a5';
-              ollamaCardBadge.style.borderColor = 'rgba(239,68,68,0.4)';
-              ollamaCardBadge.textContent = 'Unreachable';
-            }
-          }
-          var openaiCardBadge = document.getElementById('openaiCardBadge');
-          if (openaiCardBadge) {
-            if (st.omlx_online) {
-              openaiCardBadge.style.background = 'rgba(16,185,129,0.12)';
-              openaiCardBadge.style.color = '#6ee7b7';
-              openaiCardBadge.style.borderColor = 'rgba(16,185,129,0.35)';
-              openaiCardBadge.textContent = 'Online • ' + (st.omlx_models ? st.omlx_models.length : 0) + ' models';
-            } else if (!st.checked) {
-              openaiCardBadge.style.background = 'var(--badge-bg)';
-              openaiCardBadge.style.color = 'var(--text-muted)';
-              openaiCardBadge.style.borderColor = 'var(--border-navy)';
-              openaiCardBadge.textContent = 'Checking...';
-            } else {
-              openaiCardBadge.style.background = 'rgba(127,29,29,0.25)';
-              openaiCardBadge.style.color = '#fca5a5';
-              openaiCardBadge.style.borderColor = 'rgba(239,68,68,0.4)';
-              openaiCardBadge.textContent = 'Unreachable';
-            }
-          }
-
-          var getMName = function(m) { return m.name || m.Name || ''; };
-          var getMSize = function(m) { return m.parameter_size || m.ParameterSize || ''; };
-          var getMVision = function(m) { return (m.has_vision !== undefined) ? m.has_vision : !!m.HasVision; };
-          var getMCtx = function(m) { return m.context_length || m.ContextLength || 0; };
-
-          var populateDefaultModelSelect = function(selEl, models) {
-            if (!selEl || !Array.isArray(models)) return;
-            var curVal = selEl.value;
-            selEl.innerHTML = '';
-
-            var hasCurInList = curVal && models.some(function(m) { return getMName(m) === curVal; });
-            if (curVal && !hasCurInList) {
-              var curOpt = document.createElement('option');
-              curOpt.value = curVal;
-              curOpt.textContent = curVal + ' (current default)';
-              curOpt.selected = true;
-              selEl.appendChild(curOpt);
-            } else if (!curVal) {
-              var phOpt = document.createElement('option');
-              phOpt.value = '';
-              phOpt.textContent = 'Select Default Vision Model...';
-              selEl.appendChild(phOpt);
-            }
-
-            var buildOption = function(m, isVision) {
-              var mName = getMName(m);
-              var mSz = getMSize(m);
-              var mCtx = getMCtx(m);
-              var opt = document.createElement('option');
-              opt.value = mName;
-              opt.textContent = mName + (mSz ? ' (' + mSz + ')' : '') + (isVision ? ' [vision 👁️]' : '') + (mCtx ? ' [ctx:' + mCtx + ']' : '');
-              if (mName === curVal) opt.selected = true;
-              return opt;
-            };
-
-            var visModels = models.filter(function(m) { return getMVision(m); });
-            var otherModels = models.filter(function(m) { return !getMVision(m); });
-            if (visModels.length > 0) {
-              var visGrp = document.createElement('optgroup');
-              visGrp.label = 'Detected Vision Models';
-              visModels.forEach(function(m) { visGrp.appendChild(buildOption(m, true)); });
-              selEl.appendChild(visGrp);
-            }
-            if (otherModels.length > 0) {
-              var otherGrp = document.createElement('optgroup');
-              otherGrp.label = 'All Discovered Models';
-              otherModels.forEach(function(m) { otherGrp.appendChild(buildOption(m, false)); });
-              selEl.appendChild(otherGrp);
-            }
-          };
-
-          // Populate Ollama & OpenAI Default Model dropdowns in Settings
-          if (st.ollama_online || (Array.isArray(st.ollama_models) && st.ollama_models.length > 0)) {
-            populateDefaultModelSelect(document.getElementById('ollamaDefaultModelSelect'), st.ollama_models || []);
-          }
-          if (st.omlx_online || (Array.isArray(st.omlx_models) && st.omlx_models.length > 0)) {
-            populateDefaultModelSelect(document.getElementById('openaiDefaultModelSelect'), st.omlx_models || []);
-          }
-
-          // Populate Embedding Model dropdown in Settings - strictly Vision + Embedding models ONLY
-          var embModSel = document.getElementById('embeddingModelSelect');
-          if (embModSel) {
-            var curEmbVal = embModSel.value;
-            var isEmbVis = function(m) {
-              var vis = (m.has_vision !== undefined) ? m.has_vision : !!m.HasVision;
-              var emb = (m.has_embedding !== undefined) ? m.has_embedding : !!m.HasEmbedding;
-              var caps = (m.capabilities || m.Capabilities || []).map(function(c) { return String(c).toLowerCase(); });
-              if (caps.indexOf('vision') !== -1) vis = true;
-              if (caps.indexOf('embedding') !== -1) emb = true;
-              var nm = (m.name || m.Name || '').toLowerCase();
-              var fam = (m.family || m.Family || '').toLowerCase();
-              if (nm.indexOf('embed') !== -1 || fam.indexOf('embed') !== -1 ||
-                  nm.indexOf('clip') !== -1 || fam.indexOf('clip') !== -1 ||
-                  nm.indexOf('siglip') !== -1 || fam.indexOf('siglip') !== -1) {
-                emb = true;
-              }
-              if (nm.indexOf('vision') !== -1 || nm.indexOf('-vl') !== -1 || nm.indexOf('_vl') !== -1) {
-                vis = true;
-              }
-              return vis && emb;
-            };
-
-            var grpOllama = document.getElementById('embOptgroupOllama');
-            var grpOpenAI = document.getElementById('embOptgroupOpenAI');
-            if (grpOllama && Array.isArray(st.ollama_models)) {
-              var visEmbOllama = st.ollama_models.filter(function(m) { return isEmbVis(m); });
-              grpOllama.innerHTML = '';
-              visEmbOllama.forEach(function(m) {
-                var mName = getMName(m);
-                if (!mName) return;
-                var mSz = getMSize(m);
-                var opt = document.createElement('option');
-                opt.value = mName;
-                opt.setAttribute('data-provider', 'ollama');
-                opt.textContent = mName + (mSz ? ' (' + mSz + ')' : '') + ' [vision 👁️] [embedding]';
-                if (mName === curEmbVal) opt.selected = true;
-                grpOllama.appendChild(opt);
-              });
-            }
-            if (grpOpenAI && Array.isArray(st.omlx_models)) {
-              var visEmbOpenAI = st.omlx_models.filter(function(m) { return isEmbVis(m); });
-              grpOpenAI.innerHTML = '';
-              visEmbOpenAI.forEach(function(m) {
-                var mName = getMName(m);
-                if (!mName) return;
-                var mSz = getMSize(m);
-                var opt = document.createElement('option');
-                opt.value = mName;
-                opt.setAttribute('data-provider', 'openai');
-                opt.textContent = mName + (mSz ? ' (' + mSz + ')' : '') + ' [vision 👁️] [embedding]';
-                if (mName === curEmbVal) opt.selected = true;
-                grpOpenAI.appendChild(opt);
-              });
-            }
-            if (window.filterEmbeddingModels) window.filterEmbeddingModels();
-          }
           return st;
         })
         .catch(function(err) {
@@ -11971,20 +12154,6 @@
       var clickedBtn = (ev && ev.currentTarget && ev.currentTarget.id !== 'probeRefreshBtn') ? ev.currentTarget : null;
       var clickedOrigText = clickedBtn ? clickedBtn.textContent : '';
       var btn = document.getElementById('probeRefreshBtn');
-      var badges = [
-        document.getElementById('ollamaStatusBadge'),
-        document.getElementById('openaiStatusBadge'),
-        document.getElementById('ollamaCardBadge'),
-        document.getElementById('openaiCardBadge')
-      ];
-      badges.forEach(function(b) {
-        if (b) {
-          b.style.background = 'var(--badge-bg)';
-          b.style.color = 'var(--text-muted)';
-          b.style.borderColor = 'var(--border-navy)';
-          b.textContent = 'Probing...';
-        }
-      });
       if (btn) {
         btn.textContent = 'Probing servers...';
         btn.style.opacity = '0.6';
@@ -11997,7 +12166,7 @@
       }
       window.refreshAIStatusAsync(true).finally(function() {
         if (btn) {
-          btn.textContent = 'Probe & Refresh Models from Servers';
+          btn.innerHTML = '&#x21bb; Probe All';
           btn.style.opacity = '1';
           btn.style.pointerEvents = 'auto';
         }
@@ -12010,11 +12179,15 @@
     };
 
     document.addEventListener('DOMContentLoaded', function() {
+      if (document.getElementById('aiProvidersList')) {
+        renderProvidersEditor();
+        refreshRoleProviderSelects();
+        populateAllRoleControls();
+      }
       if (document.getElementById('remixProviderSelect')) switchProviderSelect('remix');
       if (document.getElementById('directorProvider')) switchProviderSelect('director');
       if (window.switchI2SProvider) window.switchI2SProvider();
       if (document.getElementById('studio-attached-preview-wrap')) restoreStudioAttachedImage();
-      if (document.getElementById('embeddingProviderSelect')) window.filterEmbeddingModels();
 
       // Always force a non-blocking live model sync when opening the app
       var activeTab = '{{.ActiveTab}}';
@@ -12022,36 +12195,6 @@
         setTimeout(function() { window.refreshAIStatusAsync(true); }, 100);
       }
     });
-
-    window.filterEmbeddingModels = function() {
-      var provEl = document.getElementById('embeddingProviderSelect');
-      var modEl = document.getElementById('embeddingModelSelect');
-      if (!provEl || !modEl) return;
-      var prov = (provEl.value || '').toLowerCase();
-      var isOllama = (prov === 'ollama');
-
-      var grpOllama = document.getElementById('embOptgroupOllama');
-      var grpOpenAI = document.getElementById('embOptgroupOpenAI');
-      if (grpOllama) grpOllama.style.display = isOllama ? '' : 'none';
-      if (grpOpenAI) grpOpenAI.style.display = isOllama ? 'none' : '';
-
-      var firstValid = '';
-      var currentStillValid = false;
-      Array.from(modEl.options).forEach(function(opt) {
-        var p = (opt.getAttribute('data-provider') || '').toLowerCase();
-        if (!p) return;
-        var match = isOllama ? (p === 'ollama') : (p === 'openai' || p === 'omlx');
-        opt.hidden = !match;
-        opt.disabled = !match;
-        if (match) {
-          if (!firstValid) firstValid = opt.value;
-          if (opt.value === modEl.value) currentStillValid = true;
-        }
-      });
-      if (!currentStillValid && firstValid) {
-        modEl.value = firstValid;
-      }
-    };
 
     function filterLoRAsByModel(formEl, selectedSlug) {
       if (!formEl) return;
@@ -12139,6 +12282,17 @@
     function onStudioModeChange(val) {
       if (val) {
         localStorage.setItem('dc_last_studio_mode', val);
+      }
+      var provEl = document.getElementById('remixProviderSelect');
+      var thinkEl = document.getElementById('remixThinkSelect');
+      if (provEl && window.aiAppConfig && window.aiAppConfig.roles) {
+        var roleConf = (val === 'vision') ? window.aiAppConfig.roles.vision : window.aiAppConfig.roles.completion;
+        if (roleConf && roleConf.provider_id) {
+          provEl.value = roleConf.provider_id;
+        }
+        if (thinkEl && roleConf && roleConf.think_level) {
+          thinkEl.value = roleConf.think_level;
+        }
       }
       if (typeof switchProviderSelect === 'function') {
         switchProviderSelect('remix');

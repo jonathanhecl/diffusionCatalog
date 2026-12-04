@@ -716,3 +716,90 @@ func TestNativeContextAndNoTokenLimit(t *testing.T) {
 		t.Errorf("expected no hardcoded max_tokens cap in OpenAI payload, got %v", capturedOpenAIBody["max_tokens"])
 	}
 }
+
+func TestOllamaBearerAuthAndStrictCapabilities(t *testing.T) {
+	ctx := context.Background()
+	var authHeaders []string
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/version", func(w http.ResponseWriter, r *http.Request) {
+		authHeaders = append(authHeaders, r.Header.Get("Authorization"))
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"version":"0.9.0"}`))
+	})
+	mux.HandleFunc("/api/tags", func(w http.ResponseWriter, r *http.Request) {
+		authHeaders = append(authHeaders, r.Header.Get("Authorization"))
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{
+			"models": [
+				{
+					"name": "qwen3:8b",
+					"capabilities": ["completion"],
+					"details": {"family": "qwen3"}
+				}
+			]
+		}`))
+	})
+	mux.HandleFunc("/api/show", func(w http.ResponseWriter, r *http.Request) {
+		authHeaders = append(authHeaders, r.Header.Get("Authorization"))
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{
+			"capabilities": ["completion"],
+			"model_info": {"qwen3.context_length": 32768}
+		}`))
+	})
+	mux.HandleFunc("/api/chat", func(w http.ResponseWriter, r *http.Request) {
+		authHeaders = append(authHeaders, r.Header.Get("Authorization"))
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"message":{"role":"assistant","content":"ok"}}`))
+	})
+	mux.HandleFunc("/api/embed", func(w http.ResponseWriter, r *http.Request) {
+		authHeaders = append(authHeaders, r.Header.Get("Authorization"))
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"model":"embeddinggemma-2","embeddings":[[0.1,0.2]]}`))
+	})
+
+	client := &Client{
+		httpClient: &http.Client{
+			Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				rec := httptest.NewRecorder()
+				mux.ServeHTTP(rec, req)
+				return rec.Result(), nil
+			}),
+		},
+	}
+
+	ver, online := client.CheckStatusWithKey(ctx, "http://127.0.0.1:11434", "ollama-secret")
+	if !online || ver != "0.9.0" {
+		t.Fatalf("expected online 0.9.0, got online=%v ver=%q", online, ver)
+	}
+	models, err := client.ListModelsWithKey(ctx, "http://127.0.0.1:11434", "ollama-secret")
+	if err != nil {
+		t.Fatalf("ListModelsWithKey error: %v", err)
+	}
+	if len(models) != 1 {
+		t.Fatalf("expected 1 model, got %d", len(models))
+	}
+	// Explicit capabilities ["completion"] without "thinking" must NOT infer HasThinking=true from name "qwen3"
+	if models[0].HasThinking {
+		t.Errorf("expected HasThinking=false when capabilities=[completion], got true")
+	}
+	if _, err := client.TextToPrompt(ctx, domain.ProviderOllama, "http://127.0.0.1:11434", "ollama-secret", "qwen3:8b", "sys", "hello", ""); err != nil {
+		t.Fatalf("TextToPrompt error: %v", err)
+	}
+	if _, err := client.EmbedText(ctx, domain.ProviderOllama, "http://127.0.0.1:11434", "ollama-secret", "embeddinggemma-2", "cat"); err != nil {
+		t.Fatalf("EmbedText error: %v", err)
+	}
+
+	for i, hdr := range authHeaders {
+		if hdr != "Bearer ollama-secret" {
+			t.Errorf("request %d expected Authorization 'Bearer ollama-secret', got %q", i, hdr)
+		}
+	}
+
+	authHeaders = nil
+	_, _ = client.CheckStatusWithKey(ctx, "http://127.0.0.1:11434", "")
+	if len(authHeaders) != 1 || authHeaders[0] != "" {
+		t.Errorf("expected empty Authorization header when apiKey is empty, got %v", authHeaders)
+	}
+}

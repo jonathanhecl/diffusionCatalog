@@ -262,31 +262,12 @@ func (s *ScannerService) Scan(ctx context.Context) (ScanReport, error) {
 	s.mu.Lock()
 	hasOllama := s.ollama != nil
 	s.mu.Unlock()
-	embeddingActive := appSettings.EmbeddingEnabled && strings.TrimSpace(appSettings.EmbeddingModel) != "" && hasOllama
-	activeModel := strings.TrimSpace(appSettings.EmbeddingModel)
-	activeProvider := appSettings.EmbeddingProvider
-	if activeProvider == "" {
-		activeProvider = domain.ProviderOllama
-	}
-	embeddingBase := strings.TrimSpace(appSettings.OllamaBaseURL)
-	embeddingKey := ""
-	if activeProvider == domain.ProviderOpenAI || activeProvider == domain.ProviderOMLX {
-		embeddingBase = strings.TrimSpace(appSettings.OpenAIBaseURL)
-		if embeddingBase == "" {
-			embeddingBase = strings.TrimSpace(appSettings.OMLXBaseURL)
-		}
-		if embeddingBase == "" {
-			embeddingBase = "http://127.0.0.1:8000"
-		}
-		embeddingKey = strings.TrimSpace(appSettings.OpenAIAPIKey)
-		if embeddingKey == "" {
-			embeddingKey = strings.TrimSpace(appSettings.OMLXAPIKey)
-		}
-	} else {
-		if embeddingBase == "" {
-			embeddingBase = "http://127.0.0.1:11434"
-		}
-	}
+	embRoute := appSettings.ResolveEmbeddingRoute()
+	activeModel := strings.TrimSpace(embRoute.Model)
+	activeProvider := embRoute.ProviderType
+	embeddingBase := strings.TrimSpace(embRoute.BaseURL)
+	embeddingKey := strings.TrimSpace(embRoute.APIKey)
+	embeddingActive := appSettings.EmbeddingEnabled && activeModel != "" && hasOllama
 	if embeddingActive {
 		_ = s.repo.InvalidateEmbeddingsExcept(ctx, activeModel)
 	}

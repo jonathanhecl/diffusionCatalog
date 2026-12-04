@@ -2,6 +2,7 @@ package usecase
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -1035,6 +1036,128 @@ func TestRunImage2PromptWithCaptionSeparation(t *testing.T) {
 	}
 	if strings.Contains(mockOllama.lastUserPrompt, "indexed original caption") {
 		t.Errorf("did not expect indexed original caption when explicitly cleared, got %q", mockOllama.lastUserPrompt)
+	}
+}
+
+type multiProviderMockOllama struct {
+	mockOllamaProvider
+	modelsByURL    map[string][]domain.OllamaModelInfo
+	capturedCalls  []string
+}
+
+func (m *multiProviderMockOllama) CheckStatus(ctx context.Context, baseURL string) (string, bool) {
+	return "0.9.0", true
+}
+
+func (m *multiProviderMockOllama) ListModels(ctx context.Context, baseURL string) ([]domain.OllamaModelInfo, error) {
+	return m.modelsByURL[baseURL], nil
+}
+
+func (m *multiProviderMockOllama) ListOMLXModels(ctx context.Context, baseURL, apiKey string) ([]domain.OllamaModelInfo, error) {
+	return m.modelsByURL[baseURL], nil
+}
+
+func (m *multiProviderMockOllama) ImageToPrompt(ctx context.Context, provider domain.AIProviderType, baseURL, apiKey, model, systemPrompt, imageSource, userHint, thinkLevel string) (string, error) {
+	m.capturedCalls = append(m.capturedCalls, fmt.Sprintf("vision|%s|%s|%s|%s|%s", provider, baseURL, apiKey, model, thinkLevel))
+	return "vision prompt", nil
+}
+
+func (m *multiProviderMockOllama) TextToPrompt(ctx context.Context, provider domain.AIProviderType, baseURL, apiKey, model, systemPrompt, inputConcept, thinkLevel string) (string, error) {
+	m.capturedCalls = append(m.capturedCalls, fmt.Sprintf("text|%s|%s|%s|%s|%s", provider, baseURL, apiKey, model, thinkLevel))
+	return "text prompt", nil
+}
+
+func TestMultiProviderProbingAndRoleRouting(t *testing.T) {
+	ctx := context.Background()
+	tmpDir := t.TempDir()
+	mediaDir := filepath.Join(tmpDir, "media")
+	_ = os.MkdirAll(mediaDir, 0755)
+	_ = os.WriteFile(filepath.Join(mediaDir, "pic.png"), []byte("img"), 0644)
+
+	db, err := sqlite.Open(ctx, filepath.Join(tmpDir, "multi_prov.db"))
+	if err != nil {
+		t.Fatalf("failed to open sqlite: %v", err)
+	}
+	defer db.Close()
+
+	repo := sqlite.NewRepository(db)
+	mock := &multiProviderMockOllama{
+		modelsByURL: map[string][]domain.OllamaModelInfo{
+			"http://10.0.0.1:11434": {
+				{Name: "llava-no-think:7b", HasCompletion: true, HasVision: true, HasThinking: false, Capabilities: []string{"completion", "vision"}},
+			},
+			"http://10.0.0.2:11434": {
+				{Name: "qwen3-think:14b", HasCompletion: true, HasVision: false, HasThinking: true, Capabilities: []string{"completion", "thinking"}},
+			},
+			"http://10.0.0.3:8000": {
+				{Name: "mlx-embed-vl", HasCompletion: false, HasVision: true, HasEmbedding: true, Capabilities: []string{"embedding", "vision"}},
+			},
+		},
+	}
+
+	_ = repo.SaveSettings(ctx, domain.AppSettings{
+		Providers: []domain.AIProvider{
+			{ID: "ollama-vis", Label: "Ollama Vision", Type: domain.ProviderOllama, BaseURL: "http://10.0.0.1:11434"},
+			{ID: "ollama-txt", Label: "Ollama Text", Type: domain.ProviderOllama, BaseURL: "http://10.0.0.2:11434", APIKey: "txt-key"},
+			{ID: "omlx-emb", Label: "oMLX Embed", Type: domain.ProviderOpenAI, BaseURL: "http://10.0.0.3:8000", APIKey: "emb-key"},
+		},
+		ProvidersConfigured: true,
+		VisionRole: domain.AIRoleConfig{
+			ProviderID: "ollama-vis",
+			Model:      "llava-no-think:7b",
+			ThinkLevel: "high", // Must be stripped because cached model does NOT declare thinking
+		},
+		CompletionRole: domain.AIRoleConfig{
+			ProviderID: "ollama-txt",
+			Model:      "qwen3-think:14b",
+			ThinkLevel: "medium", // Must be preserved because model declares thinking
+		},
+		EmbeddingRole: domain.AIRoleConfig{
+			ProviderID: "omlx-emb",
+			Model:      "mlx-embed-vl",
+		},
+		EmbeddingEnabled: true,
+	})
+
+	catalogSvc := NewCatalogService(mediaDir, repo, mock)
+	st := catalogSvc.InspectAIBackendsFresh(ctx)
+	if len(st.Providers) != 3 {
+		t.Fatalf("expected 3 probed providers, got %d", len(st.Providers))
+	}
+	if len(st.AllModels) != 3 {
+		t.Fatalf("expected 3 total models across providers, got %d", len(st.AllModels))
+	}
+
+	// Ad-hoc probe for unsaved provider
+	adhoc := catalogSvc.ProbeProvider(ctx, domain.AIProvider{
+		Label:   "Adhoc",
+		Type:    domain.ProviderOllama,
+		BaseURL: "http://10.0.0.2:11434",
+	})
+	if !adhoc.Online || len(adhoc.Models) != 1 || adhoc.Models[0].Name != "qwen3-think:14b" {
+		t.Errorf("unexpected adhoc probe result: %+v", adhoc)
+	}
+
+	rootID, _ := repo.UpsertMediaRoot(ctx, &domain.MediaRoot{Path: mediaDir, Label: "Root"})
+	assetID, _ := repo.UpsertAsset(ctx, &domain.MediaAsset{RootID: rootID, RelPath: "pic.png", FileName: "pic.png", MediaType: domain.MediaTypeImage})
+
+	// Vision mode -> VisionRole (ollama-vis, think cleared since llava-no-think has no thinking)
+	if _, _, err := catalogSvc.RunImage2Prompt(ctx, assetID, "flux", "vision", "detail", nil, nil, domain.PromptExecutionOverride{}, false, ""); err != nil {
+		t.Fatalf("RunImage2Prompt vision failed: %v", err)
+	}
+	// Text Remix mode -> CompletionRole (ollama-txt, think=medium preserved)
+	if _, _, err := catalogSvc.RunImage2Prompt(ctx, assetID, "flux", "remix", "detail", nil, nil, domain.PromptExecutionOverride{}, false, ""); err != nil {
+		t.Fatalf("RunImage2Prompt remix failed: %v", err)
+	}
+
+	if len(mock.capturedCalls) != 2 {
+		t.Fatalf("expected 2 AI calls, got %d", len(mock.capturedCalls))
+	}
+	if mock.capturedCalls[0] != "vision|ollama|http://10.0.0.1:11434||llava-no-think:7b|" {
+		t.Errorf("unexpected vision call: %s", mock.capturedCalls[0])
+	}
+	if mock.capturedCalls[1] != "text|ollama|http://10.0.0.2:11434|txt-key|qwen3-think:14b|medium" {
+		t.Errorf("unexpected completion call: %s", mock.capturedCalls[1])
 	}
 }
 

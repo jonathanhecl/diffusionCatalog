@@ -346,6 +346,43 @@ func NewServer(
 			}
 			return fmt.Sprintf("Folder #%d", id)
 		},
+		"providerLabelByID": func(providers []domain.AIProvider, id string) string {
+			for _, p := range providers {
+				if strings.EqualFold(p.ID, id) {
+					return p.Label
+				}
+			}
+			return id
+		},
+		"providerModelsByID": func(st usecase.AIBackendStatus, settings domain.AppSettings, idOrType string) []domain.OllamaModelInfo {
+			needle := strings.TrimSpace(idOrType)
+			if st.Providers != nil {
+				if ps, ok := st.Providers[needle]; ok {
+					return ps.Models
+				}
+				for k, ps := range st.Providers {
+					if strings.EqualFold(k, needle) {
+						return ps.Models
+					}
+				}
+			}
+			if p, ok := settings.FindProvider(needle); ok {
+				if st.Providers != nil {
+					if ps, ok := st.Providers[p.ID]; ok {
+						return ps.Models
+					}
+				}
+				if p.Type == domain.ProviderOpenAI {
+					return st.OMLXModels
+				}
+				return st.OllamaModels
+			}
+			t := domain.NormalizeProviderType(domain.AIProviderType(needle))
+			if t == domain.ProviderOpenAI {
+				return st.OMLXModels
+			}
+			return st.OllamaModels
+		},
 		"add": func(a, b int) int {
 			return a + b
 		},
@@ -398,6 +435,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/assets/{id}/workflow", s.handleDownloadAssetWorkflow)
 	mux.HandleFunc("GET /api/v1/settings", s.handleAPISettings)
 	mux.HandleFunc("GET /api/v1/ai-status", s.handleAPIAIStatus)
+	mux.HandleFunc("POST /api/v1/ai-providers/probe", s.handleAPIProbeProvider)
 
 	// Admin, Settings & Organization actions
 	mux.HandleFunc("POST /admin/login", s.handleLogin)
@@ -509,6 +547,11 @@ type viewData struct {
 	SelectedKnowledge     *domain.KnowledgeSnippet
 	GeneratedHistory      []domain.GeneratedPrompt
 	AIStatus              usecase.AIBackendStatus
+	AIFrontendConfig      AIFrontendConfig
+	AIProviders           []domain.AIProvider
+	VisionRole            domain.AIRoleConfig
+	CompletionRole        domain.AIRoleConfig
+	EmbeddingRole         domain.AIRoleConfig
 	AIResultPrompt        string
 	AIResultError         string
 	AIOriginalCaption     string
@@ -791,42 +834,47 @@ func (s *Server) handleCatalogIndex(w http.ResponseWriter, r *http.Request) {
 	}
 
 	data := viewData{
-		ActiveTab:        tab,
-		SettingsSection:  settingsSection,
-		MediaDir:         s.mediaDir,
-		CurrentDBPath:    s.catalog.CurrentDBPath(),
-		VisionEngineName: s.visionEngineName,
-		AdminUser:        s.currentAdmin(r),
-		Filter:           filter,
-		FilterQuery:      filterQuery,
-		CatalogNavQuery:  catalogNavQuery,
-		Page:             page,
-		SelectedAsset:    selectedAsset,
-		SelectedWorkflow: selectedWorkflow,
-		PrevAssetID:      prevAssetID,
-		NextAssetID:      nextAssetID,
-		RelatedAssets:    relatedAssets,
-		ScanReport:       s.scanner.LastReport(),
-		ScanStatus:       s.scanner.Status(),
-		Settings:         settings,
-		PromptProfiles:   profiles,
-		SelectedGenSlug:  selectedGenSlug,
+		ActiveTab:             tab,
+		SettingsSection:       settingsSection,
+		MediaDir:              s.mediaDir,
+		CurrentDBPath:         s.catalog.CurrentDBPath(),
+		VisionEngineName:      s.visionEngineName,
+		AdminUser:             s.currentAdmin(r),
+		Filter:                filter,
+		FilterQuery:           filterQuery,
+		CatalogNavQuery:       catalogNavQuery,
+		Page:                  page,
+		SelectedAsset:         selectedAsset,
+		SelectedWorkflow:      selectedWorkflow,
+		PrevAssetID:           prevAssetID,
+		NextAssetID:           nextAssetID,
+		RelatedAssets:         relatedAssets,
+		ScanReport:            s.scanner.LastReport(),
+		ScanStatus:            s.scanner.Status(),
+		Settings:              settings,
+		PromptProfiles:        profiles,
+		SelectedGenSlug:       selectedGenSlug,
 		SelectedProfile:       selectedProfile,
 		ModelLoRAs:            loras,
 		KnowledgeSnippets:     knowledgeSnippets,
 		SelectedKnowledgeSlug: selectedKnowledgeSlug,
 		SelectedKnowledge:     selectedKnowledge,
 		GeneratedHistory:      history,
-		AIStatus:         aiStatus,
-		AIOriginalCaption: originalCaption,
-		AIInputConcept:   inputConcept,
-		AITargetProfile:  defaultTarget,
-		AIMode:              defaultMode,
-		FlashNotice:         r.URL.Query().Get("notice"),
-		StudioCompositions:  studioCompositions,
-		StudioPoses:         studioPoses,
-		SelectedComposition: selectedComposition,
-		ActiveGroup:         activeGroup,
+		AIStatus:              aiStatus,
+		AIFrontendConfig:      buildAIFrontendConfig(settings, aiStatus),
+		AIProviders:           settings.EffectiveProviders(),
+		VisionRole:            settings.GetVisionRole(),
+		CompletionRole:        settings.GetCompletionRole(),
+		EmbeddingRole:         settings.GetEmbeddingRole(),
+		AIOriginalCaption:     originalCaption,
+		AIInputConcept:        inputConcept,
+		AITargetProfile:       defaultTarget,
+		AIMode:                defaultMode,
+		FlashNotice:           r.URL.Query().Get("notice"),
+		StudioCompositions:    studioCompositions,
+		StudioPoses:           studioPoses,
+		SelectedComposition:   selectedComposition,
+		ActiveGroup:           activeGroup,
 	}
 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -884,6 +932,117 @@ func (s *Server) handleAPIAIStatus(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(st)
+}
+
+type AIFrontendModel struct {
+	Name          string   `json:"name"`
+	Provider      string   `json:"provider"`
+	ProviderID    string   `json:"provider_id"`
+	Size          string   `json:"size"`
+	Family        string   `json:"family"`
+	Capabilities  []string `json:"capabilities"`
+	Completion    bool     `json:"completion"`
+	Vision        bool     `json:"vision"`
+	Thinking      bool     `json:"thinking"`
+	Embedding     bool     `json:"embedding"`
+	ContextLength int      `json:"context_length"`
+}
+
+type AIFrontendProvider struct {
+	ID      string            `json:"id"`
+	Label   string            `json:"label"`
+	Type    string            `json:"type"`
+	BaseURL string            `json:"base_url"`
+	APIKey  string            `json:"api_key"`
+	Online  bool              `json:"online"`
+	Version string            `json:"version,omitempty"`
+	Error   string            `json:"error,omitempty"`
+	Models  []AIFrontendModel `json:"models"`
+}
+
+type AIFrontendRoles struct {
+	Vision           domain.AIRoleConfig `json:"vision"`
+	Completion       domain.AIRoleConfig `json:"completion"`
+	Embedding        domain.AIRoleConfig `json:"embedding"`
+	EmbeddingEnabled bool                `json:"embedding_enabled"`
+}
+
+type AIFrontendConfig struct {
+	Checked   bool                 `json:"checked"`
+	Providers []AIFrontendProvider `json:"providers"`
+	Roles     AIFrontendRoles      `json:"roles"`
+}
+
+func buildAIFrontendConfig(settings domain.AppSettings, aiStatus usecase.AIBackendStatus) AIFrontendConfig {
+	provs := settings.EffectiveProviders()
+	outProvs := make([]AIFrontendProvider, 0, len(provs))
+	for _, p := range provs {
+		fp := AIFrontendProvider{
+			ID:      p.ID,
+			Label:   p.Label,
+			Type:    string(domain.NormalizeProviderType(p.Type)),
+			BaseURL: p.BaseURL,
+			APIKey:  p.APIKey,
+			Models:  []AIFrontendModel{},
+		}
+		if aiStatus.Providers != nil {
+			if st, ok := aiStatus.Providers[p.ID]; ok {
+				fp.Online = st.Online
+				fp.Version = st.Version
+				fp.Error = st.Error
+				for _, m := range st.Models {
+					caps := m.Capabilities
+					if caps == nil {
+						caps = []string{}
+					}
+					fp.Models = append(fp.Models, AIFrontendModel{
+						Name:          m.Name,
+						Provider:      string(m.Provider),
+						ProviderID:    p.ID,
+						Size:          m.ParameterSize,
+						Family:        m.Family,
+						Capabilities:  caps,
+						Completion:    m.IsCompletionModel(),
+						Vision:        m.HasVision || m.HasCapability("vision"),
+						Thinking:      m.SupportsThinking(),
+						Embedding:     m.HasEmbedding || m.HasCapability("embedding"),
+						ContextLength: m.ContextLength,
+					})
+				}
+			}
+		}
+		outProvs = append(outProvs, fp)
+	}
+	return AIFrontendConfig{
+		Checked:   aiStatus.Checked,
+		Providers: outProvs,
+		Roles: AIFrontendRoles{
+			Vision:           settings.GetVisionRole(),
+			Completion:       settings.GetCompletionRole(),
+			Embedding:        settings.GetEmbeddingRole(),
+			EmbeddingEnabled: settings.EmbeddingEnabled,
+		},
+	}
+}
+
+func (s *Server) handleAPIProbeProvider(w http.ResponseWriter, r *http.Request) {
+	var req domain.AIProvider
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": "invalid JSON payload"})
+		return
+	}
+	req.BaseURL = strings.TrimSpace(req.BaseURL)
+	if req.BaseURL == "" {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": "endpoint URL is required"})
+		return
+	}
+	st := s.catalog.ProbeProvider(r.Context(), req)
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(st)
 }
@@ -1056,109 +1215,158 @@ func (s *Server) handleSaveSettings(w http.ResponseWriter, r *http.Request) {
 	if defTarget == "" {
 		defTarget = current.DefaultTargetGenerator
 	}
-
-	ollamaEnabled := r.FormValue("ollama_enabled") == "on" || r.FormValue("ollama_enabled") == "true" || r.FormValue("ollama_enabled") == "1"
-	openaiEnabled := r.FormValue("openai_enabled") == "on" || r.FormValue("openai_enabled") == "true" || r.FormValue("openai_enabled") == "1"
-
-	ollamaBaseURL := strings.TrimSpace(r.FormValue("ollama_base_url"))
-	if ollamaBaseURL == "" {
-		ollamaBaseURL = current.OllamaBaseURL
-	}
-	openaiBaseURL := strings.TrimSpace(r.FormValue("openai_base_url"))
-	if openaiBaseURL == "" {
-		openaiBaseURL = strings.TrimSpace(r.FormValue("omlx_base_url"))
-	}
-	if openaiBaseURL == "" {
-		openaiBaseURL = current.OpenAIBaseURL
-	}
-	openaiAPIKey := strings.TrimSpace(r.FormValue("openai_api_key"))
-	if openaiAPIKey == "" {
-		openaiAPIKey = strings.TrimSpace(r.FormValue("omlx_api_key"))
-	}
-
-	ollamaDefModel := strings.TrimSpace(r.FormValue("ollama_default_model"))
-	if ollamaDefModel == "" {
-		ollamaDefModel = current.OllamaDefaultModel
-	}
-	ollamaDefThink := strings.TrimSpace(r.FormValue("ollama_default_think"))
-	ollamaDefModel = strings.Trim(strings.TrimSpace(ollamaDefModel), "\"' \t\r\n")
-	ollamaDefThink = strings.Trim(strings.TrimSpace(ollamaDefThink), "\"' \t\r\n")
-	if ollamaDefThink == "" {
-		ollamaDefThink = "off"
-	}
-
-	openaiDefModel := strings.Trim(strings.TrimSpace(r.FormValue("openai_default_model")), "\"' \t\r\n")
-	if openaiDefModel == "" {
-		openaiDefModel = current.OpenAIDefaultModel
-	}
-	openaiDefThink := strings.Trim(strings.TrimSpace(r.FormValue("openai_default_think")), "\"' \t\r\n")
-	if openaiDefThink == "" {
-		openaiDefThink = "low"
-	}
-
-	remixDefProv := domain.AIProviderType(r.FormValue("remix_default_provider"))
-	if remixDefProv == "" {
-		remixDefProv = current.RemixDefaultProvider
-	}
-	if remixDefProv == "" {
-		remixDefProv = domain.ProviderOllama
-	}
-
-	studioDefProv := domain.AIProviderType(r.FormValue("studio_default_provider"))
-	if studioDefProv == "" {
-		studioDefProv = current.StudioDefaultProvider
-	}
-	if studioDefProv == "" {
-		studioDefProv = domain.ProviderOpenAI
-	}
-
+	autoCaption := r.FormValue("auto_caption_on_scan") == "on" || r.FormValue("auto_caption_on_scan") == "true" || r.FormValue("auto_caption_on_scan") == "1"
 	embeddingEnabled := r.FormValue("embedding_enabled") == "on" || r.FormValue("embedding_enabled") == "true" || r.FormValue("embedding_enabled") == "1"
-	embeddingProvider := domain.AIProviderType(r.FormValue("embedding_provider"))
-	if embeddingProvider == "" {
-		embeddingProvider = current.EmbeddingProvider
-	}
-	if embeddingProvider == "" {
-		embeddingProvider = domain.ProviderOllama
-	}
-	embeddingModel := strings.Trim(strings.TrimSpace(r.FormValue("embedding_model")), "\"' \t\r\n")
-	if embeddingModel == "" && embeddingEnabled {
-		embeddingModel = current.EmbeddingModel
-		if embeddingModel == "" {
-			embeddingModel = "embeddinggemma-2"
+
+	var cfg domain.AppSettings
+	if r.Form.Has("providers_json") {
+		var providers []domain.AIProvider
+		rawProvJSON := strings.TrimSpace(r.FormValue("providers_json"))
+		if rawProvJSON != "" {
+			if err := json.Unmarshal([]byte(rawProvJSON), &providers); err != nil {
+				providers = current.EffectiveProviders()
+			}
 		}
+		if providers == nil {
+			providers = []domain.AIProvider{}
+		}
+		for i := range providers {
+			providers[i].ID = domain.SanitizeModelValue(providers[i].ID)
+			providers[i].Label = strings.TrimSpace(providers[i].Label)
+			providers[i].Type = domain.NormalizeProviderType(providers[i].Type)
+			providers[i].BaseURL = strings.TrimSpace(providers[i].BaseURL)
+			providers[i].APIKey = strings.TrimSpace(providers[i].APIKey)
+		}
+
+		visionRole := domain.AIRoleConfig{
+			ProviderID: domain.SanitizeModelValue(r.FormValue("vision_provider_id")),
+			Model:      domain.SanitizeModelValue(r.FormValue("vision_model")),
+			ThinkLevel: domain.SanitizeModelValue(r.FormValue("vision_think")),
+		}
+		completionRole := domain.AIRoleConfig{
+			ProviderID: domain.SanitizeModelValue(r.FormValue("completion_provider_id")),
+			Model:      domain.SanitizeModelValue(r.FormValue("completion_model")),
+			ThinkLevel: domain.SanitizeModelValue(r.FormValue("completion_think")),
+		}
+		embeddingRole := domain.AIRoleConfig{
+			ProviderID: domain.SanitizeModelValue(r.FormValue("embedding_provider_id")),
+			Model:      domain.SanitizeModelValue(r.FormValue("embedding_model")),
+		}
+
+		cfg = domain.AppSettings{
+			Providers:              providers,
+			ProvidersConfigured:    true,
+			VisionRole:             visionRole,
+			CompletionRole:         completionRole,
+			EmbeddingRole:          embeddingRole,
+			DefaultTargetGenerator: defTarget,
+			AutoCaptionOnScan:      autoCaption,
+			EmbeddingEnabled:       embeddingEnabled,
+		}
+		cfg.Normalize()
+	} else {
+		ollamaEnabled := r.FormValue("ollama_enabled") == "on" || r.FormValue("ollama_enabled") == "true" || r.FormValue("ollama_enabled") == "1"
+		openaiEnabled := r.FormValue("openai_enabled") == "on" || r.FormValue("openai_enabled") == "true" || r.FormValue("openai_enabled") == "1"
+
+		ollamaBaseURL := strings.TrimSpace(r.FormValue("ollama_base_url"))
+		if ollamaBaseURL == "" {
+			ollamaBaseURL = current.OllamaBaseURL
+		}
+		openaiBaseURL := strings.TrimSpace(r.FormValue("openai_base_url"))
+		if openaiBaseURL == "" {
+			openaiBaseURL = strings.TrimSpace(r.FormValue("omlx_base_url"))
+		}
+		if openaiBaseURL == "" {
+			openaiBaseURL = current.OpenAIBaseURL
+		}
+		openaiAPIKey := strings.TrimSpace(r.FormValue("openai_api_key"))
+		if openaiAPIKey == "" {
+			openaiAPIKey = strings.TrimSpace(r.FormValue("omlx_api_key"))
+		}
+
+		ollamaDefModel := domain.SanitizeModelValue(r.FormValue("ollama_default_model"))
+		if ollamaDefModel == "" {
+			ollamaDefModel = current.OllamaDefaultModel
+		}
+		ollamaDefThink := domain.SanitizeModelValue(r.FormValue("ollama_default_think"))
+		if ollamaDefThink == "" {
+			ollamaDefThink = "off"
+		}
+
+		openaiDefModel := domain.SanitizeModelValue(r.FormValue("openai_default_model"))
+		if openaiDefModel == "" {
+			openaiDefModel = current.OpenAIDefaultModel
+		}
+		openaiDefThink := domain.SanitizeModelValue(r.FormValue("openai_default_think"))
+		if openaiDefThink == "" {
+			openaiDefThink = "low"
+		}
+
+		remixDefProv := domain.AIProviderType(r.FormValue("remix_default_provider"))
+		if remixDefProv == "" {
+			remixDefProv = current.RemixDefaultProvider
+		}
+		if remixDefProv == "" {
+			remixDefProv = domain.ProviderOllama
+		}
+
+		studioDefProv := domain.AIProviderType(r.FormValue("studio_default_provider"))
+		if studioDefProv == "" {
+			studioDefProv = current.StudioDefaultProvider
+		}
+		if studioDefProv == "" {
+			studioDefProv = domain.ProviderOpenAI
+		}
+
+		embeddingProvider := domain.AIProviderType(r.FormValue("embedding_provider"))
+		if embeddingProvider == "" {
+			embeddingProvider = current.EmbeddingProvider
+		}
+		if embeddingProvider == "" {
+			embeddingProvider = domain.ProviderOllama
+		}
+		embeddingModel := domain.SanitizeModelValue(r.FormValue("embedding_model"))
+		if embeddingModel == "" && embeddingEnabled {
+			embeddingModel = current.EmbeddingModel
+			if embeddingModel == "" {
+				embeddingModel = "embeddinggemma-2"
+			}
+		}
+
+		cfg = domain.AppSettings{
+			OllamaEnabled:          ollamaEnabled,
+			OllamaBaseURL:          ollamaBaseURL,
+			OllamaDefaultModel:     ollamaDefModel,
+			OllamaDefaultThink:     ollamaDefThink,
+			OpenAIEnabled:          openaiEnabled,
+			OpenAIBaseURL:          openaiBaseURL,
+			OpenAIAPIKey:           openaiAPIKey,
+			OpenAIDefaultModel:     openaiDefModel,
+			OpenAIDefaultThink:     openaiDefThink,
+			RemixDefaultProvider:   remixDefProv,
+			StudioDefaultProvider:  studioDefProv,
+			DefaultTargetGenerator: defTarget,
+			AutoCaptionOnScan:      autoCaption,
+			EmbeddingEnabled:       embeddingEnabled,
+			EmbeddingProvider:      embeddingProvider,
+			EmbeddingModel:         embeddingModel,
+
+			// Compatibility sync
+			OMLXBaseURL:          openaiBaseURL,
+			OMLXAPIKey:           openaiAPIKey,
+			VisionProvider:       remixDefProv,
+			VisionModel:          ollamaDefModel,
+			VisionThink:          ollamaDefThink,
+			Image2PromptProvider: remixDefProv,
+			Image2PromptModel:    ollamaDefModel,
+			Image2PromptThink:    ollamaDefThink,
+			Text2PromptProvider:  studioDefProv,
+			Text2PromptModel:     openaiDefModel,
+			Text2PromptThink:     openaiDefThink,
+		}
+		cfg.Normalize()
 	}
 
-	cfg := domain.AppSettings{
-		OllamaEnabled:          ollamaEnabled,
-		OllamaBaseURL:          ollamaBaseURL,
-		OllamaDefaultModel:     ollamaDefModel,
-		OllamaDefaultThink:     ollamaDefThink,
-		OpenAIEnabled:          openaiEnabled,
-		OpenAIBaseURL:          openaiBaseURL,
-		OpenAIAPIKey:           openaiAPIKey,
-		OpenAIDefaultModel:     openaiDefModel,
-		OpenAIDefaultThink:     openaiDefThink,
-		RemixDefaultProvider:   remixDefProv,
-		StudioDefaultProvider:  studioDefProv,
-		DefaultTargetGenerator: defTarget,
-		AutoCaptionOnScan:      r.FormValue("auto_caption_on_scan") == "on" || r.FormValue("auto_caption_on_scan") == "true",
-		EmbeddingEnabled:       embeddingEnabled,
-		EmbeddingProvider:      embeddingProvider,
-		EmbeddingModel:         embeddingModel,
-
-		// Compatibility sync
-		OMLXBaseURL:          openaiBaseURL,
-		OMLXAPIKey:           openaiAPIKey,
-		VisionProvider:       remixDefProv,
-		VisionModel:          ollamaDefModel,
-		VisionThink:          ollamaDefThink,
-		Image2PromptProvider: remixDefProv,
-		Image2PromptModel:    ollamaDefModel,
-		Image2PromptThink:    ollamaDefThink,
-		Text2PromptProvider:  studioDefProv,
-		Text2PromptModel:     openaiDefModel,
-		Text2PromptThink:     openaiDefThink,
-	}
 	_ = s.catalog.SaveSettings(r.Context(), cfg)
 	s.catalog.InvalidateAICache()
 	go func() {
@@ -1260,19 +1468,25 @@ func parseLoRAIDs(vals []string) []int64 {
 
 func parseExecutionOverride(r *http.Request) domain.PromptExecutionOverride {
 	var ov domain.PromptExecutionOverride
-	route := strings.Trim(strings.TrimSpace(r.FormValue("override_route")), "\"' \t\r\n")
+	route := domain.SanitizeModelValue(r.FormValue("override_route"))
 	if route != "" {
 		if parts := strings.SplitN(route, "|", 2); len(parts) == 2 {
-			ov.Provider = domain.AIProviderType(strings.Trim(strings.TrimSpace(parts[0]), "\"' \t\r\n"))
-			ov.Model = strings.Trim(strings.TrimSpace(parts[1]), "\"' \t\r\n")
+			ov.ProviderID = domain.SanitizeModelValue(parts[0])
+			ov.Provider = domain.AIProviderType(ov.ProviderID)
+			ov.Model = domain.SanitizeModelValue(parts[1])
 		} else {
-			ov.Model = strings.Trim(strings.TrimSpace(route), "\"' \t\r\n")
+			ov.Model = domain.SanitizeModelValue(route)
 		}
 	} else {
-		ov.Provider = domain.AIProviderType(strings.Trim(strings.TrimSpace(r.FormValue("override_provider")), "\"' \t\r\n"))
-		ov.Model = strings.Trim(strings.TrimSpace(r.FormValue("override_model")), "\"' \t\r\n")
+		provID := domain.SanitizeModelValue(r.FormValue("override_provider_id"))
+		if provID == "" {
+			provID = domain.SanitizeModelValue(r.FormValue("override_provider"))
+		}
+		ov.ProviderID = provID
+		ov.Provider = domain.AIProviderType(provID)
+		ov.Model = domain.SanitizeModelValue(r.FormValue("override_model"))
 	}
-	ov.ThinkLevel = strings.Trim(strings.TrimSpace(r.FormValue("override_think")), "\"' \t\r\n")
+	ov.ThinkLevel = domain.SanitizeModelValue(r.FormValue("override_think"))
 	return ov
 }
 
@@ -1349,17 +1563,26 @@ func (s *Server) handleImage2Prompt(w http.ResponseWriter, r *http.Request) {
 		}
 
 		cfg, _ := s.catalog.GetSettings(ctx)
-		defProv, defMod, defThk := cfg.GetRemixDefaults()
-		usedProv, usedMod, _, usedThk := s.catalog.ResolveExecutionRoute(cfg, defProv, defMod, defThk, override)
+		role := domain.AIRoleVision
+		if strings.EqualFold(strings.TrimSpace(mode), "remix") {
+			role = domain.AIRoleCompletion
+		}
+		route := s.catalog.ResolveRoleRoute(cfg, role, override)
+		provLabel := route.ProviderLabel
+		if provLabel == "" {
+			provLabel = string(route.ProviderType)
+		}
 
 		_ = json.NewEncoder(w).Encode(map[string]interface{}{
 			"status":           "ok",
 			"prompt":           outPrompt,
 			"duration_sec":     durationSec,
 			"target_profile":   profileSlug,
-			"provider":         usedProv,
-			"model":            usedMod,
-			"think":            usedThk,
+			"provider":         provLabel,
+			"provider_id":      route.ProviderID,
+			"provider_type":    route.ProviderType,
+			"model":            route.Model,
+			"think":            route.ThinkLevel,
 			"mode":             mode,
 			"original_caption": originalCaption,
 			"input_concept":    userHint,
@@ -1412,19 +1635,24 @@ func (s *Server) handleImage2Prompt(w http.ResponseWriter, r *http.Request) {
 		ModelLoRAs:          loras,
 		KnowledgeSnippets:   knowledgeSnippets,
 		GeneratedHistory:    history,
-		AIStatus:            aiStatus,
-		AIResultPrompt:      outPrompt,
-		AIOriginalCaption:   originalCaption,
-		AIInputConcept:      userHint,
-		AITargetProfile:     profileSlug,
-		AIMode:              mode,
-		AIOverrideProvider:  string(override.Provider),
-		AIOverrideModel:     override.Model,
-		AIOverrideThink:     override.ThinkLevel,
-		AISelectedLoRAs:     loraIDs,
-		AISelectedKnowledge: knowledgeIDs,
-		AIAttachedData:      frameImagePath,
-		AIDurationSec:       durationSec,
+		AIStatus:              aiStatus,
+		AIFrontendConfig:      buildAIFrontendConfig(settings, aiStatus),
+		AIProviders:           settings.EffectiveProviders(),
+		VisionRole:            settings.GetVisionRole(),
+		CompletionRole:        settings.GetCompletionRole(),
+		EmbeddingRole:         settings.GetEmbeddingRole(),
+		AIResultPrompt:        outPrompt,
+		AIOriginalCaption:     originalCaption,
+		AIInputConcept:        userHint,
+		AITargetProfile:       profileSlug,
+		AIMode:                mode,
+		AIOverrideProvider:    override.ProviderID,
+		AIOverrideModel:       override.Model,
+		AIOverrideThink:       override.ThinkLevel,
+		AISelectedLoRAs:       loraIDs,
+		AISelectedKnowledge:   knowledgeIDs,
+		AIAttachedData:        frameImagePath,
+		AIDurationSec:         durationSec,
 	}
 	if runErr != nil {
 		data.AIResultError = runErr.Error()
@@ -1491,11 +1719,16 @@ func (s *Server) handleText2Prompt(w http.ResponseWriter, r *http.Request) {
 		KnowledgeSnippets:   knowledgeSnippets,
 		GeneratedHistory:    history,
 		AIStatus:            aiStatus,
+		AIFrontendConfig:    buildAIFrontendConfig(settings, aiStatus),
+		AIProviders:         settings.EffectiveProviders(),
+		VisionRole:          settings.GetVisionRole(),
+		CompletionRole:      settings.GetCompletionRole(),
+		EmbeddingRole:       settings.GetEmbeddingRole(),
 		AIResultPrompt:      outPrompt,
 		AIInputConcept:      concept,
 		AITargetProfile:     profileSlug,
 		AIMode:              "remix",
-		AIOverrideProvider:  string(override.Provider),
+		AIOverrideProvider:  override.ProviderID,
 		AIOverrideModel:     override.Model,
 		AIOverrideThink:     override.ThinkLevel,
 		AISelectedLoRAs:     loraIDs,
@@ -2044,6 +2277,7 @@ func (s *Server) handleSynthesizeScene(w http.ResponseWriter, r *http.Request) {
 			UserHint        string   `json:"user_hint"`
 			LoRAIDs         []int64  `json:"lora_ids"`
 			KnowledgeIDs    []int64  `json:"knowledge_ids"`
+			ProviderID      string   `json:"provider_id"`
 			Provider        string   `json:"provider"`
 			Model           string   `json:"model"`
 			ThinkLevel      string   `json:"think_level"`
@@ -2055,10 +2289,15 @@ func (s *Server) handleSynthesizeScene(w http.ResponseWriter, r *http.Request) {
 			userHint = req.UserHint
 			loraIDs = req.LoRAIDs
 			knowledgeIDs = req.KnowledgeIDs
+			provID := domain.SanitizeModelValue(req.ProviderID)
+			if provID == "" {
+				provID = domain.SanitizeModelValue(req.Provider)
+			}
 			override = domain.PromptExecutionOverride{
-				Provider:   domain.AIProviderType(strings.Trim(strings.TrimSpace(req.Provider), "\"' \t\r\n")),
-				Model:      strings.Trim(strings.TrimSpace(req.Model), "\"' \t\r\n"),
-				ThinkLevel: strings.Trim(strings.TrimSpace(req.ThinkLevel), "\"' \t\r\n"),
+				ProviderID: provID,
+				Provider:   domain.AIProviderType(provID),
+				Model:      domain.SanitizeModelValue(req.Model),
+				ThinkLevel: domain.SanitizeModelValue(req.ThinkLevel),
 			}
 		}
 	} else {
@@ -2093,18 +2332,23 @@ func (s *Server) handleSynthesizeScene(w http.ResponseWriter, r *http.Request) {
 	}
 
 	cfg, _ := s.catalog.GetSettings(ctx)
-	defProv, defMod, defThk := cfg.GetStudioDefaults()
-	usedProv, usedMod, _, usedThk := s.catalog.ResolveExecutionRoute(cfg, defProv, defMod, defThk, override)
+	route := s.catalog.ResolveRoleRoute(cfg, domain.AIRoleCompletion, override)
+	provLabel := route.ProviderLabel
+	if provLabel == "" {
+		provLabel = string(route.ProviderType)
+	}
 
 	_ = json.NewEncoder(w).Encode(map[string]interface{}{
-		"status":       "ok",
-		"manifest":     manifest,
-		"prompt":       prompt,
-		"duration_sec": durationSec,
-		"provider":     usedProv,
-		"model":        usedMod,
-		"think":        usedThk,
-		"used_vision":  canvasImage != "",
+		"status":        "ok",
+		"manifest":      manifest,
+		"prompt":        prompt,
+		"duration_sec":  durationSec,
+		"provider":      provLabel,
+		"provider_id":   route.ProviderID,
+		"provider_type": route.ProviderType,
+		"model":         route.Model,
+		"think":         route.ThinkLevel,
+		"used_vision":   canvasImage != "",
 	})
 }
 
@@ -2119,6 +2363,7 @@ func (s *Server) handleImageToScene(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			ImageData    string  `json:"image_data"`
 			UserHint     string  `json:"user_hint"`
+			ProviderID   string  `json:"provider_id"`
 			Provider     string  `json:"provider"`
 			Model        string  `json:"model"`
 			ThinkLevel   string  `json:"think_level"`
@@ -2132,10 +2377,15 @@ func (s *Server) handleImageToScene(w http.ResponseWriter, r *http.Request) {
 			targetRatio = strings.TrimSpace(req.AspectRatio)
 			canvasW = req.CanvasWidth
 			canvasH = req.CanvasHeight
+			provID := domain.SanitizeModelValue(req.ProviderID)
+			if provID == "" {
+				provID = domain.SanitizeModelValue(req.Provider)
+			}
 			override = domain.PromptExecutionOverride{
-				Provider:   domain.AIProviderType(strings.Trim(strings.TrimSpace(req.Provider), "\"' \t\r\n")),
-				Model:      strings.Trim(strings.TrimSpace(req.Model), "\"' \t\r\n"),
-				ThinkLevel: strings.Trim(strings.TrimSpace(req.ThinkLevel), "\"' \t\r\n"),
+				ProviderID: provID,
+				Provider:   domain.AIProviderType(provID),
+				Model:      domain.SanitizeModelValue(req.Model),
+				ThinkLevel: domain.SanitizeModelValue(req.ThinkLevel),
 			}
 		}
 	} else if strings.Contains(contentType, "multipart/form-data") {
@@ -2199,16 +2449,21 @@ func (s *Server) handleImageToScene(w http.ResponseWriter, r *http.Request) {
 	}
 
 	cfg, _ := s.catalog.GetSettings(ctx)
-	defProv, defMod, defThk := cfg.GetRemixDefaults()
-	usedProv, usedMod, _, usedThk := s.catalog.ResolveExecutionRoute(cfg, defProv, defMod, defThk, override)
+	route := s.catalog.ResolveRoleRoute(cfg, domain.AIRoleVision, override)
+	provLabel := route.ProviderLabel
+	if provLabel == "" {
+		provLabel = string(route.ProviderType)
+	}
 
 	_ = json.NewEncoder(w).Encode(map[string]interface{}{
-		"status":     "ok",
-		"scene_json": sceneJSON,
-		"scene":      scene,
-		"provider":   usedProv,
-		"model":      usedMod,
-		"think":      usedThk,
+		"status":        "ok",
+		"scene_json":    sceneJSON,
+		"scene":         scene,
+		"provider":      provLabel,
+		"provider_id":   route.ProviderID,
+		"provider_type": route.ProviderType,
+		"model":         route.Model,
+		"think":         route.ThinkLevel,
 	})
 }
 

@@ -175,40 +175,20 @@ func (s *CatalogService) ResolveAssetAbsPath(ctx context.Context, asset *domain.
 func (s *CatalogService) Query(ctx context.Context, filter domain.CatalogFilter) (*domain.CatalogPage, error) {
 	if strings.TrimSpace(filter.Query) != "" && s.ollama != nil {
 		if settings, err := s.repo.GetSettings(ctx); err == nil && settings.EmbeddingEnabled && strings.TrimSpace(settings.EmbeddingModel) != "" {
-			prov := settings.EmbeddingProvider
-			if prov == "" {
-				prov = domain.ProviderOllama
-			}
-			baseURL := strings.TrimSpace(settings.OllamaBaseURL)
-			apiKey := ""
-			if prov == domain.ProviderOpenAI || prov == domain.ProviderOMLX {
-				baseURL = strings.TrimSpace(settings.OpenAIBaseURL)
-				if baseURL == "" {
-					baseURL = strings.TrimSpace(settings.OMLXBaseURL)
-				}
-				if baseURL == "" {
-					baseURL = "http://127.0.0.1:8000"
-				}
-				apiKey = strings.TrimSpace(settings.OpenAIAPIKey)
-				if apiKey == "" {
-					apiKey = strings.TrimSpace(settings.OMLXAPIKey)
-				}
-			} else {
-				if baseURL == "" {
-					baseURL = "http://127.0.0.1:11434"
-				}
-			}
-			embedCtx, embedCancel := context.WithTimeout(ctx, 3*time.Second)
-			queryVec, err := s.ollama.EmbedText(embedCtx, prov, baseURL, apiKey, settings.EmbeddingModel, filter.Query)
-			embedCancel()
-			if err != nil {
-				log.Printf("[CATALOG] Embedding query error for %q: %v", filter.Query, err)
-			} else if len(queryVec) > 0 {
-				if similarIDs, err := s.repo.FindSimilarAssetIDs(ctx, queryVec, settings.EmbeddingModel, 0.20, 50); err == nil && len(similarIDs) > 0 {
-					filter.EmbeddingAssetIDs = similarIDs
-					log.Printf("[CATALOG] Semantic search for %q with %s matched %d asset(s)", filter.Query, settings.EmbeddingModel, len(similarIDs))
-				} else if err != nil {
-					log.Printf("[CATALOG] FindSimilarAssetIDs error for %q: %v", filter.Query, err)
+			embRoute := settings.ResolveEmbeddingRoute()
+			if strings.TrimSpace(embRoute.Model) != "" {
+				embedCtx, embedCancel := context.WithTimeout(ctx, 3*time.Second)
+				queryVec, err := s.ollama.EmbedText(embedCtx, embRoute.ProviderType, embRoute.BaseURL, embRoute.APIKey, embRoute.Model, filter.Query)
+				embedCancel()
+				if err != nil {
+					log.Printf("[CATALOG] Embedding query error for %q: %v", filter.Query, err)
+				} else if len(queryVec) > 0 {
+					if similarIDs, err := s.repo.FindSimilarAssetIDs(ctx, queryVec, embRoute.Model, 0.20, 50); err == nil && len(similarIDs) > 0 {
+						filter.EmbeddingAssetIDs = similarIDs
+						log.Printf("[CATALOG] Semantic search for %q with %s matched %d asset(s)", filter.Query, embRoute.Model, len(similarIDs))
+					} else if err != nil {
+						log.Printf("[CATALOG] FindSimilarAssetIDs error for %q: %v", filter.Query, err)
+					}
 				}
 			}
 		}
@@ -611,15 +591,33 @@ func (s *CatalogService) buildKnowledgeContextBlock(ctx context.Context, knowled
 	return strings.TrimSpace(b.String())
 }
 
-// AIBackendStatus summarizes the live connectivity and discovered models of both Ollama and oMLX.
+// AIProviderStatus summarizes the live connectivity and discovered models for a single configured provider.
+type AIProviderStatus struct {
+	ProviderID string                   `json:"provider_id"`
+	Label      string                   `json:"label"`
+	Type       domain.AIProviderType    `json:"type"`
+	BaseURL    string                   `json:"base_url"`
+	Online     bool                     `json:"online"`
+	Version    string                   `json:"version,omitempty"`
+	Error      string                   `json:"error,omitempty"`
+	Models     []domain.OllamaModelInfo `json:"models"`
+}
+
+// AIBackendStatus summarizes the live connectivity and discovered models of all configured AI providers.
 type AIBackendStatus struct {
-	Checked       bool                     `json:"checked"`
-	OllamaOnline  bool                     `json:"ollama_online"`
-	OllamaVersion string                   `json:"ollama_version"`
-	OllamaModels  []domain.OllamaModelInfo `json:"ollama_models"`
-	OMLXOnline    bool                     `json:"omlx_online"`
-	OMLXModels    []domain.OllamaModelInfo `json:"omlx_models"`
-	AllModels     []domain.OllamaModelInfo `json:"all_models"`
+	Checked       bool                        `json:"checked"`
+	Providers     map[string]AIProviderStatus `json:"providers"`
+	OllamaOnline  bool                        `json:"ollama_online"`
+	OllamaVersion string                      `json:"ollama_version"`
+	OllamaModels  []domain.OllamaModelInfo    `json:"ollama_models"`
+	OMLXOnline    bool                        `json:"omlx_online"`
+	OMLXModels    []domain.OllamaModelInfo    `json:"omlx_models"`
+	AllModels     []domain.OllamaModelInfo    `json:"all_models"`
+}
+
+type ollamaKeyProvider interface {
+	CheckStatusWithKey(ctx context.Context, baseURL, apiKey string) (string, bool)
+	ListModelsWithKey(ctx context.Context, baseURL, apiKey string) ([]domain.OllamaModelInfo, error)
 }
 
 // InvalidateAICache resets the cache timestamp so the next call or background refresh fetches fresh data.
@@ -656,6 +654,102 @@ func (s *CatalogService) ForceInspectAIBackends(ctx context.Context) AIBackendSt
 	return s.refreshAIBackends(ctx, false)
 }
 
+// ProbeProvider tests connectivity and lists discovered models for a single provider configuration (even unsaved).
+func (s *CatalogService) ProbeProvider(ctx context.Context, p domain.AIProvider) AIProviderStatus {
+	probeCtx, cancel := context.WithTimeout(ctx, 12*time.Second)
+	defer cancel()
+
+	p.Type = domain.NormalizeProviderType(p.Type)
+	p.BaseURL = strings.TrimSpace(p.BaseURL)
+	p.APIKey = strings.TrimSpace(p.APIKey)
+	p.Label = strings.TrimSpace(p.Label)
+	if p.Label == "" {
+		if p.Type == domain.ProviderOpenAI {
+			p.Label = "OpenAI Compatible"
+		} else {
+			p.Label = "Ollama"
+		}
+	}
+
+	res := s.probeSingleProvider(probeCtx, p)
+	if p.ID != "" {
+		s.aiStatusMu.Lock()
+		if s.aiStatusCache.Providers == nil {
+			s.aiStatusCache.Providers = make(map[string]AIProviderStatus)
+		}
+		s.aiStatusCache.Providers[p.ID] = res
+		s.aiStatusMu.Unlock()
+	}
+	return res
+}
+
+func (s *CatalogService) probeSingleProvider(ctx context.Context, p domain.AIProvider) AIProviderStatus {
+	pType := domain.NormalizeProviderType(p.Type)
+	res := AIProviderStatus{
+		ProviderID: p.ID,
+		Label:      p.Label,
+		Type:       pType,
+		BaseURL:    strings.TrimSpace(p.BaseURL),
+		Models:     []domain.OllamaModelInfo{},
+	}
+	if s.ollama == nil || res.BaseURL == "" {
+		if res.BaseURL == "" {
+			res.Error = "endpoint URL is empty"
+		}
+		return res
+	}
+
+	if pType == domain.ProviderOllama {
+		var ver string
+		var online bool
+		var models []domain.OllamaModelInfo
+		var listErr error
+		if kp, ok := s.ollama.(ollamaKeyProvider); ok && strings.TrimSpace(p.APIKey) != "" {
+			ver, online = kp.CheckStatusWithKey(ctx, res.BaseURL, p.APIKey)
+			if online {
+				models, listErr = kp.ListModelsWithKey(ctx, res.BaseURL, p.APIKey)
+			}
+		} else {
+			ver, online = s.ollama.CheckStatus(ctx, res.BaseURL)
+			if online {
+				models, listErr = s.ollama.ListModels(ctx, res.BaseURL)
+			}
+		}
+		if online {
+			res.Online = true
+			res.Version = ver
+			if listErr != nil {
+				res.Error = listErr.Error()
+			}
+			for i := range models {
+				models[i].ProviderID = p.ID
+				models[i].Provider = domain.ProviderOllama
+			}
+			if models != nil {
+				res.Models = models
+			}
+		} else {
+			res.Error = "unreachable"
+		}
+		return res
+	}
+
+	models, err := s.ollama.ListOMLXModels(ctx, res.BaseURL, p.APIKey)
+	if err == nil {
+		res.Online = true
+		for i := range models {
+			models[i].ProviderID = p.ID
+			models[i].Provider = domain.ProviderOpenAI
+		}
+		if models != nil {
+			res.Models = models
+		}
+	} else {
+		res.Error = err.Error()
+	}
+	return res
+}
+
 func (s *CatalogService) refreshAIBackends(ctx context.Context, respectMinInterval bool) AIBackendStatus {
 	s.aiRefreshMu.Lock()
 	defer s.aiRefreshMu.Unlock()
@@ -687,9 +781,10 @@ func (s *CatalogService) refreshAIBackends(ctx context.Context, respectMinInterv
 	return st
 }
 
-// probeAIBackends checks both the configured Ollama server and oMLX server concurrently and merges their model lists.
+// probeAIBackends checks all configured AI providers concurrently and aggregates their model lists.
 func (s *CatalogService) probeAIBackends(ctx context.Context) AIBackendStatus {
 	st := AIBackendStatus{
+		Providers:    make(map[string]AIProviderStatus),
 		OllamaModels: []domain.OllamaModelInfo{},
 		OMLXModels:   []domain.OllamaModelInfo{},
 		AllModels:    []domain.OllamaModelInfo{},
@@ -702,73 +797,124 @@ func (s *CatalogService) probeAIBackends(ctx context.Context) AIBackendStatus {
 		return st
 	}
 
-	var (
-		wg            sync.WaitGroup
-		ollamaOnline  bool
-		ollamaVersion string
-		ollamaModels  []domain.OllamaModelInfo
+	providers := cfg.EffectiveProviders()
+	if len(providers) == 0 {
+		return st
+	}
 
-		omlxOnline bool
-		omlxModels []domain.OllamaModelInfo
-	)
-
-	if cfg.OllamaEnabled && strings.TrimSpace(cfg.OllamaBaseURL) != "" {
+	results := make([]AIProviderStatus, len(providers))
+	sem := make(chan struct{}, 8)
+	var wg sync.WaitGroup
+	for i, p := range providers {
 		wg.Add(1)
-		go func() {
+		go func(idx int, prov domain.AIProvider) {
 			defer wg.Done()
-			ver, online := s.ollama.CheckStatus(ctx, cfg.OllamaBaseURL)
-			if online {
-				models, _ := s.ollama.ListModels(ctx, cfg.OllamaBaseURL)
-				ollamaOnline = true
-				ollamaVersion = ver
-				ollamaModels = models
+			select {
+			case sem <- struct{}{}:
+				defer func() { <-sem }()
+			case <-ctx.Done():
+				return
 			}
-		}()
+			results[idx] = s.probeSingleProvider(ctx, prov)
+		}(i, p)
 	}
-
-	openaiURL := cfg.OpenAIBaseURL
-	if openaiURL == "" {
-		openaiURL = cfg.OMLXBaseURL
-	}
-	apiKey := cfg.OpenAIAPIKey
-	if apiKey == "" {
-		apiKey = cfg.OMLXAPIKey
-	}
-	if cfg.OpenAIEnabled && strings.TrimSpace(openaiURL) != "" {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			models, err := s.ollama.ListOMLXModels(ctx, openaiURL, apiKey)
-			if err == nil {
-				omlxOnline = true
-				omlxModels = models
-			}
-		}()
-	}
-
 	wg.Wait()
 
-	if ollamaModels == nil {
-		ollamaModels = []domain.OllamaModelInfo{}
-	}
-	if omlxModels == nil {
-		omlxModels = []domain.OllamaModelInfo{}
-	}
-
-	st.OllamaOnline = ollamaOnline
-	st.OllamaVersion = ollamaVersion
-	st.OllamaModels = ollamaModels
-	st.OMLXOnline = omlxOnline
-	st.OMLXModels = omlxModels
-
-	totalLen := len(ollamaModels) + len(omlxModels)
-	if totalLen > 0 {
-		st.AllModels = make([]domain.OllamaModelInfo, 0, totalLen)
-		st.AllModels = append(st.AllModels, ollamaModels...)
-		st.AllModels = append(st.AllModels, omlxModels...)
+	for i, p := range providers {
+		res := results[i]
+		if res.ProviderID == "" {
+			res.ProviderID = p.ID
+			res.Label = p.Label
+			res.Type = domain.NormalizeProviderType(p.Type)
+			res.BaseURL = p.BaseURL
+			res.Models = []domain.OllamaModelInfo{}
+		}
+		st.Providers[p.ID] = res
+		if res.Type == domain.ProviderOllama {
+			if res.Online {
+				st.OllamaOnline = true
+				if st.OllamaVersion == "" && res.Version != "" {
+					st.OllamaVersion = res.Version
+				}
+			}
+			st.OllamaModels = append(st.OllamaModels, res.Models...)
+		} else {
+			if res.Online {
+				st.OMLXOnline = true
+			}
+			st.OMLXModels = append(st.OMLXModels, res.Models...)
+		}
+		st.AllModels = append(st.AllModels, res.Models...)
 	}
 
 	return st
+}
+
+func (s *CatalogService) lookupCachedModel(providerID, modelName string) (*domain.OllamaModelInfo, bool) {
+	modelName = strings.TrimSpace(modelName)
+	if modelName == "" {
+		return nil, false
+	}
+	s.aiStatusMu.RLock()
+	st := s.aiStatusCache
+	s.aiStatusMu.RUnlock()
+
+	if providerID != "" && st.Providers != nil {
+		if ps, ok := st.Providers[providerID]; ok {
+			for i := range ps.Models {
+				if ps.Models[i].Name == modelName {
+					m := ps.Models[i]
+					return &m, true
+				}
+			}
+		}
+	}
+	for i := range st.AllModels {
+		if st.AllModels[i].Name == modelName {
+			m := st.AllModels[i]
+			return &m, true
+		}
+	}
+	return nil, false
+}
+
+// ResolveRoleRoute resolves the concrete provider, endpoint, API key, model, and thinking level for a role,
+// applying any per-request execution override and stripping ThinkLevel if cached model metadata confirms thinking is unsupported.
+func (s *CatalogService) ResolveRoleRoute(cfg domain.AppSettings, role string, override domain.PromptExecutionOverride) domain.ResolvedAIRoute {
+	route := cfg.ResolveRole(role)
+
+	overrideProvKey := domain.SanitizeModelValue(override.ProviderID)
+	if overrideProvKey == "" {
+		overrideProvKey = domain.SanitizeModelValue(string(override.Provider))
+	}
+	if overrideProvKey != "" {
+		if prov, ok := cfg.FindProvider(overrideProvKey); ok {
+			route.ProviderID = prov.ID
+			route.ProviderLabel = prov.Label
+			route.ProviderType = domain.NormalizeProviderType(prov.Type)
+			route.BaseURL = prov.BaseURL
+			route.APIKey = prov.APIKey
+		} else {
+			route.ProviderID = overrideProvKey
+			route.ProviderType = domain.NormalizeProviderType(domain.AIProviderType(overrideProvKey))
+		}
+	}
+
+	if mod := domain.SanitizeModelValue(override.Model); mod != "" {
+		route.Model = mod
+	}
+
+	if tl := domain.SanitizeModelValue(override.ThinkLevel); tl != "" && tl != "settings" && tl != "default" {
+		route.ThinkLevel = tl
+	}
+
+	if s != nil {
+		if modInfo, ok := s.lookupCachedModel(route.ProviderID, route.Model); ok && !modInfo.SupportsThinking() {
+			route.ThinkLevel = ""
+		}
+	}
+
+	return route
 }
 
 // ListGeneratedPrompts returns stored prompts generated from assets or prompt studio.
@@ -915,9 +1061,7 @@ func (s *CatalogService) runImage2Prompt(ctx context.Context, assetID int64, pro
 	combinedHint := strings.Join(contextParts, "\n\n")
 
 	var generated string
-	var usedProvider domain.AIProviderType
-	var usedModel string
-	var usedThink string
+	var usedRoute domain.ResolvedAIRoute
 
 	mode = strings.ToLower(strings.TrimSpace(mode))
 	if mode == "" {
@@ -928,43 +1072,32 @@ func (s *CatalogService) runImage2Prompt(ctx context.Context, assetID int64, pro
 		}
 	}
 
-	apiKey := cfg.OpenAIAPIKey
-	if apiKey == "" {
-		apiKey = cfg.OMLXAPIKey
-	}
-
 	if mode == "remix" {
-		// Remix via Text2Prompt model using the extracted prompt + direction
-		defProv, defMod, defThink := cfg.GetRemixDefaults()
-		var baseURL string
-		usedProvider, usedModel, baseURL, usedThink = resolveExecutionRoute(
-			cfg, defProv, defMod, defThink, override,
-		)
+		// Prompt Translation / Text Remix via Completion role
+		usedRoute = s.ResolveRoleRoute(cfg, domain.AIRoleCompletion, override)
 		promptInstruction := "Transform the following reference asset and scene direction into a final generation prompt for target engine '" + profileSlug + "':\n\n" + combinedHint
 		if strings.TrimSpace(combinedHint) == "" {
 			promptInstruction = "Generate a rich, detailed, high-quality generation prompt for target engine '" + profileSlug + "'."
 		}
-		generated, err = s.ollama.TextToPrompt(ctx, usedProvider, baseURL, apiKey, usedModel, sysPrompt, promptInstruction, usedThink)
+		generated, err = s.ollama.TextToPrompt(ctx, usedRoute.ProviderType, usedRoute.BaseURL, usedRoute.APIKey, usedRoute.Model, sysPrompt, promptInstruction, usedRoute.ThinkLevel)
 		if err != nil {
 			return "", 0, err
 		}
 	} else {
-		// Vision analysis via Image2Prompt model
-		defProv, defMod, defThink := cfg.GetRemixDefaults()
-		var baseURL string
-		usedProvider, usedModel, baseURL, usedThink = resolveExecutionRoute(cfg, defProv, defMod, defThink, override)
+		// Vision analysis / Image Remix via Vision role
+		usedRoute = s.ResolveRoleRoute(cfg, domain.AIRoleVision, override)
 
 		var absPath string
 		if frameImagePath != "" {
 			absPath = frameImagePath
-			log.Printf("[AI] Studio using frame or attached image: %s (model: %s)", absPath, usedModel)
+			log.Printf("[AI] Studio using frame or attached image: %s (model: %s)", absPath, usedRoute.Model)
 		} else if asset != nil {
 			absPath = s.ResolveAssetAbsPath(ctx, asset)
 		} else {
 			return "", 0, fmt.Errorf("no media asset or image provided for vision analysis")
 		}
 
-		generated, err = s.ollama.ImageToPrompt(ctx, usedProvider, baseURL, apiKey, usedModel, sysPrompt, absPath, combinedHint, usedThink)
+		generated, err = s.ollama.ImageToPrompt(ctx, usedRoute.ProviderType, usedRoute.BaseURL, usedRoute.APIKey, usedRoute.Model, sysPrompt, absPath, combinedHint, usedRoute.ThinkLevel)
 		if err != nil {
 			return "", 0, err
 		}
@@ -977,13 +1110,17 @@ func (s *CatalogService) runImage2Prompt(ctx context.Context, assetID int64, pro
 		if asset != nil {
 			aid = &asset.ID
 		}
+		modelLabel := usedRoute.Model
+		if usedRoute.ThinkLevel != "" {
+			modelLabel = fmt.Sprintf("%s (think:%s)", usedRoute.Model, usedRoute.ThinkLevel)
+		}
 		_, _ = s.repo.SaveGeneratedPrompt(ctx, &domain.GeneratedPrompt{
 			AssetID:           aid,
 			TargetProfileSlug: profileSlug,
 			SceneDirection:    strings.TrimSpace(userHint),
 			OutputPrompt:      generated,
-			Provider:          usedProvider,
-			ModelName:         fmt.Sprintf("%s (think:%s)", usedModel, usedThink),
+			Provider:          usedRoute.ProviderType,
+			ModelName:         modelLabel,
 			DurationSec:       durationSec,
 		})
 	}
@@ -999,7 +1136,7 @@ func (s *CatalogService) runImage2Prompt(ctx context.Context, assetID int64, pro
 }
 
 // RunText2Prompt expands or converts a text idea/prompt into a target generator prompt using the configured
-// Ollama or oMLX Text2Prompt model, the selected generator profile's system prompt, any selected model-specific LoRAs, optional contextual knowledge snippets, and optional quick model/thinking overrides.
+// Completion role model, the selected generator profile's system prompt, any selected model-specific LoRAs, optional contextual knowledge snippets, and optional quick model/thinking overrides.
 func (s *CatalogService) RunText2Prompt(ctx context.Context, inputConcept, profileSlug string, loraIDs []int64, knowledgeIDs []int64, override domain.PromptExecutionOverride) (string, float64, error) {
 	if s.ollama == nil {
 		return "", 0, fmt.Errorf("AI provider is not initialized")
@@ -1030,28 +1167,24 @@ func (s *CatalogService) RunText2Prompt(ctx context.Context, inputConcept, profi
 	}
 	fullUserPrompt := strings.Join(promptBlocks, "\n\n")
 
-	apiKey := cfg.OpenAIAPIKey
-	if apiKey == "" {
-		apiKey = cfg.OMLXAPIKey
-	}
+	route := s.ResolveRoleRoute(cfg, domain.AIRoleCompletion, override)
 
-	defProv, defMod, defThink := cfg.GetStudioDefaults()
-	provider, model, baseURL, think := resolveExecutionRoute(
-		cfg, defProv, defMod, defThink, override,
-	)
-
-	generated, err := s.ollama.TextToPrompt(ctx, provider, baseURL, apiKey, model, sysPrompt, fullUserPrompt, think)
+	generated, err := s.ollama.TextToPrompt(ctx, route.ProviderType, route.BaseURL, route.APIKey, route.Model, sysPrompt, fullUserPrompt, route.ThinkLevel)
 	if err != nil {
 		return "", 0, err
 	}
 	durationSec := time.Since(startTime).Seconds()
 	if generated != "" {
+		modelLabel := route.Model
+		if route.ThinkLevel != "" {
+			modelLabel = fmt.Sprintf("%s (think:%s)", route.Model, route.ThinkLevel)
+		}
 		_, _ = s.repo.SaveGeneratedPrompt(ctx, &domain.GeneratedPrompt{
 			TargetProfileSlug: profileSlug,
 			SceneDirection:    strings.TrimSpace(inputConcept),
 			OutputPrompt:      generated,
-			Provider:          provider,
-			ModelName:         fmt.Sprintf("%s (think:%s)", model, think),
+			Provider:          route.ProviderType,
+			ModelName:         modelLabel,
 			DurationSec:       durationSec,
 		})
 	}
@@ -1526,31 +1659,34 @@ func (s *CatalogService) SynthesizeScenePrompt(ctx context.Context, sceneJSON, t
 	}
 	fullUserPrompt := strings.Join(promptBlocks, "\n\n")
 
-	// If a canvas screenshot is provided, attempt multimodal vision synthesis so the LLM visually sees the layout
+	// If a canvas screenshot is provided, attempt multimodal vision synthesis when the selected Completion model supports vision
 	if strings.TrimSpace(canvasImage) != "" && s.ollama != nil {
-		defProv, defMod, defThink := cfg.GetStudioDefaults()
-		provider, model, baseURL, think := resolveExecutionRoute(cfg, defProv, defMod, defThink, override)
-		visualHint := fmt.Sprintf("This image is a visual canvas capture of a 2D scene staging layout with positioned subjects, poses, lighting, camera framing and environment elements.\n\nSpatial Layout Manifest:\n%s\n\nAnalyze the visual staging in the canvas image together with the spatial manifest to generate an evocative, highly-detailed diffusion prompt matching the exact positions, depth, poses, lighting, and elements depicted in the visual composition.", fullUserPrompt)
-
-		apiKey := cfg.OpenAIAPIKey
-		if apiKey == "" {
-			apiKey = cfg.OMLXAPIKey
+		route := s.ResolveRoleRoute(cfg, domain.AIRoleCompletion, override)
+		canUseVision := true
+		if modInfo, ok := s.lookupCachedModel(route.ProviderID, route.Model); ok && !modInfo.HasVision {
+			canUseVision = false
 		}
-
-		generated, vErr := s.ollama.ImageToPrompt(ctx, provider, baseURL, apiKey, model, sysPrompt, canvasImage, visualHint, think)
-		if vErr == nil && strings.TrimSpace(generated) != "" {
-			durationSec = time.Since(startTime).Seconds()
-			_, _ = s.repo.SaveGeneratedPrompt(ctx, &domain.GeneratedPrompt{
-				TargetProfileSlug: targetProfileSlug,
-				SceneDirection:    strings.TrimSpace(inputConcept),
-				OutputPrompt:      generated,
-				Provider:          provider,
-				ModelName:         fmt.Sprintf("%s (canvas vision, think:%s)", model, think),
-				DurationSec:       durationSec,
-			})
-			return compiledManifest, generated, durationSec, nil
+		if canUseVision {
+			visualHint := fmt.Sprintf("This image is a visual canvas capture of a 2D scene staging layout with positioned subjects, poses, lighting, camera framing and environment elements.\n\nSpatial Layout Manifest:\n%s\n\nAnalyze the visual staging in the canvas image together with the spatial manifest to generate an evocative, highly-detailed diffusion prompt matching the exact positions, depth, poses, lighting, and elements depicted in the visual composition.", fullUserPrompt)
+			generated, vErr := s.ollama.ImageToPrompt(ctx, route.ProviderType, route.BaseURL, route.APIKey, route.Model, sysPrompt, canvasImage, visualHint, route.ThinkLevel)
+			if vErr == nil && strings.TrimSpace(generated) != "" {
+				durationSec = time.Since(startTime).Seconds()
+				modelLabel := fmt.Sprintf("%s (canvas vision)", route.Model)
+				if route.ThinkLevel != "" {
+					modelLabel = fmt.Sprintf("%s (canvas vision, think:%s)", route.Model, route.ThinkLevel)
+				}
+				_, _ = s.repo.SaveGeneratedPrompt(ctx, &domain.GeneratedPrompt{
+					TargetProfileSlug: targetProfileSlug,
+					SceneDirection:    strings.TrimSpace(inputConcept),
+					OutputPrompt:      generated,
+					Provider:          route.ProviderType,
+					ModelName:         modelLabel,
+					DurationSec:       durationSec,
+				})
+				return compiledManifest, generated, durationSec, nil
+			}
+			log.Printf("[SCENE] Vision prompt synthesis with canvas screenshot failed (%v), falling back to TextToPrompt", vErr)
 		}
-		log.Printf("[SCENE] Vision prompt synthesis with canvas screenshot failed (%v), falling back to TextToPrompt", vErr)
 	}
 
 	generatedPrompt, durationSec, err := s.RunText2Prompt(ctx, fullUserPrompt, targetProfileSlug, nil, nil, override)
@@ -1743,13 +1879,7 @@ func (s *CatalogService) ImageToScene(ctx context.Context, imageSource, userHint
 		return "", nil, err
 	}
 
-	defProv, defMod, defThink := cfg.GetRemixDefaults()
-	provider, model, baseURL, think := resolveExecutionRoute(cfg, defProv, defMod, defThink, override)
-
-	apiKey := cfg.OpenAIAPIKey
-	if apiKey == "" {
-		apiKey = cfg.OMLXAPIKey
-	}
+	route := s.ResolveRoleRoute(cfg, domain.AIRoleVision, override)
 
 	if strings.TrimSpace(targetAspectRatio) == "" || canvasWidth <= 0 || canvasHeight <= 0 {
 		detRatio, detW, detH := detectImageDimensionsAndRatio(imageSource)
@@ -1768,7 +1898,7 @@ func (s *CatalogService) ImageToScene(ctx context.Context, imageSource, userHint
 		userPrompt += "\nAdditional user directives / hints:\n" + strings.TrimSpace(userHint)
 	}
 
-	rawJSON, err := s.ollama.AnalyzeImage(ctx, provider, baseURL, apiKey, model, ImageToSceneSystemPrompt, imageSource, userPrompt, think)
+	rawJSON, err := s.ollama.AnalyzeImage(ctx, route.ProviderType, route.BaseURL, route.APIKey, route.Model, ImageToSceneSystemPrompt, imageSource, userPrompt, route.ThinkLevel)
 	if err != nil {
 		return "", nil, fmt.Errorf("vision analysis failed: %w", err)
 	}
