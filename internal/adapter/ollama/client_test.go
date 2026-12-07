@@ -645,7 +645,7 @@ func TestOllamaAuthoritativeCapabilitiesAndOpenAIFlexibleCapabilities(t *testing
 	}
 }
 
-func TestNativeContextAndNoTokenLimit(t *testing.T) {
+func TestNativeContextAndCapabilityBasedTokenLimit(t *testing.T) {
 	ctx := context.Background()
 	showCalls := 0
 	var capturedOllamaOptions map[string]interface{}
@@ -653,8 +653,19 @@ func TestNativeContextAndNoTokenLimit(t *testing.T) {
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/show", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Model string `json:"model"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
 		showCalls++
 		w.Header().Set("Content-Type", "application/json")
+		if req.Model == "qwen3-think:8b" {
+			_, _ = w.Write([]byte(`{
+				"capabilities": ["completion", "thinking"],
+				"model_info": {"qwen3.context_length": 40960}
+			}`))
+			return
+		}
 		_, _ = w.Write([]byte(`{
 			"capabilities": ["completion"],
 			"model_info": {"qwen3.context_length": 40960}
@@ -697,8 +708,8 @@ func TestNativeContextAndNoTokenLimit(t *testing.T) {
 	if numCtx, ok := capturedOllamaOptions["num_ctx"].(float64); !ok || int(numCtx) != 40960 {
 		t.Errorf("expected native num_ctx=40960, got %v", capturedOllamaOptions["num_ctx"])
 	}
-	if _, hasNumPredict := capturedOllamaOptions["num_predict"]; hasNumPredict {
-		t.Errorf("expected no hardcoded num_predict cap, got %v", capturedOllamaOptions["num_predict"])
+	if numPredict, ok := capturedOllamaOptions["num_predict"].(float64); !ok || int(numPredict) != nonThinkingMaxOutputTokens {
+		t.Errorf("expected num_predict=%d safety cap for non-thinking model, got %v", nonThinkingMaxOutputTokens, capturedOllamaOptions["num_predict"])
 	}
 
 	// Second call should reuse cached native context length without hitting /api/show again.
@@ -707,6 +718,17 @@ func TestNativeContextAndNoTokenLimit(t *testing.T) {
 	}
 	if showCalls != 1 {
 		t.Errorf("expected cached context length without additional /api/show call, got %d calls", showCalls)
+	}
+
+	// Thinking-capable models keep an uncapped output so their reasoning fits.
+	if _, err := client.TextToPrompt(ctx, domain.ProviderOllama, "http://127.0.0.1:11434", "", "qwen3-think:8b", "sys", "concept", ""); err != nil {
+		t.Fatalf("thinking-capable TextToPrompt failed: %v", err)
+	}
+	if showCalls != 2 {
+		t.Errorf("expected one /api/show call for the second model, got %d total", showCalls)
+	}
+	if _, hasNumPredict := capturedOllamaOptions["num_predict"]; hasNumPredict {
+		t.Errorf("expected no num_predict cap for thinking-capable model, got %v", capturedOllamaOptions["num_predict"])
 	}
 
 	if _, err := client.TextToPrompt(ctx, domain.ProviderOpenAI, "http://127.0.0.1:8000", "", "qwen3-mlx", "sys", "concept", ""); err != nil {

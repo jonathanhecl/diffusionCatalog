@@ -124,6 +124,7 @@ func TestEndToEndSeedScanAndCatalogQuery(t *testing.T) {
 type mockOllamaProvider struct {
 	lastCall         string
 	analyzeResponse  string
+	imageEmpty       bool
 	lastSystemPrompt string
 	lastUserPrompt   string
 }
@@ -144,6 +145,9 @@ func (m *mockOllamaProvider) ImageToPrompt(ctx context.Context, provider domain.
 	m.lastCall = "ImageToPrompt"
 	m.lastSystemPrompt = systemPrompt
 	m.lastUserPrompt = userHint
+	if m.imageEmpty {
+		return "", nil
+	}
 	return "vision prompt", nil
 }
 func (m *mockOllamaProvider) ImagesToPrompt(ctx context.Context, provider domain.AIProviderType, baseURL, apiKey, model, systemPrompt string, imageSources []string, userHint, thinkLevel string) (string, error) {
@@ -160,6 +164,8 @@ func (m *mockOllamaProvider) TextToPrompt(ctx context.Context, provider domain.A
 }
 func (m *mockOllamaProvider) AnalyzeImage(ctx context.Context, provider domain.AIProviderType, baseURL, apiKey, model, systemPrompt, imageSource, userPrompt, thinkLevel string) (string, error) {
 	m.lastCall = "AnalyzeImage"
+	m.lastSystemPrompt = systemPrompt
+	m.lastUserPrompt = userPrompt
 	if m.analyzeResponse != "" {
 		return m.analyzeResponse, nil
 	}
@@ -242,6 +248,36 @@ func TestRemixAndVisionOperationModeAndTargetGeneratorPersistence(t *testing.T) 
 	}
 	if mockOllama.lastCall != "ImageToPrompt" {
 		t.Errorf("expected mode 'vision' to call ImageToPrompt, got %q", mockOllama.lastCall)
+	}
+}
+
+func TestImage2PromptCaptionFallbackForCaptionModels(t *testing.T) {
+	ctx := context.Background()
+	tmpDir := t.TempDir()
+	dbPath := filepath.Join(tmpDir, "test_caption_fallback.db")
+
+	db, err := sqlite.Open(ctx, dbPath)
+	if err != nil {
+		t.Fatalf("failed to open sqlite db: %v", err)
+	}
+	defer db.Close()
+
+	repo := sqlite.NewRepository(db)
+	mockOllama := &mockOllamaProvider{imageEmpty: true, analyzeResponse: "a detailed caption"}
+	catalogSvc := NewCatalogService(filepath.Join(tmpDir, "media"), repo, mockOllama)
+
+	out, _, err := catalogSvc.RunImage2Prompt(ctx, 0, "flux", "vision", "", nil, nil, domain.PromptExecutionOverride{}, false, filepath.Join(tmpDir, "frame.jpg"))
+	if err != nil {
+		t.Fatalf("RunImage2Prompt with empty model output failed: %v", err)
+	}
+	if out != "a detailed caption" {
+		t.Errorf("expected caption fallback output, got %q", out)
+	}
+	if mockOllama.lastCall != "AnalyzeImage" {
+		t.Errorf("expected empty ImageToPrompt output to retry via AnalyzeImage, got %q", mockOllama.lastCall)
+	}
+	if mockOllama.lastSystemPrompt != captionFallbackSystemPrompt {
+		t.Errorf("expected caption fallback system prompt, got %q", mockOllama.lastSystemPrompt)
 	}
 }
 

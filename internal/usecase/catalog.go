@@ -984,6 +984,12 @@ func resolveExecutionRoute(cfg domain.AppSettings, defaultProvider domain.AIProv
 	return prov, model, baseURL, think
 }
 
+// captionFallbackSystemPrompt is used when a model returns an empty completion for a
+// prompt-engineering instruction: caption fine-tunes usually answer a direct caption request.
+const captionFallbackSystemPrompt = "You are an expert image captioner. Describe the image in one detailed paragraph usable as a diffusion prompt: subject, physical attributes, clothing, pose and expression, environment, lighting, colors, style and camera angle. Output only the caption, without preamble or commentary."
+
+const captionFallbackUserPrompt = "Describe this image."
+
 // RunImage2Prompt runs the configured Ollama or oMLX Image2Prompt (or Remix Text2Prompt) on an asset
 // using the selected generator profile's system prompt (e.g., flux, krea2, moss, minimaxh3), selected model LoRAs,
 // optional contextual knowledge snippets, and optional quick model/thinking overrides.
@@ -1100,6 +1106,15 @@ func (s *CatalogService) runImage2Prompt(ctx context.Context, assetID int64, pro
 		generated, err = s.ollama.ImageToPrompt(ctx, usedRoute.ProviderType, usedRoute.BaseURL, usedRoute.APIKey, usedRoute.Model, sysPrompt, absPath, combinedHint, usedRoute.ThinkLevel)
 		if err != nil {
 			return "", 0, err
+		}
+		if strings.TrimSpace(generated) == "" {
+			// Caption fine-tunes can return an empty completion for instruction-heavy
+			// prompt-engineering prompts while captioning perfectly when asked directly.
+			log.Printf("[AI] empty prompt from %q, retrying with caption fallback", usedRoute.Model)
+			generated, err = s.ollama.AnalyzeImage(ctx, usedRoute.ProviderType, usedRoute.BaseURL, usedRoute.APIKey, usedRoute.Model, captionFallbackSystemPrompt, absPath, captionFallbackUserPrompt, usedRoute.ThinkLevel)
+			if err != nil {
+				return "", 0, err
+			}
 		}
 	}
 

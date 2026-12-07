@@ -23,10 +23,25 @@ import (
 // (/api/version, /api/tags, /api/show, /api/chat) and OpenAI-compatible endpoints (oMLX, LMStudio, vLLM, etc.)
 // (/v1/models, /v1/chat/completions) on local or remote hosts (e.g. http://127.0.0.1).
 type Client struct {
-	httpClient *http.Client
-	ctxMu      sync.RWMutex
-	modelCtx   map[string]int
+	httpClient     *http.Client
+	chatHTTPClient *http.Client
+	ctxMu          sync.RWMutex
+	modelInfo      map[string]modelRuntimeInfo
 }
+
+// modelRuntimeInfo caches what /api/show reports about a model so chat requests can
+// size num_ctx and decide whether an output cap is needed without extra round-trips.
+type modelRuntimeInfo struct {
+	contextLength    int
+	supportsThinking bool
+	resolved         bool
+}
+
+// nonThinkingMaxOutputTokens bounds generation for models without the thinking
+// capability. Caption / completion-only fine-tunes do not always emit an
+// end-of-sequence token on instruction-heavy prompts, and Ollama then generates
+// until num_ctx is exhausted. Thinking-capable models keep the full context.
+const nonThinkingMaxOutputTokens = 4096
 
 // NewClient constructs a dual Ollama / oMLX REST API adapter.
 func NewClient() *Client {
@@ -49,7 +64,14 @@ func NewClient() *Client {
 			Transport: transport,
 			Timeout:   90 * time.Second,
 		},
-		modelCtx: make(map[string]int),
+		// Chat completions can legitimately run for minutes (large prompts, long
+		// captions or thinking traces); output length is bounded per request, so a
+		// generous timeout beats aborting a slow generation mid-flight.
+		chatHTTPClient: &http.Client{
+			Transport: transport,
+			Timeout:   5 * time.Minute,
+		},
+		modelInfo: make(map[string]modelRuntimeInfo),
 	}
 }
 
@@ -400,10 +422,14 @@ func (c *Client) ListModelsWithKey(ctx context.Context, baseURL, apiKey string) 
 				out[idx].HasTools = hasTools
 				out[idx].HasEmbedding = hasEmb
 
-				if ctxLen := extractContextLength(show.ModelInfo); ctxLen > 0 {
+				ctxLen := extractContextLength(show.ModelInfo)
+				if ctxLen > 0 {
 					out[idx].ContextLength = ctxLen
-					c.cacheModelContextLength(baseURL, out[idx].Name, ctxLen)
 				}
+				c.cacheModelRuntimeInfo(baseURL, out[idx].Name, modelRuntimeInfo{
+					contextLength:    ctxLen,
+					supportsThinking: hasThink,
+				})
 				out[idx].Capabilities = buildCapabilitySlice(hasComp, out[idx].HasVision, out[idx].HasThinking, out[idx].HasTools, out[idx].HasEmbedding, show.Capabilities)
 			}
 		}(i)
@@ -426,26 +452,27 @@ func extractContextLength(info map[string]interface{}) int {
 	return maxCtx
 }
 
-func (c *Client) cacheModelContextLength(baseURL, model string, ctxLen int) {
-	if ctxLen <= 0 || model == "" {
+func (c *Client) cacheModelRuntimeInfo(baseURL, model string, info modelRuntimeInfo) {
+	if model == "" {
 		return
 	}
+	info.resolved = true
 	key := NormalizeOllamaURL(baseURL) + "|" + model
 	c.ctxMu.Lock()
-	if c.modelCtx == nil {
-		c.modelCtx = make(map[string]int)
+	if c.modelInfo == nil {
+		c.modelInfo = make(map[string]modelRuntimeInfo)
 	}
-	c.modelCtx[key] = ctxLen
+	c.modelInfo[key] = info
 	c.ctxMu.Unlock()
 }
 
-func (c *Client) resolveOllamaContextLength(ctx context.Context, baseURL, apiKey, model string) int {
+func (c *Client) resolveOllamaRuntimeInfo(ctx context.Context, baseURL, apiKey, model string) modelRuntimeInfo {
 	key := NormalizeOllamaURL(baseURL) + "|" + model
 	c.ctxMu.RLock()
-	if c.modelCtx != nil {
-		if ctxLen, ok := c.modelCtx[key]; ok && ctxLen > 0 {
+	if c.modelInfo != nil {
+		if info, ok := c.modelInfo[key]; ok && info.resolved {
 			c.ctxMu.RUnlock()
-			return ctxLen
+			return info
 		}
 	}
 	c.ctxMu.RUnlock()
@@ -454,13 +481,16 @@ func (c *Client) resolveOllamaContextLength(ctx context.Context, baseURL, apiKey
 	defer cancel()
 	show, err := c.inspectModel(showCtx, baseURL, apiKey, model)
 	if err != nil || show == nil {
-		return 0
+		return modelRuntimeInfo{}
 	}
-	ctxLen := extractContextLength(show.ModelInfo)
-	if ctxLen > 0 {
-		c.cacheModelContextLength(baseURL, model, ctxLen)
+	info := modelRuntimeInfo{contextLength: extractContextLength(show.ModelInfo)}
+	for _, capName := range show.Capabilities {
+		if strings.EqualFold(strings.TrimSpace(capName), "thinking") {
+			info.supportsThinking = true
+		}
 	}
-	return ctxLen
+	c.cacheModelRuntimeInfo(baseURL, model, info)
+	return info
 }
 
 // CheckOMLXStatus checks if an OpenAI-compatible / oMLX server (e.g. http://127.0.0.1:8000) is reachable via GET /v1/models.
@@ -796,11 +826,17 @@ func (c *Client) executeOllamaChat(ctx context.Context, baseURL, apiKey, model s
 		Stream:   false,
 		Think:    mapOllamaThinkParam(model, thinkLevel),
 	}
-	if ctxLen := c.resolveOllamaContextLength(ctx, baseURL, apiKey, model); ctxLen > 0 {
-		reqPayload.Options = map[string]interface{}{
-			"num_ctx": ctxLen,
-		}
+	runtimeInfo := c.resolveOllamaRuntimeInfo(ctx, baseURL, apiKey, model)
+	opts := map[string]interface{}{}
+	if runtimeInfo.contextLength > 0 {
+		opts["num_ctx"] = runtimeInfo.contextLength
 	}
+	if !runtimeInfo.supportsThinking {
+		// Without a cap these models can generate until the whole context is
+		// exhausted (and then time out); thinking-capable models keep it uncapped.
+		opts["num_predict"] = nonThinkingMaxOutputTokens
+	}
+	reqPayload.Options = opts
 	out, statusCode, body, err := c.doOllamaChatAttempt(ctx, baseURL, apiKey, reqPayload)
 	if err != nil {
 		return "", err
@@ -844,7 +880,11 @@ func (c *Client) doOllamaChatAttempt(ctx context.Context, baseURL, apiKey string
 		req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(apiKey))
 	}
 
-	resp, err := c.httpClient.Do(req)
+	httpClient := c.chatHTTPClient
+	if httpClient == nil {
+		httpClient = c.httpClient
+	}
+	resp, err := httpClient.Do(req)
 	if err != nil {
 		return out, 0, nil, fmt.Errorf("failed to connect to Ollama at %s: %w", baseURL, err)
 	}
