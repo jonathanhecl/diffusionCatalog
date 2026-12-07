@@ -442,6 +442,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /admin/logout", s.handleLogout)
 	mux.HandleFunc("POST /admin/scan", s.handleScan)
 	mux.HandleFunc("POST /admin/scan/reextract-missing", s.handleScanReextractMissing)
+	mux.HandleFunc("POST /admin/scan/reextract-all", s.handleScanReextractAll)
 	mux.HandleFunc("POST /admin/scan/faces", s.handleScanFaces)
 	mux.HandleFunc("POST /admin/faces/cluster/recluster", s.handleClusterFaces)
 	mux.HandleFunc("POST /admin/faces/cluster/rename", s.handleRenameFaceCluster)
@@ -1817,6 +1818,21 @@ func (s *Server) handleScanStatus(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleScanReextractMissing(w http.ResponseWriter, r *http.Request) {
 	log.Printf("[CATALOG] Re-extracting missing metadata triggered")
 	s.scanner.StartReextractMissingMetadataAsync()
+	if r.Header.Get("Accept") == "application/json" {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{"status": "started"})
+		return
+	}
+	referer := r.Header.Get("Referer")
+	if referer == "" {
+		referer = "/?tab=settings"
+	}
+	http.Redirect(w, r, referer, http.StatusSeeOther)
+}
+
+func (s *Server) handleScanReextractAll(w http.ResponseWriter, r *http.Request) {
+	log.Printf("[CATALOG] Full metadata re-extraction triggered")
+	s.scanner.StartReextractAllMetadataAsync()
 	if r.Header.Get("Accept") == "application/json" {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]interface{}{"status": "started"})

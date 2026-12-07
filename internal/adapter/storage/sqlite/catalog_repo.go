@@ -2583,6 +2583,34 @@ func (r *Repository) ListImageAssets(ctx context.Context) ([]domain.MediaAsset, 
 	return out, nil
 }
 
+// ListAllAssets returns every cataloged media asset.
+func (r *Repository) ListAllAssets(ctx context.Context) ([]domain.MediaAsset, error) {
+	db := r.readConn()
+	rows, err := db.QueryContext(ctx, `
+		SELECT a.id, a.root_id, COALESCE(mr.path, ''), COALESCE(mr.label, ''),
+		       a.rel_path, a.file_name, a.file_hash, a.media_type, a.width, a.height, a.duration_sec, a.file_size,
+		       a.view_count, a.rating, a.favorite, a.category, a.subcategory, a.engine, a.positive_prompt, a.negative_prompt,
+		       a.model_name, a.model_hash, a.sampler, a.scheduler, a.steps, a.cfg_scale, a.seed,
+		       a.loras_json, a.raw_metadata, a.file_mtime, a.indexed_at, a.metadata_extracted_at, a.faces_scanned_at
+		FROM assets a
+		LEFT JOIN media_roots mr ON mr.id = a.root_id
+		ORDER BY a.id ASC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var out []domain.MediaAsset
+	for rows.Next() {
+		a, err := scanAssetRow(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *a)
+	}
+	return out, nil
+}
+
 // ListImageAssetsMissingFaces returns image assets that either haven't been scanned for faces
 // or were processed previously with 0 faces found.
 func (r *Repository) ListImageAssetsMissingFaces(ctx context.Context) ([]domain.MediaAsset, error) {

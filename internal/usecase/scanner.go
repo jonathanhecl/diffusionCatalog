@@ -764,6 +764,16 @@ func resolveAssetAbsolutePath(asset domain.MediaAsset, roots []domain.MediaRoot)
 
 // StartReextractMissingMetadataAsync re-scans media files that have no extracted prompts or metadata.
 func (s *ScannerService) StartReextractMissingMetadataAsync() bool {
+	return s.startReextractMetadataAsync(false)
+}
+
+// StartReextractAllMetadataAsync re-extracts metadata for every cataloged asset
+// using the current extractor and rewrites its auto-generated .txt sidecar.
+func (s *ScannerService) StartReextractAllMetadataAsync() bool {
+	return s.startReextractMetadataAsync(true)
+}
+
+func (s *ScannerService) startReextractMetadataAsync(force bool) bool {
 	s.mu.Lock()
 	if s.status.IsScanning {
 		s.mu.Unlock()
@@ -786,11 +796,17 @@ func (s *ScannerService) StartReextractMissingMetadataAsync() bool {
 	s.status.LastError = ""
 	s.mu.Unlock()
 
-	log.Printf("[METADATA_RESCAN] Re-extracting missing metadata started")
+	log.Printf("[METADATA_RESCAN] Re-extracting metadata started (force=%v)", force)
 	go func() {
 		ctx := context.Background()
 		roots, _ := s.repo.ListMediaRoots(ctx)
-		missing, err := s.repo.ListAssetsMissingMetadata(ctx)
+		var pending []domain.MediaAsset
+		var err error
+		if force {
+			pending, err = s.repo.ListAllAssets(ctx)
+		} else {
+			pending, err = s.repo.ListAssetsMissingMetadata(ctx)
+		}
 		if err != nil {
 			s.mu.Lock()
 			s.status.IsScanning = false
@@ -801,13 +817,13 @@ func (s *ScannerService) StartReextractMissingMetadataAsync() bool {
 		}
 
 		s.mu.Lock()
-		s.status.TotalFiles = len(missing)
+		s.status.TotalFiles = len(pending)
 		s.mu.Unlock()
 
 		startTime := time.Now()
 		updatedCount := 0
 
-		for _, asset := range missing {
+		for _, asset := range pending {
 			absPath := resolveAssetAbsolutePath(asset, roots)
 			if absPath == "" {
 				s.recordProgress(asset.FileName, asset.RootLabel, true, startTime)
@@ -839,7 +855,7 @@ func (s *ScannerService) StartReextractMissingMetadataAsync() bool {
 		s.status.EtaFormatted = "0s"
 		s.status.CurrentFile = ""
 		s.mu.Unlock()
-		log.Printf("[METADATA_RESCAN] Completed re-extracting metadata for %d assets (%d updated)", len(missing), updatedCount)
+		log.Printf("[METADATA_RESCAN] Completed re-extracting metadata for %d assets (%d updated)", len(pending), updatedCount)
 	}()
 	return true
 }

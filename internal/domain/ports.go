@@ -443,6 +443,7 @@ type CatalogRepository interface {
 
 	ListAssetsMissingMetadata(ctx context.Context) ([]MediaAsset, error)
 	UpdateAssetMetadata(ctx context.Context, assetID int64, meta GenerationParams, extractedAt time.Time) error
+	ListAllAssets(ctx context.Context) ([]MediaAsset, error)
 	ListImageAssets(ctx context.Context) ([]MediaAsset, error)
 	ListImageAssetsMissingFaces(ctx context.Context) ([]MediaAsset, error)
 	MarkAssetFacesScanned(ctx context.Context, assetID int64, at time.Time) error

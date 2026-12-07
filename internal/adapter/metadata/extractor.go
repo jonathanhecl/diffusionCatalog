@@ -295,13 +295,20 @@ func WritePromptSidecarTXT(absMediaPath string, params domain.GenerationParams) 
 	txtPath := base + ".txt"
 
 	if existing, err := os.ReadFile(txtPath); err == nil {
-		if strings.TrimSpace(string(existing)) == pos {
+		existingText := strings.TrimSpace(string(existing))
+		if existingText == pos {
 			return nil
 		}
-		// Keep richer, user-edited sidecars, but heal auto-written ones that still
-		// carry a negative prompt or generation parameter lines.
-		if existingParams, _, hasExisting := readSidecarMetadata(absMediaPath); hasExisting && len(strings.TrimSpace(existingParams.PositivePrompt)) > len(pos) {
-			return nil
+		// Keep richer, user-edited sidecars, but heal ones polluted with the
+		// positive prompt repeated as negative by older extractors.
+		if existingParams, _, hasExisting := readSidecarMetadata(absMediaPath); hasExisting {
+			posNorm := normalizePromptText(existingParams.PositivePrompt)
+			negNorm := normalizePromptText(existingParams.NegativePrompt)
+			polluted := posNorm != "" && negNorm != "" &&
+				(negNorm == posNorm || strings.Contains(negNorm, posNorm) || strings.Contains(posNorm, negNorm))
+			if !polluted && len(strings.TrimSpace(existingParams.PositivePrompt)) > len(pos) {
+				return nil
+			}
 		}
 	}
 
