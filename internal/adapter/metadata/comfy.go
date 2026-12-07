@@ -215,6 +215,23 @@ func ComfyExtract(wf map[string]interface{}) string {
 	return maxByLen(clean)
 }
 
+// llmPromptNodeHints match ComfyUI node classes that build prompts for a
+// language model. Their inputs are instructions for another AI, not the
+// diffusion prompt, so they must not be traversed as prompt sources.
+var llmPromptNodeHints = []string{
+	"textgenerate", "textgen", "llm", "chat", "ollama", "languagemodel", "language_model",
+}
+
+func isLLMPromptNode(classType string) bool {
+	ctLower := strings.ToLower(classType)
+	for _, hint := range llmPromptNodeHints {
+		if strings.Contains(ctLower, hint) {
+			return true
+		}
+	}
+	return false
+}
+
 func collectStrings(wf map[string]interface{}, nid interface{}, seen map[string]bool, depth int) []string {
 	var out []string
 	if depth > 15 {
@@ -238,8 +255,15 @@ func collectStrings(wf map[string]interface{}, nid interface{}, seen map[string]
 	if !ok {
 		return out
 	}
+	if classType, _ := node["class_type"].(string); isLLMPromptNode(classType) {
+		return out
+	}
 
-	for _, v := range inputs {
+	for name, v := range inputs {
+		// A system prompt configures another AI; it is never the generation prompt.
+		if name == "system_prompt" {
+			continue
+		}
 		switch val := v.(type) {
 		case string:
 			if UsableString(val) {

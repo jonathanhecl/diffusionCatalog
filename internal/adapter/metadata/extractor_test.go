@@ -130,6 +130,46 @@ func TestComfyUIRecursiveTraversal(t *testing.T) {
 	}
 }
 
+func TestComfyUIIgnoresLLMPromptTemplates(t *testing.T) {
+	// A caption/expansion LLM node feeds the switch's on_true branch while the
+	// real prompt sits on on_false. The LLM instruction template must never be
+	// extracted as the positive prompt.
+	graph := `{
+		"1": {"class_type": "KSampler", "inputs": {"positive": ["2", 0], "negative": ["3", 0]}},
+		"2": {"class_type": "MiniMaxH3ImageConditioning", "inputs": {"prompt": ["4", 0]}},
+		"3": {"class_type": "ConditioningZeroOut", "inputs": {"conditioning": ["2", 0]}},
+		"4": {"class_type": "ComfySwitchNode", "inputs": {"switch": false, "on_false": ["5", 0], "on_true": ["6", 0]}},
+		"5": {"class_type": "PrimitiveStringMultiline", "inputs": {"value": "a real diffusion prompt"}},
+		"6": {"class_type": "JsonExtractString", "inputs": {"json_string": ["7", 0], "key": "expanded_caption"}},
+		"7": {"class_type": "TextGenerateV2", "inputs": {"prompt": ["8", 0], "system_prompt": ["9", 0]}},
+		"8": {"class_type": "StringReplace", "inputs": {"string": ["10", 0], "find": "{input text}", "replace": ["5", 0]}},
+		"9": {"class_type": "PrimitiveStringMultiline", "inputs": {"value": "Reason in the thinking section first."}},
+		"10": {"class_type": "PrimitiveStringMultiline", "inputs": {"value": "You are a caption-expansion and canvas-selection model. Rewrite input_text into a natural English detailed caption."}}
+	}`
+
+	params := ParseComfyUIPromptGraph(graph, "")
+	if params.PositivePrompt != "a real diffusion prompt" {
+		t.Errorf("expected the real prompt, got %q", params.PositivePrompt)
+	}
+
+	// End to end through Extract: the zero-out negative resolves to the same
+	// text as the positive, so it must be dropped instead of duplicated.
+	tmpDir := t.TempDir()
+	imgPath := filepath.Join(tmpDir, "switch_prompt.png")
+	writeTestPNGWithChunk(t, imgPath, 64, 64, "prompt", graph)
+	ext := NewExtractor()
+	extracted, _, _, err := ext.Extract(context.Background(), imgPath, domain.MediaTypeImage)
+	if err != nil {
+		t.Fatalf("Extract failed: %v", err)
+	}
+	if extracted.PositivePrompt != "a real diffusion prompt" {
+		t.Errorf("expected the real prompt after Extract, got %q", extracted.PositivePrompt)
+	}
+	if extracted.NegativePrompt != "" {
+		t.Errorf("expected no negative prompt (zero-out resolves to the positive), got %q", extracted.NegativePrompt)
+	}
+}
+
 func TestPNG_ZTXTChunk(t *testing.T) {
 	tmpDir := t.TempDir()
 	imgPath := filepath.Join(tmpDir, "test_ztxt.png")
