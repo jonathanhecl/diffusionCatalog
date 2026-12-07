@@ -1684,7 +1684,7 @@ func (s *CatalogService) SynthesizeScenePrompt(ctx context.Context, sceneJSON, t
 		if canUseVision {
 			visualHint := fmt.Sprintf("This image is a visual canvas capture of a 2D scene staging layout with positioned subjects, poses, lighting, camera framing and environment elements.\n\nSpatial Layout Manifest:\n%s\n\nAnalyze the visual staging in the canvas image together with the spatial manifest to generate an evocative, highly-detailed diffusion prompt matching the exact positions, depth, poses, lighting, and elements depicted in the visual composition.", fullUserPrompt)
 			generated, vErr := s.ollama.ImageToPrompt(ctx, route.ProviderType, route.BaseURL, route.APIKey, route.Model, sysPrompt, canvasImage, visualHint, route.ThinkLevel)
-			if vErr == nil && strings.TrimSpace(generated) != "" {
+			if vErr == nil && strings.TrimSpace(generated) != "" && !looksLikeManifestEcho(generated, inputConcept) {
 				durationSec = time.Since(startTime).Seconds()
 				modelLabel := fmt.Sprintf("%s (canvas vision)", route.Model)
 				if route.ThinkLevel != "" {
@@ -1700,6 +1700,28 @@ func (s *CatalogService) SynthesizeScenePrompt(ctx context.Context, sceneJSON, t
 				})
 				return compiledManifest, generated, durationSec, nil
 			}
+			if vErr == nil {
+				// Caption-style fine-tunes answer a manifest with an echo or a
+				// boilerplate line. Ask them plainly to caption the canvas instead.
+				captioned, cErr := s.ollama.AnalyzeImage(ctx, route.ProviderType, route.BaseURL, route.APIKey, route.Model, captionFallbackSystemPrompt, canvasImage, captionFallbackUserPrompt, route.ThinkLevel)
+				if cErr == nil && strings.TrimSpace(captioned) != "" {
+					durationSec = time.Since(startTime).Seconds()
+					modelLabel := fmt.Sprintf("%s (canvas caption)", route.Model)
+					if route.ThinkLevel != "" {
+						modelLabel = fmt.Sprintf("%s (canvas caption, think:%s)", route.Model, route.ThinkLevel)
+					}
+					_, _ = s.repo.SaveGeneratedPrompt(ctx, &domain.GeneratedPrompt{
+						TargetProfileSlug: targetProfileSlug,
+						SceneDirection:    strings.TrimSpace(inputConcept),
+						OutputPrompt:      captioned,
+						Provider:          route.ProviderType,
+						ModelName:         modelLabel,
+						DurationSec:       durationSec,
+					})
+					return compiledManifest, captioned, durationSec, nil
+				}
+				log.Printf("[SCENE] Canvas caption fallback failed (%v)", cErr)
+			}
 			log.Printf("[SCENE] Vision prompt synthesis with canvas screenshot failed (%v), falling back to TextToPrompt", vErr)
 		}
 	}
@@ -1710,6 +1732,30 @@ func (s *CatalogService) SynthesizeScenePrompt(ctx context.Context, sceneJSON, t
 	}
 
 	return compiledManifest, generatedPrompt, durationSec, nil
+}
+
+// looksLikeManifestEcho reports whether a model merely repeated part of the
+// spatial manifest instead of generating a prompt.
+func looksLikeManifestEcho(output, manifest string) bool {
+	out := normalizeEchoText(output)
+	if out == "" {
+		return true
+	}
+	man := normalizeEchoText(manifest)
+	if man != "" && (strings.Contains(man, out) || strings.Contains(out, man)) {
+		return true
+	}
+	for _, line := range strings.Split(manifest, "\n") {
+		l := normalizeEchoText(strings.TrimLeft(line, "-•* \t"))
+		if len(l) >= 24 && strings.Contains(out, l) {
+			return true
+		}
+	}
+	return false
+}
+
+func normalizeEchoText(s string) string {
+	return strings.Join(strings.Fields(strings.ToLower(s)), " ")
 }
 
 // ImageToSceneSystemPrompt provides instructions for multimodal models to deconstruct an image into SceneDirector JSON.

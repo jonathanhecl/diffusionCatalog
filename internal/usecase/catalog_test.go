@@ -125,6 +125,7 @@ type mockOllamaProvider struct {
 	lastCall         string
 	analyzeResponse  string
 	imageEmpty       bool
+	imageResponse    string
 	lastSystemPrompt string
 	lastUserPrompt   string
 }
@@ -147,6 +148,9 @@ func (m *mockOllamaProvider) ImageToPrompt(ctx context.Context, provider domain.
 	m.lastUserPrompt = userHint
 	if m.imageEmpty {
 		return "", nil
+	}
+	if m.imageResponse != "" {
+		return m.imageResponse, nil
 	}
 	return "vision prompt", nil
 }
@@ -574,6 +578,32 @@ func TestSceneDirectorStagingAndCompositionCRUD(t *testing.T) {
 	if mockOllama.lastCall != "ImageToPrompt" {
 		t.Errorf("expected in-memory data URL to invoke ImageToPrompt, got %q", mockOllama.lastCall)
 	}
+
+	// 4d. A model that echoes a manifest line is retried as a plain caption request
+	var echoLine string
+	for _, line := range strings.Split(compiledManifest, "\n") {
+		if strings.Contains(line, "Eldrin the Elf") && len(line) > 40 {
+			echoLine = line
+			break
+		}
+	}
+	if echoLine == "" {
+		t.Fatalf("expected a subject line in the manifest, got:\n%s", compiledManifest)
+	}
+	mockOllama.imageResponse = echoLine
+	mockOllama.analyzeResponse = "a detailed canvas caption"
+	_, echoedPrompt, _, err := catalogSvc.SynthesizeScenePrompt(ctx, sampleSceneJSON, "flux", "cyberpunk aesthetic", nil, nil, domain.PromptExecutionOverride{}, dummyCanvasPath)
+	if err != nil {
+		t.Fatalf("SynthesizeScenePrompt with echoed manifest failed: %v", err)
+	}
+	if echoedPrompt != "a detailed canvas caption" {
+		t.Errorf("expected the caption fallback, got %q", echoedPrompt)
+	}
+	if mockOllama.lastSystemPrompt != captionFallbackSystemPrompt {
+		t.Errorf("expected caption fallback system prompt, got %q", mockOllama.lastSystemPrompt)
+	}
+	mockOllama.imageResponse = ""
+	mockOllama.analyzeResponse = ""
 
 	// 5. Test StudioComposition CRUD
 	comp := &domain.StudioComposition{
