@@ -3,7 +3,6 @@ package metadata
 import (
 	"bytes"
 	"context"
-	"fmt"
 	"image"
 	_ "image/gif"
 	_ "image/jpeg"
@@ -150,6 +149,14 @@ func (e *Extractor) Extract(ctx context.Context, absPath string, mediaType domai
 		}
 	}
 
+	// Never keep the positive prompt as its own negative prompt: some ComfyUI
+	// workflows wire a ConditioningZeroOut that resolves back to the positive text.
+	posNorm := normalizePromptText(params.PositivePrompt)
+	negNorm := normalizePromptText(params.NegativePrompt)
+	if posNorm != "" && negNorm != "" && strings.TrimSpace(strings.ReplaceAll(negNorm, posNorm, "")) == "" {
+		params.NegativePrompt = ""
+	}
+
 	if params.Engine == "" {
 		params.Engine = domain.EngineUnknown
 	}
@@ -271,71 +278,34 @@ func readSidecarMetadata(absPath string) (domain.GenerationParams, bool, bool) {
 	return domain.GenerationParams{}, false, false
 }
 
-// WritePromptSidecarTXT writes the prompt and generation parameters to a companion <basename>.txt file
+// normalizePromptText lowercases and collapses whitespace so prompts can be compared.
+func normalizePromptText(s string) string {
+	return strings.ToLower(strings.Join(strings.Fields(s), " "))
+}
+
+// WritePromptSidecarTXT writes only the positive prompt to a companion <basename>.txt file
 // next to the media resource so future scans can read the prompt directly from .txt.
 func WritePromptSidecarTXT(absMediaPath string, params domain.GenerationParams) error {
+	pos := strings.TrimSpace(params.PositivePrompt)
+	if pos == "" {
+		return nil
+	}
+
 	base := strings.TrimSuffix(absMediaPath, filepath.Ext(absMediaPath))
 	txtPath := base + ".txt"
 
-	pos := strings.TrimSpace(params.PositivePrompt)
-	neg := strings.TrimSpace(params.NegativePrompt)
-
-	// If (media).txt already exists, only keep it if it has equal or greater prompt detail.
-	// If the newly extracted embedded prompt is longer, update .txt to heal truncated sidecars.
-	if _, err := os.Stat(txtPath); err == nil {
-		existingParams, _, hasExisting := readSidecarMetadata(absMediaPath)
-		if hasExisting && len(existingParams.PositivePrompt) >= len(pos) {
+	if existing, err := os.ReadFile(txtPath); err == nil {
+		if strings.TrimSpace(string(existing)) == pos {
+			return nil
+		}
+		// Keep richer, user-edited sidecars, but heal auto-written ones that still
+		// carry a negative prompt or generation parameter lines.
+		if existingParams, _, hasExisting := readSidecarMetadata(absMediaPath); hasExisting && len(strings.TrimSpace(existingParams.PositivePrompt)) > len(pos) {
 			return nil
 		}
 	}
 
-	if pos == "" && neg == "" {
-		raw := strings.TrimSpace(params.RawMetadata)
-		if raw == "" {
-			return nil
-		}
-		return os.WriteFile(txtPath, []byte(raw+"\n"), 0644)
-	}
-
-	var b strings.Builder
-	b.WriteString(pos)
-	if neg != "" {
-		b.WriteString("\nNegative prompt: ")
-		b.WriteString(neg)
-	}
-
-	var kv []string
-	if params.Steps > 0 {
-		kv = append(kv, fmt.Sprintf("Steps: %d", params.Steps))
-	}
-	if params.Sampler != "" {
-		kv = append(kv, fmt.Sprintf("Sampler: %s", params.Sampler))
-	}
-	if params.Scheduler != "" {
-		kv = append(kv, fmt.Sprintf("Schedule type: %s", params.Scheduler))
-	}
-	if params.CFGScale > 0 {
-		kv = append(kv, fmt.Sprintf("CFG scale: %.1f", params.CFGScale))
-	}
-	if params.Seed != 0 {
-		kv = append(kv, fmt.Sprintf("Seed: %d", params.Seed))
-	}
-	if params.ModelHash != "" {
-		kv = append(kv, fmt.Sprintf("Model hash: %s", params.ModelHash))
-	}
-	if params.ModelName != "" {
-		kv = append(kv, fmt.Sprintf("Model: %s", params.ModelName))
-	}
-	if params.Engine != "" && params.Engine != domain.EngineUnknown {
-		kv = append(kv, fmt.Sprintf("Engine: %s", params.Engine))
-	}
-	if len(kv) > 0 {
-		b.WriteString("\n")
-		b.WriteString(strings.Join(kv, ", "))
-	}
-	b.WriteString("\n")
-
-	return os.WriteFile(txtPath, []byte(b.String()), 0644)
+	return os.WriteFile(txtPath, []byte(pos+"\n"), 0644)
 }
 
 func cleanPrintableASCII(b []byte) string {

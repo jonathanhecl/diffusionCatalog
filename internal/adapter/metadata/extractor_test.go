@@ -270,6 +270,49 @@ Steps: 30, Sampler: DPM++ 2M, CFG scale: 5.0, Seed: 999888, Model: krea2-pro, En
 	}
 }
 
+func TestExtractor_NeverDuplicatesPositiveAsNegativeAndWritesOnlyPositive(t *testing.T) {
+	tmpDir := t.TempDir()
+	imgPath := filepath.Join(tmpDir, "dup_negative.png")
+	txtPath := filepath.Join(tmpDir, "dup_negative.txt")
+	caption := "a female anthropomorphic black wolf sitting inside a McDonalds booth holding a bigmac"
+
+	embedded := caption + "\nNegative prompt: " + caption + "\nSteps: 10, Sampler: euler, Seed: 103684265362276, Model: minimax_h3"
+	writeTestPNGWithChunk(t, imgPath, 320, 480, "parameters", embedded)
+
+	ext := NewExtractor()
+	params, _, _, err := ext.Extract(context.Background(), imgPath, domain.MediaTypeImage)
+	if err != nil {
+		t.Fatalf("Extract failed: %v", err)
+	}
+	if params.NegativePrompt != "" {
+		t.Errorf("expected duplicated negative prompt to be dropped, got: %q", params.NegativePrompt)
+	}
+
+	sidecar, err := os.ReadFile(txtPath)
+	if err != nil {
+		t.Fatalf("expected auto-created sidecar .txt: %v", err)
+	}
+	if got := strings.TrimSpace(string(sidecar)); got != caption {
+		t.Errorf("expected sidecar to contain only the positive prompt, got: %q", got)
+	}
+
+	// A previously polluted sidecar (same positive, duplicated negative, params) is healed.
+	polluted := caption + "\nNegative prompt: " + caption + "\nSteps: 10, Seed: 1"
+	if err := os.WriteFile(txtPath, []byte(polluted), 0644); err != nil {
+		t.Fatalf("failed to write polluted txt: %v", err)
+	}
+	if _, _, _, err := ext.Extract(context.Background(), imgPath, domain.MediaTypeImage); err != nil {
+		t.Fatalf("Extract failed: %v", err)
+	}
+	healed, err := os.ReadFile(txtPath)
+	if err != nil {
+		t.Fatalf("failed to read healed txt: %v", err)
+	}
+	if got := strings.TrimSpace(string(healed)); got != caption {
+		t.Errorf("expected polluted sidecar to be healed to only the positive prompt, got: %q", got)
+	}
+}
+
 // Helpers for test generation
 
 func writeTestPNGWithChunk(t *testing.T, path string, w, h int, key, val string) {
