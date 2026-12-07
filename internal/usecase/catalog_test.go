@@ -582,8 +582,9 @@ func TestSceneDirectorStagingAndCompositionCRUD(t *testing.T) {
 	// 4d. A model that echoes a manifest line is retried as a plain caption request
 	var echoLine string
 	for _, line := range strings.Split(compiledManifest, "\n") {
-		if strings.Contains(line, "Eldrin the Elf") && len(line) > 40 {
-			echoLine = line
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "- [") && len(trimmed) > 40 {
+			echoLine = trimmed
 			break
 		}
 	}
