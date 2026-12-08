@@ -142,6 +142,31 @@
         document.body.removeChild(ta);
       }
     };
+
+    // Unattended-tab attention marker: when an AI generation finishes while
+    // this tab/window is not being looked at, prefix the page title with
+    // "* ". The marker is removed when the user returns to the tab
+    // (visibilitychange) or the window regains focus (focus).
+    (function() {
+      var baseTitle = document.title.replace(/^\*\s*/, '');
+      var attentionPending = false;
+      function isAttended() {
+        return !document.hidden && document.hasFocus();
+      }
+      function clearAttentionTitle() {
+        // Still a background tab: returning to the window alone is not enough.
+        if (document.hidden || !attentionPending) return;
+        attentionPending = false;
+        document.title = baseTitle;
+      }
+      window.notifyGenerationFinished = function() {
+        if (isAttended()) return;
+        attentionPending = true;
+        document.title = '* ' + baseTitle;
+      };
+      document.addEventListener('visibilitychange', clearAttentionTitle);
+      window.addEventListener('focus', clearAttentionTitle);
+    })();
   </script>
   <style>
     /* Enhanced Dropdown & Preset Popover Styles for Scene Director */
@@ -9752,6 +9777,7 @@
             clearI2SImage();
             const count = (data.scene.elements && data.scene.elements.length) || 0;
             showToast(`Scene reconstructed successfully (${count} elements identified)!`, "success");
+            if (typeof window.notifyGenerationFinished === 'function') window.notifyGenerationFinished();
           } else {
             i2sStatusText.style.color = '#f87171';
             i2sStatusText.textContent = data.error || "Failed to reconstruct scene";
@@ -9907,6 +9933,7 @@
         } else {
           showToast(`Prompt synthesized in ${durationStr}!`, 'success');
         }
+        if (typeof window.notifyGenerationFinished === 'function') window.notifyGenerationFinished();
       } else {
         output.value = "Error synthesizing prompt: " + (data.error || "unknown error");
         output.style.background = 'var(--bg-input)';
@@ -12962,6 +12989,7 @@
           if (typeof showToast === 'function') {
             showToast('Prompt generated in ' + durationStr + ' via [' + (data.provider || 'AI') + '] ' + (data.model || ''), 'success');
           }
+          if (typeof window.notifyGenerationFinished === 'function') window.notifyGenerationFinished();
         } else {
           if (resultCard) {
             resultCard.style.background = 'var(--bg-panel)';
