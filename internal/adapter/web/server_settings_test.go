@@ -125,6 +125,38 @@ func TestSimplifiedLLMSettingsWorkflow(t *testing.T) {
 	if strings.Contains(body, `name="remix_default_provider"`) || strings.Contains(body, `name="studio_default_provider"`) {
 		t.Errorf("expected legacy separate remix_default_provider / studio_default_provider selects to be removed")
 	}
+	if strings.Contains(body, "test-secret-key") || strings.Contains(body, "emb-secret") {
+		t.Errorf("expected provider API keys to be masked in settings view")
+	}
+	if !strings.Contains(body, "***") {
+		t.Errorf("expected masked API key placeholder *** in settings view")
+	}
+
+	// 6. Re-saving with masked *** keys must preserve stored secrets.
+	maskedPayload := strings.ReplaceAll(providersPayload, "test-secret-key", "***")
+	maskedPayload = strings.ReplaceAll(maskedPayload, "emb-secret", "***")
+	formMasked := url.Values{}
+	for k, v := range form {
+		formMasked[k] = append([]string(nil), v...)
+	}
+	formMasked.Set("providers_json", maskedPayload)
+	reqMasked := httptest.NewRequest("POST", "/admin/settings/save", strings.NewReader(formMasked.Encode()))
+	reqMasked.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	wMasked := httptest.NewRecorder()
+	handler.ServeHTTP(wMasked, reqMasked)
+	if wMasked.Code != http.StatusSeeOther {
+		t.Fatalf("expected redirect 303 after masked save, got %d", wMasked.Code)
+	}
+	savedMasked, err := repo.GetSettings(ctx)
+	if err != nil {
+		t.Fatalf("GetSettings after masked save error: %v", err)
+	}
+	if got := savedMasked.ResolveRole(domain.AIRoleCompletion).APIKey; got != "test-secret-key" {
+		t.Errorf("expected masked save to preserve completion API key, got %q", got)
+	}
+	if got := savedMasked.ResolveEmbeddingRoute().APIKey; got != "emb-secret" {
+		t.Errorf("expected masked save to preserve embedding API key, got %q", got)
+	}
 }
 
 func TestAPIProbeProvider(t *testing.T) {

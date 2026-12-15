@@ -10634,7 +10634,7 @@
                           </div>
                           <div>
                             <label class="kv-label">API Key</label>
-                            <input type="text" value="{{$p.APIKey}}" class="input-dark" placeholder="Optional" readonly>
+                            <input type="text" value="{{if $p.APIKey}}***{{end}}" class="input-dark" placeholder="Optional" readonly autocomplete="off">
                           </div>
                         </div>
                       </div>
@@ -11797,6 +11797,9 @@
           statusHtml = '<span class="badge-chip" style="font-size:10.5px;">Untested</span>';
         }
 
+        var keyValue = cleanAIStr(p.api_key);
+        var keyIsMasked = keyValue === '***';
+        var keyPlaceholder = keyIsMasked ? '***' : 'Leave empty if local';
         card.innerHTML =
           '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">' +
             '<div style="display:flex;align-items:center;gap:8px;">' +
@@ -11827,7 +11830,7 @@
             '</div>' +
             '<div>' +
               '<label class="kv-label">API Key (Optional)</label>' +
-              '<input type="text" class="input-dark prov-field-key" value="' + escapeHtml(p.api_key || '') + '" placeholder="Leave empty if local">' +
+              '<input type="password" class="input-dark prov-field-key" value="" placeholder="' + keyPlaceholder + '" autocomplete="new-password">' +
             '</div>' +
           '</div>';
 
@@ -11852,7 +11855,9 @@
           refreshRoleProviderSelects();
         });
         urlInp.addEventListener('input', function() { p.base_url = urlInp.value; });
-        keyInp.addEventListener('input', function() { p.api_key = keyInp.value; });
+        keyInp.addEventListener('input', function() {
+          p.api_key = keyInp.value !== '' ? keyInp.value : (keyIsMasked ? '***' : '');
+        });
 
         listEl.appendChild(card);
       });

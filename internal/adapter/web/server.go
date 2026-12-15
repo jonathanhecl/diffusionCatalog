@@ -1270,12 +1270,16 @@ func buildAIFrontendConfig(settings domain.AppSettings, aiStatus usecase.AIBacke
 	provs := settings.EffectiveProviders()
 	outProvs := make([]AIFrontendProvider, 0, len(provs))
 	for _, p := range provs {
+		maskedKey := ""
+		if strings.TrimSpace(p.APIKey) != "" {
+			maskedKey = "***"
+		}
 		fp := AIFrontendProvider{
 			ID:      p.ID,
 			Label:   p.Label,
 			Type:    string(domain.NormalizeProviderType(p.Type)),
 			BaseURL: p.BaseURL,
-			APIKey:  p.APIKey,
+			APIKey:  maskedKey,
 			Models:  []AIFrontendModel{},
 		}
 		if aiStatus.Providers != nil {
@@ -1332,6 +1336,17 @@ func (s *Server) handleAPIProbeProvider(w http.ResponseWriter, r *http.Request) 
 		w.WriteHeader(http.StatusBadRequest)
 		_ = json.NewEncoder(w).Encode(map[string]string{"error": "endpoint URL is required"})
 		return
+	}
+	req.APIKey = strings.TrimSpace(req.APIKey)
+	if req.ID != "" && (req.APIKey == "" || req.APIKey == "***") {
+		if settings, err := s.catalog.GetSettings(r.Context()); err == nil {
+			for _, p := range settings.EffectiveProviders() {
+				if strings.EqualFold(strings.TrimSpace(p.ID), strings.TrimSpace(req.ID)) {
+					req.APIKey = p.APIKey
+					break
+				}
+			}
+		}
 	}
 	st := s.catalog.ProbeProvider(r.Context(), req)
 	w.Header().Set("Content-Type", "application/json")
@@ -1521,12 +1536,23 @@ func (s *Server) handleSaveSettings(w http.ResponseWriter, r *http.Request) {
 		if providers == nil {
 			providers = []domain.AIProvider{}
 		}
+		existingKeys := make(map[string]string)
+		for _, cp := range current.EffectiveProviders() {
+			existingKeys[strings.ToLower(strings.TrimSpace(cp.ID))] = strings.TrimSpace(cp.APIKey)
+		}
 		for i := range providers {
 			providers[i].ID = domain.SanitizeModelValue(providers[i].ID)
 			providers[i].Label = strings.TrimSpace(providers[i].Label)
 			providers[i].Type = domain.NormalizeProviderType(providers[i].Type)
 			providers[i].BaseURL = strings.TrimSpace(providers[i].BaseURL)
 			providers[i].APIKey = strings.TrimSpace(providers[i].APIKey)
+			if providers[i].APIKey == "" || providers[i].APIKey == "***" {
+				if oldKey, ok := existingKeys[strings.ToLower(providers[i].ID)]; ok {
+					providers[i].APIKey = oldKey
+				} else {
+					providers[i].APIKey = ""
+				}
+			}
 		}
 
 		visionRole := domain.AIRoleConfig{
