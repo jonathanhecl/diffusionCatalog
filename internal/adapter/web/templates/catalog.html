@@ -11800,6 +11800,10 @@
         var keyValue = cleanAIStr(p.api_key);
         var keyIsMasked = keyValue === '***';
         var keyPlaceholder = keyIsMasked ? '***' : 'Leave empty if local';
+        var providerErrorHtml = '';
+        if (!p.online && p.error) {
+          providerErrorHtml = '<div style="font-size:11px;color:#fca5a5;line-height:1.35;word-break:break-word;">' + escapeHtml(p.error) + '</div>';
+        }
         card.innerHTML =
           '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">' +
             '<div style="display:flex;align-items:center;gap:8px;">' +
@@ -11812,6 +11816,7 @@
               '<button type="button" class="btn-ghost" onclick="removeAIProviderRow(' + idx + ')" style="font-size:11px;padding:3px 9px;color:#fca5a5;">Remove</button>' +
             '</div>' +
           '</div>' +
+          providerErrorHtml +
           '<div style="display:grid;grid-template-columns:1.1fr 150px 1.6fr 1.1fr;gap:8px;">' +
             '<div>' +
               '<label class="kv-label">Label</label>' +

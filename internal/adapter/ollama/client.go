@@ -526,6 +526,19 @@ func (c *Client) ListOMLXModels(ctx context.Context, baseURL, apiKey string) ([]
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		msg := strings.TrimSpace(string(body))
+		var apiErr struct {
+			Error struct {
+				Message string `json:"message"`
+			} `json:"error"`
+		}
+		if json.Unmarshal(body, &apiErr) == nil && strings.TrimSpace(apiErr.Error.Message) != "" {
+			msg = strings.TrimSpace(apiErr.Error.Message)
+		}
+		if msg != "" {
+			return nil, fmt.Errorf("omlx /v1/models returned status %d: %s", resp.StatusCode, msg)
+		}
 		return nil, fmt.Errorf("omlx /v1/models returned status %d", resp.StatusCode)
 	}
 

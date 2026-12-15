@@ -189,6 +189,31 @@ func TestCleanAIPrompt(t *testing.T) {
 	}
 }
 
+func TestListOMLXModelsIncludesServerErrorMessage(t *testing.T) {
+	omlxMux := http.NewServeMux()
+	omlxMux.HandleFunc("/v1/models", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = w.Write([]byte(`{"error":{"type":"authentication_error","message":"missing or wrong API key"}}`))
+	})
+	client := &Client{
+		httpClient: &http.Client{
+			Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				rec := httptest.NewRecorder()
+				omlxMux.ServeHTTP(rec, req)
+				return rec.Result(), nil
+			}),
+		},
+	}
+
+	_, err := client.ListOMLXModels(context.Background(), "http://127.0.0.1:8000", "")
+	if err == nil {
+		t.Fatal("expected error for HTTP 401 response")
+	}
+	if !strings.Contains(err.Error(), "401") || !strings.Contains(err.Error(), "missing or wrong API key") {
+		t.Errorf("expected status and server message in error, got %v", err)
+	}
+}
+
 func TestOllamaAndOMLXErrorParsing(t *testing.T) {
 	ctx := context.Background()
 
