@@ -189,6 +189,48 @@ func TestCleanAIPrompt(t *testing.T) {
 	}
 }
 
+func TestListOMLXModelsAcceptsArchitectureObject(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/v1/models", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer mega-key" {
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = w.Write([]byte(`{"error":{"message":"missing or wrong API key"}}`))
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{
+			"object": "list",
+			"data": [{
+				"id": "Mega-VL-8B-4bit",
+				"architecture": {
+					"model_type": "qwen3_vl",
+					"has_vision": true,
+					"hidden_size": 4096
+				},
+				"max_model_len": 65536,
+				"capabilities": ["completion", "vision"]
+			}]
+		}`))
+	})
+	client := &Client{
+		httpClient: &http.Client{
+			Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				rec := httptest.NewRecorder()
+				mux.ServeHTTP(rec, req)
+				return rec.Result(), nil
+			}),
+		},
+	}
+
+	models, err := client.ListOMLXModels(context.Background(), "http://127.0.0.1:8000", "mega-key")
+	if err != nil {
+		t.Fatalf("expected architecture object to be accepted, got %v", err)
+	}
+	if len(models) != 1 || models[0].Name != "Mega-VL-8B-4bit" || !models[0].HasVision || models[0].ContextLength != 65536 {
+		t.Fatalf("unexpected parsed model: %+v", models)
+	}
+}
+
 func TestListOMLXModelsIncludesServerErrorMessage(t *testing.T) {
 	omlxMux := http.NewServeMux()
 	omlxMux.HandleFunc("/v1/models", func(w http.ResponseWriter, r *http.Request) {

@@ -125,6 +125,87 @@ type ollamaChatResponse struct {
 // or a capability object ({"vision": true, "tools": false}) returned by OpenAI-compatible servers.
 type flexibleCapabilities []string
 
+// flexibleText accepts either a JSON string or an object/array/primitive and
+// flattens it into a searchable string. Some OpenAI-compatible servers (e.g.
+// newer oMLX builds) return architecture metadata as an object rather than a
+// plain string.
+type flexibleText string
+
+func (f *flexibleText) UnmarshalJSON(data []byte) error {
+	trimmed := strings.TrimSpace(string(data))
+	if trimmed == "" || trimmed == "null" {
+		*f = ""
+		return nil
+	}
+	if strings.HasPrefix(trimmed, `"`) {
+		var s string
+		if err := json.Unmarshal(data, &s); err != nil {
+			return err
+		}
+		*f = flexibleText(strings.TrimSpace(s))
+		return nil
+	}
+	var v interface{}
+	if err := json.Unmarshal(data, &v); err != nil {
+		return err
+	}
+	*f = flexibleText(strings.Join(flattenJSONText("", v), " "))
+	return nil
+}
+
+func (f flexibleText) String() string { return string(f) }
+
+func flattenJSONText(key string, v interface{}) []string {
+	switch x := v.(type) {
+	case nil:
+		return nil
+	case string:
+		x = strings.TrimSpace(x)
+		if x == "" {
+			return nil
+		}
+		if key != "" {
+			return []string{key, x}
+		}
+		return []string{x}
+	case bool:
+		if !x {
+			return nil
+		}
+		if key != "" {
+			return []string{key, "true"}
+		}
+		return []string{"true"}
+	case float64:
+		s := fmt.Sprintf("%v", x)
+		if key != "" {
+			return []string{key, s}
+		}
+		return []string{s}
+	case []interface{}:
+		var out []string
+		for _, item := range x {
+			out = append(out, flattenJSONText(key, item)...)
+		}
+		return out
+	case map[string]interface{}:
+		var out []string
+		if key != "" {
+			out = append(out, key)
+		}
+		for k, item := range x {
+			out = append(out, flattenJSONText(k, item)...)
+		}
+		return out
+	default:
+		s := fmt.Sprintf("%v", x)
+		if key != "" {
+			return []string{key, s}
+		}
+		return []string{s}
+	}
+}
+
 func (fc *flexibleCapabilities) UnmarshalJSON(data []byte) error {
 	trimmed := strings.TrimSpace(string(data))
 	if trimmed == "" || trimmed == "null" {
@@ -161,9 +242,9 @@ type omlxModelsResponse struct {
 	Data []struct {
 		ID               string               `json:"id"`
 		OwnedBy          string               `json:"owned_by"`
-		Type             string               `json:"type"`
-		ModelType        string               `json:"model_type"`
-		Architecture     string               `json:"architecture"`
+		Type             flexibleText         `json:"type"`
+		ModelType        flexibleText         `json:"model_type"`
+		Architecture     flexibleText         `json:"architecture"`
 		MaxModelLen      int                  `json:"max_model_len"`
 		MaxContextLength int                  `json:"max_context_length"`
 		ContextLength    int                  `json:"context_length"`
@@ -561,7 +642,7 @@ func (c *Client) ListOMLXModels(ctx context.Context, baseURL, apiKey string) ([]
 		}
 
 		explicitVision := m.Vision || m.SupportsVision || m.HasVision || m.Multimodal || m.SupportsImage
-		for _, field := range []string{m.Type, m.ModelType, m.Architecture} {
+		for _, field := range []string{m.Type.String(), m.ModelType.String(), m.Architecture.String()} {
 			fl := strings.ToLower(strings.TrimSpace(field))
 			if fl == "vlm" || strings.Contains(fl, "vision") || strings.Contains(fl, "multimodal") || strings.Contains(fl, "_vl") || strings.Contains(fl, "-vl") {
 				explicitVision = true
@@ -579,7 +660,7 @@ func (c *Client) ListOMLXModels(ctx context.Context, baseURL, apiKey string) ([]
 		visStatus := "none"
 		if explicitVision {
 			visStatus = "confirmed"
-		} else if !hasExplicitCapMeta && (inferVisionFromName(m.ID) || inferVisionFromName(m.Architecture)) {
+		} else if !hasExplicitCapMeta && (inferVisionFromName(m.ID) || inferVisionFromName(m.Architecture.String())) {
 			hasVis = true
 			visStatus = "inferred"
 		}
@@ -595,7 +676,7 @@ func (c *Client) ListOMLXModels(ctx context.Context, baseURL, apiKey string) ([]
 			}
 		}
 		hasEmb := inferEmbeddingFromName(m.ID)
-		for _, field := range []string{m.Type, m.ModelType, m.Architecture} {
+		for _, field := range []string{m.Type.String(), m.ModelType.String(), m.Architecture.String()} {
 			if strings.Contains(strings.ToLower(strings.TrimSpace(field)), "embed") {
 				hasEmb = true
 			}
