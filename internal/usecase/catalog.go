@@ -126,6 +126,11 @@ func (s *CatalogService) ListDefaultCategories(ctx context.Context) ([]domain.De
 	return s.repo.ListDefaultCategories(ctx)
 }
 
+// ListTags returns all tags ordered by usage count and name.
+func (s *CatalogService) ListTags(ctx context.Context) ([]domain.Tag, error) {
+	return s.repo.ListTags(ctx)
+}
+
 // UpsertDefaultCategory creates or updates a global default category and its subcategories.
 func (s *CatalogService) UpsertDefaultCategory(ctx context.Context, name, facet, color, subcategoriesCSV string) (int64, error) {
 	var subs []string
@@ -153,6 +158,19 @@ func (s *CatalogService) DeleteDefaultCategory(ctx context.Context, id int64) er
 	return s.repo.DeleteDefaultCategory(ctx, id)
 }
 
+// MediaRootPathByID returns the filesystem path for a registered media root without
+// extra asset-count aggregation or stat calls.
+func (s *CatalogService) MediaRootPathByID(ctx context.Context, id int64) string {
+	if s.repo == nil || id <= 0 {
+		return ""
+	}
+	p, err := s.repo.GetMediaRootPathByID(ctx, id)
+	if err != nil {
+		return ""
+	}
+	return p
+}
+
 // ResolveAssetAbsPath resolves the absolute filesystem path of an asset across any registered MediaRoot.
 func (s *CatalogService) ResolveAssetAbsPath(ctx context.Context, asset *domain.MediaAsset) string {
 	if asset == nil {
@@ -160,8 +178,8 @@ func (s *CatalogService) ResolveAssetAbsPath(ctx context.Context, asset *domain.
 	}
 	rootPath := strings.TrimSpace(asset.RootPath)
 	if rootPath == "" && asset.RootID > 0 {
-		if mr, err := s.repo.GetMediaRootByID(ctx, asset.RootID); err == nil && mr != nil {
-			rootPath = mr.Path
+		if p, err := s.repo.GetMediaRootPathByID(ctx, asset.RootID); err == nil {
+			rootPath = p
 		}
 	}
 	if rootPath == "" {

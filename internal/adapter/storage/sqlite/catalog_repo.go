@@ -203,6 +203,17 @@ func (r *Repository) GetMediaRootByID(ctx context.Context, id int64) (*domain.Me
 	return &mr, nil
 }
 
+// GetMediaRootPathByID returns only the root folder path without running asset
+// counts or filesystem stat calls. Used by media/thumbnail request hot paths.
+func (r *Repository) GetMediaRootPathByID(ctx context.Context, id int64) (string, error) {
+	db := r.readConn()
+	var p string
+	if err := db.QueryRowContext(ctx, `SELECT path FROM media_roots WHERE id = ?`, id).Scan(&p); err != nil {
+		return "", err
+	}
+	return p, nil
+}
+
 // ListMediaRoots returns all registered media root folders with their indexed asset counts and live accessibility status.
 func (r *Repository) ListMediaRoots(ctx context.Context) ([]domain.MediaRoot, error) {
 	db := r.readConn()
@@ -2374,6 +2385,30 @@ func (r *Repository) HasAssetEmbedding(ctx context.Context, assetID int64, model
 		return false, err
 	}
 	return exists == 1, nil
+}
+
+// ListEmbeddingAssetIDs returns all asset IDs that already have an embedding
+// for the given model, allowing scans to avoid one SQL query per asset.
+func (r *Repository) ListEmbeddingAssetIDs(ctx context.Context, model string) (map[int64]bool, error) {
+	db := r.readConn()
+	rows, err := db.QueryContext(ctx, `SELECT asset_id FROM asset_embeddings WHERE model = ?`, model)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make(map[int64]bool)
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out[id] = true
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 // SaveAssetEmbedding inserts or updates an asset's vector embedding.

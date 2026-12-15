@@ -268,8 +268,23 @@ func (s *ScannerService) Scan(ctx context.Context) (ScanReport, error) {
 	embeddingBase := strings.TrimSpace(embRoute.BaseURL)
 	embeddingKey := strings.TrimSpace(embRoute.APIKey)
 	embeddingActive := appSettings.EmbeddingEnabled && activeModel != "" && hasOllama
+	embeddingIndex := make(map[int64]bool)
+	embeddingIndexLoaded := false
 	if embeddingActive {
 		_ = s.repo.InvalidateEmbeddingsExcept(ctx, activeModel)
+		if ids, err := s.repo.ListEmbeddingAssetIDs(ctx, activeModel); err == nil {
+			embeddingIndex = ids
+			embeddingIndexLoaded = true
+		}
+	}
+
+	// Register default categories as tags under their respective facets once per scan.
+	for _, cat := range defaultCats {
+		facet := strings.TrimSpace(cat.Facet)
+		if facet == "" {
+			facet = "category"
+		}
+		_, _ = s.repo.UpsertTag(ctx, cat.Name, facet, cat.Color)
 	}
 
 	// Phase 1: Rapid discovery count of candidate files across enabled roots to calculate %
@@ -351,15 +366,6 @@ func (s *ScannerService) Scan(ctx context.Context) (ScanReport, error) {
 
 		report.ScannedRoots++
 
-		// Register default categories as tags under their respective facets so sidebar filters reflect categories
-		for _, cat := range defaultCats {
-			facet := strings.TrimSpace(cat.Facet)
-			if facet == "" {
-				facet = "category"
-			}
-			_, _ = s.repo.UpsertTag(ctx, cat.Name, facet, cat.Color)
-		}
-
 		// Load existing asset fingerprints from database for this root
 		dbFingerprints, _ := s.repo.GetExistingAssetFingerprints(ctx, root.ID)
 		if dbFingerprints == nil {
@@ -425,7 +431,13 @@ func (s *ScannerService) Scan(ctx context.Context) (ScanReport, error) {
 					report.UnchangedFiles++
 					s.recordProgress(d.Name(), root.Label, true, indexStartTime)
 					if embeddingActive {
-						if has, hasErr := s.repo.HasAssetEmbedding(ctx, existing.ID, activeModel); hasErr != nil || !has {
+						has := false
+						if embeddingIndexLoaded {
+							has = embeddingIndex[existing.ID]
+						} else if ok, hasErr := s.repo.HasAssetEmbedding(ctx, existing.ID, activeModel); hasErr == nil {
+							has = ok
+						}
+						if !has {
 							pendingEnrichment = append(pendingEnrichment, enrichmentJob{
 								assetID:        existing.ID,
 								absPath:        absPath,

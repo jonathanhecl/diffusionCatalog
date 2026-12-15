@@ -72,6 +72,12 @@ func TestAssetEmbeddingPersistenceAndSimilarity(t *testing.T) {
 		t.Errorf("expected hasOld=false for old-model")
 	}
 
+	// ListEmbeddingAssetIDs returns all assets with an embedding for the model in one query.
+	ids, err := repo.ListEmbeddingAssetIDs(ctx, "embeddinggemma-2")
+	if err != nil || len(ids) != 2 || !ids[asset1ID] || !ids[asset2ID] {
+		t.Errorf("expected ListEmbeddingAssetIDs to contain asset1 and asset2, got %v err=%v", ids, err)
+	}
+
 	// Query with a vector close to asset1 [0.9, 0.1, 0.0]
 	queryVec := []float32{0.9, 0.1, 0.0}
 	matches, err := repo.FindSimilarAssetIDs(ctx, queryVec, "embeddinggemma-2", 0.5, 10)
@@ -98,6 +104,10 @@ func TestAssetEmbeddingPersistenceAndSimilarity(t *testing.T) {
 	hasGemma, _ := repo.HasAssetEmbedding(ctx, asset1ID, "embeddinggemma-2")
 	if !hasGemma {
 		t.Errorf("expected embeddinggemma-2 to be kept")
+	}
+	idsAfter, err := repo.ListEmbeddingAssetIDs(ctx, "embeddinggemma-2")
+	if err != nil || len(idsAfter) != 1 || !idsAfter[asset1ID] {
+		t.Errorf("expected only asset1 in embedding index after invalidation, got %v err=%v", idsAfter, err)
 	}
 
 	// Verify QueryCatalog ranks by EmbeddingAssetIDs order when no explicit sort is chosen

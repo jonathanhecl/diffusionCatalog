@@ -29,6 +29,8 @@ var (
 	buildTime  = "unknown"
 )
 
+const initialScanDelay = 5 * time.Second
+
 func main() {
 	for _, arg := range os.Args[1:] {
 		if arg == "-v" || arg == "--version" || arg == "-version" {
@@ -124,32 +126,50 @@ func main() {
 				return
 			}
 
+			// Give the initial browser page/asset load a clean I/O window before
+			// walking all media roots (which can be slow on encrypted/external disks).
+			select {
+			case <-time.After(initialScanDelay):
+			case <-ctx.Done():
+				return
+			}
+
 			if cfg.AutoScanInterval > 0 {
 				log.Printf("[SCAN] Background media folder auto-sync active (interval: %v)", cfg.AutoScanInterval)
 			}
 
 			// Initial scan on startup
+			scanStart := time.Now()
 			if _, err := scannerService.Scan(ctx); err != nil && !errors.Is(err, context.Canceled) {
 				log.Printf("warning: initial background scan error: %v", err)
 			}
+			lastScanDuration := time.Since(scanStart)
 
 			if cfg.AutoScanInterval <= 0 {
 				return
 			}
 
-			ticker := time.NewTicker(cfg.AutoScanInterval)
-			defer ticker.Stop()
-
 			for {
+				// Slow disks (encrypted/external volumes) can take much longer than the
+				// configured interval to walk all media. Never run scans back-to-back:
+				// leave at least as much idle time as the previous scan took.
+				waitFor := cfg.AutoScanInterval
+				if lastScanDuration > waitFor {
+					waitFor = lastScanDuration
+				}
+				timer := time.NewTimer(waitFor)
 				select {
 				case <-ctx.Done():
+					timer.Stop()
 					return
-				case <-ticker.C:
-					if !scannerService.IsScanning() {
-						if _, err := scannerService.Scan(ctx); err != nil && !errors.Is(err, context.Canceled) {
-							log.Printf("warning: periodic background scan error: %v", err)
-						}
+				case <-timer.C:
+				}
+				if !scannerService.IsScanning() {
+					scanStart = time.Now()
+					if _, err := scannerService.Scan(ctx); err != nil && !errors.Is(err, context.Canceled) {
+						log.Printf("warning: periodic background scan error: %v", err)
 					}
+					lastScanDuration = time.Since(scanStart)
 				}
 			}
 		}()

@@ -985,10 +985,10 @@
               <a href="/?asset_id={{.ID}}&amp;category={{$.SelectedAsset.Category}}" class="asset-card">
                 <div class="asset-thumb-wrap">
                   {{if eq .MediaType "video"}}
-                    <video src="/media/{{.RelPath}}" muted loop playsinline class="asset-thumb"></video>
+                    <video data-src="/media/{{.RelPath}}" muted loop playsinline preload="metadata" class="asset-thumb lazy-video"></video>
                     <span class="asset-video-badge" title="Video">&#9654; VIDEO</span>
                   {{else}}
-                    <img src="/media/{{.RelPath}}" alt="{{.FileName}}" class="asset-thumb" loading="lazy">
+                    <img src="/thumb/{{.RelPath}}" alt="{{.FileName}}" class="asset-thumb" loading="lazy" decoding="async">
                   {{end}}
                   <span class="asset-type-corner">{{.Metadata.Engine}}</span>
                   <div class="asset-score-corner">
@@ -1027,10 +1027,10 @@
               <a href="/?asset_id={{.ID}}{{if gt (len $.SelectedAsset.Groups) 0}}&amp;group_id={{(index $.SelectedAsset.Groups 0).ID}}{{end}}" class="asset-card">
                 <div class="asset-thumb-wrap">
                   {{if eq .MediaType "video"}}
-                    <video src="/media/{{.RelPath}}" muted loop playsinline class="asset-thumb"></video>
+                    <video data-src="/media/{{.RelPath}}" muted loop playsinline preload="metadata" class="asset-thumb lazy-video"></video>
                     <span class="asset-video-badge" title="Video">&#9654; VIDEO</span>
                   {{else}}
-                    <img src="/media/{{.RelPath}}" alt="{{.FileName}}" class="asset-thumb" loading="lazy">
+                    <img src="/thumb/{{.RelPath}}" alt="{{.FileName}}" class="asset-thumb" loading="lazy" decoding="async">
                   {{end}}
                   <span class="asset-type-corner">{{.Metadata.Engine}}</span>
                   <div class="asset-score-corner">
@@ -1504,10 +1504,10 @@
                 <a href="/?tab=studio&asset_id={{.ID}}" class="asset-card" title="Remix {{.FileName}}">
                   <div class="asset-thumb-wrap">
                     {{if eq .MediaType "video"}}
-                      <video src="/media/{{.RelPath}}" muted loop playsinline class="asset-thumb"></video>
+                      <video data-src="/media/{{.RelPath}}" muted loop playsinline preload="metadata" class="asset-thumb lazy-video"></video>
                       <span class="asset-video-badge" title="Video">&#9654; VIDEO</span>
                     {{else}}
-                      <img src="/media/{{.RelPath}}" alt="{{.FileName}}" class="asset-thumb" loading="lazy">
+                      <img src="/thumb/{{.RelPath}}" alt="{{.FileName}}" class="asset-thumb" loading="lazy" decoding="async">
                     {{end}}
                     <span class="asset-type-corner">{{.Metadata.Engine}}</span>
                   </div>
@@ -10846,22 +10846,22 @@
                   <div class="collection-cover-trio">
                     {{$a0 := index .PreviewAssets 0}}
                     {{if eq $a0.MediaType "video"}}
-                      <video src="/media/{{$a0.RelPath}}" muted loop playsinline class="cover-primary"></video>
+                      <video data-src="/media/{{$a0.RelPath}}" muted loop playsinline preload="metadata" class="lazy-video cover-primary"></video>
                     {{else}}
-                      <img src="/media/{{$a0.RelPath}}" alt="{{$a0.FileName}}" class="cover-primary" loading="lazy">
+                      <img src="/thumb/{{$a0.RelPath}}" alt="{{$a0.FileName}}" class="cover-primary" loading="lazy">
                     {{end}}
                     <div class="cover-secondary-col">
                       {{$a1 := index .PreviewAssets 1}}
                       {{if eq $a1.MediaType "video"}}
-                        <video src="/media/{{$a1.RelPath}}" muted loop playsinline></video>
+                        <video data-src="/media/{{$a1.RelPath}}" muted loop playsinline preload="metadata" class="lazy-video"></video>
                       {{else}}
-                        <img src="/media/{{$a1.RelPath}}" alt="{{$a1.FileName}}" loading="lazy">
+                        <img src="/thumb/{{$a1.RelPath}}" alt="{{$a1.FileName}}" loading="lazy">
                       {{end}}
                       {{$a2 := index .PreviewAssets 2}}
                       {{if eq $a2.MediaType "video"}}
-                        <video src="/media/{{$a2.RelPath}}" muted loop playsinline></video>
+                        <video data-src="/media/{{$a2.RelPath}}" muted loop playsinline preload="metadata" class="lazy-video"></video>
                       {{else}}
-                        <img src="/media/{{$a2.RelPath}}" alt="{{$a2.FileName}}" loading="lazy">
+                        <img src="/thumb/{{$a2.RelPath}}" alt="{{$a2.FileName}}" loading="lazy">
                       {{end}}
                     </div>
                   </div>
@@ -10869,24 +10869,24 @@
                   <div class="collection-cover-duo">
                     {{$a0 := index .PreviewAssets 0}}
                     {{if eq $a0.MediaType "video"}}
-                      <video src="/media/{{$a0.RelPath}}" muted loop playsinline></video>
+                      <video data-src="/media/{{$a0.RelPath}}" muted loop playsinline preload="metadata" class="lazy-video"></video>
                     {{else}}
-                      <img src="/media/{{$a0.RelPath}}" alt="{{$a0.FileName}}" loading="lazy">
+                      <img src="/thumb/{{$a0.RelPath}}" alt="{{$a0.FileName}}" loading="lazy">
                     {{end}}
                     {{$a1 := index .PreviewAssets 1}}
                     {{if eq $a1.MediaType "video"}}
-                      <video src="/media/{{$a1.RelPath}}" muted loop playsinline></video>
+                      <video data-src="/media/{{$a1.RelPath}}" muted loop playsinline preload="metadata" class="lazy-video"></video>
                     {{else}}
-                      <img src="/media/{{$a1.RelPath}}" alt="{{$a1.FileName}}" loading="lazy">
+                      <img src="/thumb/{{$a1.RelPath}}" alt="{{$a1.FileName}}" loading="lazy">
                     {{end}}
                   </div>
                 {{else if eq $len 1}}
                   <div class="collection-cover-single">
                     {{$a0 := index .PreviewAssets 0}}
                     {{if eq $a0.MediaType "video"}}
-                      <video src="/media/{{$a0.RelPath}}" muted loop playsinline></video>
+                      <video data-src="/media/{{$a0.RelPath}}" muted loop playsinline preload="metadata" class="lazy-video"></video>
                     {{else}}
-                      <img src="/media/{{$a0.RelPath}}" alt="{{$a0.FileName}}" loading="lazy">
+                      <img src="/thumb/{{$a0.RelPath}}" alt="{{$a0.FileName}}" loading="lazy">
                     {{end}}
                   </div>
                 {{else}}
@@ -11196,8 +11196,8 @@
             {{range $facet, $tags := .Page.FacetTags}}
               <div class="facet-block">
                 <div class="facet-title"><span style="text-transform:uppercase;">FACET: {{$facet}}</span></div>
-                <div class="checkbox-list">
-                  {{range $tags}}
+                <div class="checkbox-list" data-facet-list="{{$facet}}">
+                  {{range limitTags $tags 40}}
                     <label class="checkbox-item" title="{{.Name}}">
                       <input type="checkbox" name="tag" value="{{.Name}}" {{if hasTag $.Filter.TagNames .Name}}checked{{end}} onchange="this.form.submit()">
                       <span class="checkbox-label">{{.Name}}</span>
@@ -11205,6 +11205,9 @@
                     </label>
                   {{end}}
                 </div>
+                {{if gt (len $tags) 40}}
+                  <button type="button" class="btn-ghost facet-show-all" data-facet="{{$facet}}" data-total="{{len $tags}}" onclick="catalogLoadFullFacet(this)" style="width:100%;margin-top:6px;padding:4px 8px;font-size:11px;">Show all {{len $tags}} {{$facet}} tags</button>
+                {{end}}
               </div>
             {{end}}
 
@@ -11217,10 +11220,13 @@
             <div class="facet-block">
               <div class="facet-title"><span>POPULAR TAGS</span></div>
               <div class="tag-cloud">
-                {{range .Page.AvailableTags}}
+                {{range limitTags .Page.AvailableTags 60}}
                   <a href="/?{{filterWithTag $.Filter .Name}}" class="tag-pill {{if hasTag $.Filter.TagNames .Name}}active{{end}}">#{{.Name}}</a>
                 {{end}}
               </div>
+              {{if gt (len .Page.AvailableTags) 60}}
+                <div style="color:var(--text-dim);font-size:10.5px;margin-top:6px;">Showing top 60 of {{len .Page.AvailableTags}} tags. Use the facet list above for all tags.</div>
+              {{end}}
             </div>
           </form>
         </aside>
@@ -11504,10 +11510,10 @@
                 <a href="{{assetDetailURL $.Filter .ID}}" class="asset-card">
                   <div class="asset-thumb-wrap">
                     {{if eq .MediaType "video"}}
-                      <video src="/media/{{.RelPath}}" muted loop playsinline class="asset-thumb"></video>
+                      <video data-src="/media/{{.RelPath}}" muted loop playsinline preload="metadata" class="asset-thumb lazy-video"></video>
                       <span class="asset-video-badge" title="Video">&#9654; VIDEO</span>
                     {{else}}
-                      <img src="/media/{{.RelPath}}" alt="{{.FileName}}" class="asset-thumb" loading="lazy">
+                      <img src="/thumb/{{.RelPath}}" alt="{{.FileName}}" class="asset-thumb" loading="lazy" decoding="async">
                     {{end}}
                     <span class="asset-type-corner">{{.Metadata.Engine}}</span>
                     <div class="asset-score-corner">
@@ -13186,6 +13192,84 @@
       }
     });
 
+    // Lazy-load grid/collection videos only when they approach the viewport.
+    var lazyVideoObserver = null;
+    function initLazyVideos(root) {
+      var scope = root || document;
+      var vids = scope.querySelectorAll('video.lazy-video[data-src]');
+      if (!vids.length) return;
+      if (!('IntersectionObserver' in window)) {
+        vids.forEach(function(v) {
+          var src = v.getAttribute('data-src');
+          if (src) { v.src = src; v.removeAttribute('data-src'); }
+        });
+        return;
+      }
+      if (!lazyVideoObserver) {
+        lazyVideoObserver = new IntersectionObserver(function(entries) {
+          entries.forEach(function(entry) {
+            if (!entry.isIntersecting) return;
+            var v = entry.target;
+            var src = v.getAttribute('data-src');
+            if (src) { v.src = src; v.removeAttribute('data-src'); }
+            lazyVideoObserver.unobserve(v);
+          });
+        }, { rootMargin: '300px 0px' });
+      }
+      vids.forEach(function(v) { lazyVideoObserver.observe(v); });
+    }
+
+    function catalogLoadFullFacet(btn) {
+      var facet = btn.getAttribute('data-facet') || '';
+      var container = null;
+      document.querySelectorAll('[data-facet-list]').forEach(function(el) {
+        if (el.getAttribute('data-facet-list') === facet) container = el;
+      });
+      if (!container) return;
+      var originalText = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = 'Loading...';
+      fetch('/api/v1/tags?facet=' + encodeURIComponent(facet))
+        .then(function(res) {
+          if (!res.ok) throw new Error('HTTP ' + res.status);
+          return res.json();
+        })
+        .then(function(data) {
+          var tags = data.tags || [];
+          var selected = new Set(new URLSearchParams(window.location.search).getAll('tag'));
+          var frag = document.createDocumentFragment();
+          tags.forEach(function(t) {
+            var label = document.createElement('label');
+            label.className = 'checkbox-item';
+            label.title = t.name;
+            var input = document.createElement('input');
+            input.type = 'checkbox';
+            input.name = 'tag';
+            input.value = t.name;
+            input.checked = selected.has(t.name);
+            input.onchange = function() { this.form.submit(); };
+            label.appendChild(input);
+            var span = document.createElement('span');
+            span.className = 'checkbox-label';
+            span.textContent = t.name;
+            label.appendChild(span);
+            var cnt = document.createElement('span');
+            cnt.className = 'checkbox-count';
+            cnt.textContent = t.asset_count;
+            label.appendChild(cnt);
+            frag.appendChild(label);
+          });
+          container.innerHTML = '';
+          container.appendChild(frag);
+          btn.remove();
+        })
+        .catch(function(err) {
+          console.warn('Tag load error:', err);
+          btn.disabled = false;
+          btn.textContent = originalText;
+        });
+    }
+
     // Live Background Scan Status Polling & Folder Sync
     var scanPollTimer = null;
     var lastCompletedAt = '{{.ScanReport.CompletedAt.Format "2006-01-02T15:04:05Z07:00"}}';
@@ -13252,6 +13336,7 @@
           var oldGrid = document.querySelector('.asset-grid');
           if (newGrid && oldGrid && oldGrid.innerHTML !== newGrid.innerHTML) {
             oldGrid.innerHTML = newGrid.innerHTML;
+            initLazyVideos(oldGrid);
           }
 
           // Update pagination seamlessly
@@ -13435,8 +13520,10 @@
         });
     }
 
+    initLazyVideos();
+
     // Start scan polling if active or periodically check
-    {{if .ScanStatus.IsScanning}}
+    {{if and .ScanStatus.IsScanning .ScanStatus.IsManual}}
       pollScanStatus();
       scanPollTimer = setInterval(pollScanStatus, 500);
     {{else}}

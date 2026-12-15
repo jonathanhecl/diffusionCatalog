@@ -401,6 +401,7 @@ type CatalogRepository interface {
 	UpsertMediaRoot(ctx context.Context, root *MediaRoot) (int64, error)
 	DeleteMediaRoot(ctx context.Context, id int64) error
 	GetMediaRootByID(ctx context.Context, id int64) (*MediaRoot, error)
+	GetMediaRootPathByID(ctx context.Context, id int64) (string, error)
 	ListMediaRoots(ctx context.Context) ([]MediaRoot, error)
 
 	UpsertDefaultCategory(ctx context.Context, cat *DefaultCategory) (int64, error)
@@ -483,6 +484,7 @@ type CatalogRepository interface {
 
 	// Multimodal Asset Embeddings
 	HasAssetEmbedding(ctx context.Context, assetID int64, model string) (bool, error)
+	ListEmbeddingAssetIDs(ctx context.Context, model string) (map[int64]bool, error)
 	SaveAssetEmbedding(ctx context.Context, assetID int64, model string, embedding []float32) error
 	InvalidateEmbeddingsExcept(ctx context.Context, currentModel string) error
 	FindSimilarAssetIDs(ctx context.Context, queryVec []float32, model string, minScore float32, limit int) ([]int64, error)

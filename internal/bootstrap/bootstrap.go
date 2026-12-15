@@ -3,7 +3,9 @@ package bootstrap
 import (
 	"bufio"
 	"context"
+	"crypto/sha256"
 	"embed"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -125,16 +127,50 @@ func extractEmbeddedWorker(targetDir string) error {
 	if err != nil {
 		return err
 	}
+
+	type embeddedFile struct {
+		name string
+		data []byte
+	}
+	files := make([]embeddedFile, 0, len(entries))
+	hasher := sha256.New()
 	for _, entry := range entries {
 		if entry.IsDir() {
 			continue
 		}
-		data, err := embeddedVisionWorker.ReadFile("vision_worker/" + entry.Name())
-		if err != nil {
+		data, readErr := embeddedVisionWorker.ReadFile("vision_worker/" + entry.Name())
+		if readErr != nil {
 			continue
 		}
-		_ = os.WriteFile(filepath.Join(targetDir, entry.Name()), data, 0644)
+		files = append(files, embeddedFile{name: entry.Name(), data: data})
+		hasher.Write([]byte(entry.Name()))
+		hasher.Write([]byte{0})
+		hasher.Write(data)
+		hasher.Write([]byte{0})
 	}
+
+	// Skip rewriting the ~39 MB embedded worker on every boot when the files are
+	// already up to date. This keeps application startup fast, especially on
+	// slow encrypted/external volumes.
+	sum := hex.EncodeToString(hasher.Sum(nil))
+	markerPath := filepath.Join(targetDir, ".embedded.sha256")
+	if marker, markerErr := os.ReadFile(markerPath); markerErr == nil && strings.TrimSpace(string(marker)) == sum {
+		allPresent := true
+		for _, f := range files {
+			if !fileExists(filepath.Join(targetDir, f.name)) {
+				allPresent = false
+				break
+			}
+		}
+		if allPresent {
+			return nil
+		}
+	}
+
+	for _, f := range files {
+		_ = os.WriteFile(filepath.Join(targetDir, f.name), f.data, 0644)
+	}
+	_ = os.WriteFile(markerPath, []byte(sum+"\n"), 0644)
 	return nil
 }
 
@@ -180,19 +216,27 @@ func startManagedVisionWorker(ctx context.Context, workerDir, venvPython string)
 		}
 	}
 
-	// Wait briefly for readiness
-	client := &http.Client{Timeout: 500 * time.Millisecond}
-	for i := 0; i < 12; i++ {
-		resp, err := client.Get(url + "/health")
-		if err == nil {
-			_ = resp.Body.Close()
-			if resp.StatusCode == http.StatusOK {
-				log.Print(formatVisionWorkerReadyLog(workerPort))
-				return url, cleanup, nil
+	// Wait for readiness in the background so starting the web UI never blocks
+	// on Python/FastAPI startup (which can take several seconds on slow disks).
+	go func() {
+		client := &http.Client{Timeout: 500 * time.Millisecond}
+		for i := 0; i < 40; i++ {
+			select {
+			case <-ctx.Done():
+				return
+			default:
 			}
+			resp, err := client.Get(url + "/health")
+			if err == nil {
+				_ = resp.Body.Close()
+				if resp.StatusCode == http.StatusOK {
+					log.Print(formatVisionWorkerReadyLog(workerPort))
+					return
+				}
+			}
+			time.Sleep(250 * time.Millisecond)
 		}
-		time.Sleep(250 * time.Millisecond)
-	}
+	}()
 
 	return url, cleanup, nil
 }

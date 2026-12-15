@@ -2,18 +2,27 @@ package web
 
 import (
 	"context"
+	"crypto/sha256"
 	"embed"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"html/template"
+	"image"
+	"image/color"
+	_ "image/gif"
+	"image/jpeg"
+	_ "image/png"
 	"io"
 	"log"
+	"math"
 	"net/http"
 	"net/url"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jonathanhecl/diffusionCatalog/internal/domain"
@@ -32,6 +41,10 @@ type Server struct {
 	scanner          *usecase.ScannerService
 	auth             *usecase.AuthService
 	tmpl             *template.Template
+
+	thumbSem   chan struct{}
+	thumbMu    sync.Mutex
+	thumbLocks map[string]*sync.Mutex
 }
 
 // PaginationItem describes a single pagination button or ellipsis gap.
@@ -394,6 +407,15 @@ func NewServer(
 		"assetDetailURL": assetDetailURL,
 		"paginationList": paginationList,
 		"cleanModelName": cleanModelName,
+		"limitTags": func(tags []domain.Tag, n int) []domain.Tag {
+			if n < 0 {
+				n = 0
+			}
+			if len(tags) > n {
+				return tags[:n]
+			}
+			return tags
+		},
 	}
 
 	tmpl, err := template.New("catalog.html").Funcs(funcs).ParseFS(embeddedAssets, "templates/*.html")
@@ -413,6 +435,8 @@ func NewServer(
 		scanner:          scanner,
 		auth:             auth,
 		tmpl:             tmpl,
+		thumbSem:         make(chan struct{}, 4),
+		thumbLocks:       make(map[string]*sync.Mutex),
 	}, nil
 }
 
@@ -425,6 +449,7 @@ func (s *Server) Handler() http.Handler {
 
 	// Read-only media folder delivery across multiple roots/disks and local cache crops
 	mux.HandleFunc("GET /media/", s.handleServeMedia)
+	mux.HandleFunc("GET /thumb/", s.handleServeThumb)
 	mux.Handle("GET /cache/", http.StripPrefix("/cache/", http.FileServer(http.Dir(s.cacheDir))))
 
 	// Main Catalog UI
@@ -432,6 +457,7 @@ func (s *Server) Handler() http.Handler {
 
 	// JSON API endpoints
 	mux.HandleFunc("GET /api/v1/catalog", s.handleAPICatalog)
+	mux.HandleFunc("GET /api/v1/tags", s.handleAPITags)
 	mux.HandleFunc("GET /api/v1/assets/{id}/workflow", s.handleDownloadAssetWorkflow)
 	mux.HandleFunc("GET /api/v1/settings", s.handleAPISettings)
 	mux.HandleFunc("GET /api/v1/ai-status", s.handleAPIAIStatus)
@@ -573,11 +599,12 @@ type viewData struct {
 	ActiveGroup          *domain.Group
 }
 
-func (s *Server) handleServeMedia(w http.ResponseWriter, r *http.Request) {
-	rel := strings.TrimPrefix(r.URL.Path, "/media/")
+// resolveMediaFilePath maps a relative media path (optionally prefixed with
+// @root_<id>/) to its absolute filesystem path without heavy aggregate queries.
+func (s *Server) resolveMediaFilePath(ctx context.Context, rel string) (string, bool) {
+	rel = strings.TrimPrefix(rel, "/")
 	if rel == "" || strings.Contains(rel, "..") {
-		http.NotFound(w, r)
-		return
+		return "", false
 	}
 
 	rootDir := s.mediaDir
@@ -587,20 +614,242 @@ func (s *Server) handleServeMedia(w http.ResponseWriter, r *http.Request) {
 			rootIDStr := rel[6:slash]
 			rel = rel[slash+1:]
 			if rootID, err := strconv.ParseInt(rootIDStr, 10, 64); err == nil && rootID > 0 {
-				if roots, err := s.catalog.ListMediaRoots(r.Context()); err == nil {
-					for _, mr := range roots {
-						if mr.ID == rootID && mr.Path != "" {
-							rootDir = mr.Path
-							break
-						}
-					}
+				if p := s.catalog.MediaRootPathByID(ctx, rootID); p != "" {
+					rootDir = p
 				}
 			}
 		}
 	}
 
-	fullPath := filepath.Join(rootDir, filepath.FromSlash(rel))
+	return filepath.Join(rootDir, filepath.FromSlash(rel)), true
+}
+
+func (s *Server) handleServeMedia(w http.ResponseWriter, r *http.Request) {
+	fullPath, ok := s.resolveMediaFilePath(r.Context(), strings.TrimPrefix(r.URL.Path, "/media/"))
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Cache-Control", "public, max-age=3600")
 	http.ServeFile(w, r, fullPath)
+}
+
+const thumbMaxDimension = 512
+
+func (s *Server) lockThumb(key string) func() {
+	s.thumbMu.Lock()
+	mu, ok := s.thumbLocks[key]
+	if !ok {
+		mu = &sync.Mutex{}
+		s.thumbLocks[key] = mu
+	}
+	s.thumbMu.Unlock()
+	mu.Lock()
+	return mu.Unlock
+}
+
+func (s *Server) handleServeThumb(w http.ResponseWriter, r *http.Request) {
+	fullPath, ok := s.resolveMediaFilePath(r.Context(), strings.TrimPrefix(r.URL.Path, "/thumb/"))
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	info, err := os.Stat(fullPath)
+	if err != nil || info.IsDir() {
+		http.NotFound(w, r)
+		return
+	}
+
+	ext := strings.ToLower(filepath.Ext(fullPath))
+	switch ext {
+	case ".mp4", ".webm", ".mov", ".m4v", ".mkv", ".gif":
+		http.NotFound(w, r)
+		return
+	}
+
+	thumbsDir := filepath.Join(s.cacheDir, "thumbs")
+	_ = os.MkdirAll(thumbsDir, 0755)
+	sum := sha256.Sum256([]byte(fullPath))
+	cacheName := fmt.Sprintf("%x-%d-%d.jpg", sum, info.Size(), info.ModTime().UnixNano())
+	cachePath := filepath.Join(thumbsDir, cacheName)
+
+	serveThumb := func() {
+		w.Header().Set("Cache-Control", "public, max-age=86400")
+		http.ServeFile(w, r, cachePath)
+	}
+
+	if _, err := os.Stat(cachePath); err == nil {
+		serveThumb()
+		return
+	}
+
+	unlock := s.lockThumb(cacheName)
+	defer unlock()
+
+	if _, err := os.Stat(cachePath); err == nil {
+		serveThumb()
+		return
+	}
+
+	select {
+	case s.thumbSem <- struct{}{}:
+		defer func() { <-s.thumbSem }()
+	case <-r.Context().Done():
+		return
+	}
+
+	if _, err := os.Stat(cachePath); err == nil {
+		serveThumb()
+		return
+	}
+	if err := generateThumbnail(fullPath, cachePath); err != nil {
+		// Unsupported image format or decode failure: fall back to the original.
+		w.Header().Set("Cache-Control", "public, max-age=600")
+		http.ServeFile(w, r, fullPath)
+		return
+	}
+	serveThumb()
+}
+
+func generateThumbnail(srcPath, dstPath string) error {
+	f, err := os.Open(srcPath)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+
+	img, _, err := image.Decode(f)
+	if err != nil {
+		return err
+	}
+	srcBounds := img.Bounds()
+	sw, sh := srcBounds.Dx(), srcBounds.Dy()
+	if sw <= 0 || sh <= 0 {
+		return fmt.Errorf("empty image")
+	}
+
+	scale := math.Min(float64(thumbMaxDimension)/float64(sw), float64(thumbMaxDimension)/float64(sh))
+	if scale > 1 {
+		scale = 1
+	}
+	dw := int(math.Round(float64(sw) * scale))
+	dh := int(math.Round(float64(sh) * scale))
+	if dw < 1 {
+		dw = 1
+	}
+	if dh < 1 {
+		dh = 1
+	}
+
+	out := image.NewRGBA(image.Rect(0, 0, dw, dh))
+	// Composite transparent images over the UI's dark thumbnail background.
+	for i := 0; i < len(out.Pix); i += 4 {
+		out.Pix[i] = 13
+		out.Pix[i+1] = 13
+		out.Pix[i+2] = 15
+		out.Pix[i+3] = 255
+	}
+	if dw == sw && dh == sh {
+		drawImageOver(out, img)
+	} else {
+		scaled := resizeBilinear(img, dw, dh)
+		drawImageOver(out, scaled)
+	}
+
+	tmp, err := os.CreateTemp(filepath.Dir(dstPath), "thumb-*.jpg")
+	if err != nil {
+		return err
+	}
+	tmpName := tmp.Name()
+	encErr := jpeg.Encode(tmp, out, &jpeg.Options{Quality: 82})
+	closeErr := tmp.Close()
+	if encErr != nil {
+		_ = os.Remove(tmpName)
+		return encErr
+	}
+	if closeErr != nil {
+		_ = os.Remove(tmpName)
+		return closeErr
+	}
+	if err := os.Rename(tmpName, dstPath); err != nil {
+		_ = os.Remove(tmpName)
+		return err
+	}
+	return nil
+}
+
+func drawImageOver(dst *image.RGBA, src image.Image) {
+	b := dst.Bounds()
+	sb := src.Bounds()
+	for y := b.Min.Y; y < b.Max.Y; y++ {
+		for x := b.Min.X; x < b.Max.X; x++ {
+			r, g, bl, a := src.At(sb.Min.X+x, sb.Min.Y+y).RGBA()
+			if a == 0 {
+				continue
+			}
+			// Alpha-composite premultiplied source over opaque dark background.
+			inv := 0xffff - a
+			dst.SetRGBA(x, y, color.RGBA{
+				R: uint8((r + 13*uint32(inv)/0xff) >> 8),
+				G: uint8((g + 13*uint32(inv)/0xff) >> 8),
+				B: uint8((bl + 15*uint32(inv)/0xff) >> 8),
+				A: 255,
+			})
+		}
+	}
+}
+
+func resizeBilinear(src image.Image, dstW, dstH int) *image.NRGBA {
+	sb := src.Bounds()
+	sw, sh := sb.Dx(), sb.Dy()
+	dst := image.NewNRGBA(image.Rect(0, 0, dstW, dstH))
+
+	xRatio := float64(sw) / float64(dstW)
+	yRatio := float64(sh) / float64(dstH)
+	at := func(x, y int) (float64, float64, float64, float64) {
+		if x < 0 {
+			x = 0
+		} else if x >= sw {
+			x = sw - 1
+		}
+		if y < 0 {
+			y = 0
+		} else if y >= sh {
+			y = sh - 1
+		}
+		c := color.NRGBAModel.Convert(src.At(sb.Min.X+x, sb.Min.Y+y)).(color.NRGBA)
+		return float64(c.R), float64(c.G), float64(c.B), float64(c.A)
+	}
+
+	for y := 0; y < dstH; y++ {
+		sy := (float64(y)+0.5)*yRatio - 0.5
+		y0 := int(math.Floor(sy))
+		fy := sy - float64(y0)
+		y1 := y0 + 1
+		for x := 0; x < dstW; x++ {
+			sx := (float64(x)+0.5)*xRatio - 0.5
+			x0 := int(math.Floor(sx))
+			fx := sx - float64(x0)
+			x1 := x0 + 1
+
+			r00, g00, b00, a00 := at(x0, y0)
+			r10, g10, b10, a10 := at(x1, y0)
+			r01, g01, b01, a01 := at(x0, y1)
+			r11, g11, b11, a11 := at(x1, y1)
+
+			w00 := (1 - fx) * (1 - fy)
+			w10 := fx * (1 - fy)
+			w01 := (1 - fx) * fy
+			w11 := fx * fy
+
+			idx := y*dst.Stride + x*4
+			dst.Pix[idx] = uint8(r00*w00 + r10*w10 + r01*w01 + r11*w11)
+			dst.Pix[idx+1] = uint8(g00*w00 + g10*w10 + g01*w01 + g11*w11)
+			dst.Pix[idx+2] = uint8(b00*w00 + b10*w10 + b01*w01 + b11*w11)
+			dst.Pix[idx+3] = uint8(a00*w00 + a10*w10 + a01*w01 + a11*w11)
+		}
+	}
+	return dst
 }
 
 func (s *Server) handleCatalogIndex(w http.ResponseWriter, r *http.Request) {
@@ -879,7 +1128,9 @@ func (s *Server) handleCatalogIndex(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	_ = s.tmpl.ExecuteTemplate(w, "catalog.html", data)
+	if err := s.tmpl.ExecuteTemplate(w, "catalog.html", data); err != nil {
+		log.Printf("template render error: %v", err)
+	}
 }
 
 func (s *Server) handleAPICatalog(w http.ResponseWriter, r *http.Request) {
@@ -891,6 +1142,45 @@ func (s *Server) handleAPICatalog(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(page)
+}
+
+func (s *Server) handleAPITags(w http.ResponseWriter, r *http.Request) {
+	facet := strings.TrimSpace(r.URL.Query().Get("facet"))
+	tags, err := s.catalog.ListTags(r.Context())
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	total := len(tags)
+	if facet != "" {
+		filtered := make([]domain.Tag, 0, len(tags))
+		for _, t := range tags {
+			if strings.EqualFold(strings.TrimSpace(t.Facet), facet) {
+				filtered = append(filtered, t)
+			}
+		}
+		tags = filtered
+	}
+	if tags == nil {
+		tags = []domain.Tag{}
+	}
+	facetTotal := len(tags)
+	if offset, err := strconv.Atoi(r.URL.Query().Get("offset")); err == nil && offset > 0 {
+		if offset >= len(tags) {
+			tags = []domain.Tag{}
+		} else {
+			tags = tags[offset:]
+		}
+	}
+	if limit, err := strconv.Atoi(r.URL.Query().Get("limit")); err == nil && limit > 0 && limit < len(tags) {
+		tags = tags[:limit]
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]interface{}{
+		"tags":        tags,
+		"total":       total,
+		"facet_total": facetTotal,
+	})
 }
 
 func (s *Server) handleAPISettings(w http.ResponseWriter, r *http.Request) {
