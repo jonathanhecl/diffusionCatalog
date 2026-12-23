@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -96,10 +97,17 @@ type showRequest struct {
 }
 
 type showResponse struct {
-	Capabilities  []string               `json:"capabilities"`
+	Capabilities []string `json:"capabilities"`
+	Details      struct {
+		Family        string   `json:"family"`
+		Families      []string `json:"families"`
+		ParameterSize string   `json:"parameter_size"`
+	} `json:"details"`
 	ModelInfo     map[string]interface{} `json:"model_info"`
 	ProjectorInfo map[string]interface{} `json:"projector_info"`
 }
+
+var errShowEndpointUnsupported = errors.New("show endpoint not supported")
 
 type ollamaChatRequest struct {
 	Model    string                 `json:"model"`
@@ -330,6 +338,25 @@ func (c *Client) CheckStatusWithKey(ctx context.Context, baseURL, apiKey string)
 	}
 	defer resp.Body.Close()
 
+	if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusMethodNotAllowed {
+		tagsReq, tagsErr := http.NewRequestWithContext(shortCtx, http.MethodGet, baseURL+"/api/tags", nil)
+		if tagsErr != nil {
+			return "", false
+		}
+		if strings.TrimSpace(apiKey) != "" {
+			tagsReq.Header.Set("Authorization", "Bearer "+strings.TrimSpace(apiKey))
+		}
+		tagsResp, tagsErr := c.httpClient.Do(tagsReq)
+		if tagsErr != nil {
+			return "", false
+		}
+		defer tagsResp.Body.Close()
+		if tagsResp.StatusCode == http.StatusOK {
+			return "", true
+		}
+		return "", false
+	}
+
 	if resp.StatusCode != http.StatusOK {
 		return "", false
 	}
@@ -377,40 +404,24 @@ func (c *Client) ListModelsWithKey(ctx context.Context, baseURL, apiKey string) 
 	out := make([]domain.OllamaModelInfo, len(tags.Models))
 	for i, m := range tags.Models {
 		hasVis := false
-		hasThink := inferThinkingFromName(m.Name)
-		hasTools := inferToolsFromName(m.Name)
-		hasEmb := inferEmbeddingFromName(m.Name)
-		hasComp := inferCompletionFromName(m.Name)
+		hasThink := false
+		hasTools := false
+		hasEmb := false
+		hasComp := false
 		visStatus := "none"
-		families := append([]string{m.Details.Family}, m.Details.Families...)
-		for _, fam := range families {
-			fl := strings.ToLower(strings.TrimSpace(fam))
-			if fl == "" {
-				continue
-			}
-			if strings.Contains(fl, "embed") || fl == "clip" || fl == "siglip" {
-				hasEmb = true
-			}
-		}
 		if len(m.Capabilities) > 0 {
-			hasComp = false
-			hasVis = false
-			visStatus = "none"
-			hasEmb = false
-			hasThink = false
-			hasTools = false
 			for _, capName := range m.Capabilities {
-				switch strings.ToLower(capName) {
-				case "completion":
+				switch strings.ToLower(strings.TrimSpace(capName)) {
+				case "completion", "chat", "text":
 					hasComp = true
-				case "vision":
+				case "vision", "image", "multimodal":
 					hasVis = true
 					visStatus = "confirmed"
 				case "embedding":
 					hasEmb = true
-				case "thinking":
+				case "thinking", "reasoning":
 					hasThink = true
-				case "tools":
+				case "tools", "function_calling":
 					hasTools = true
 				}
 			}
@@ -447,71 +458,11 @@ func (c *Client) ListModelsWithKey(ctx context.Context, baseURL, apiKey string) 
 				return
 			}
 			if show, err := c.inspectModel(showCtx, baseURL, apiKey, out[idx].Name); err == nil {
-				hasComp := out[idx].HasCompletion
-				hasVis := out[idx].HasVision
-				visStatus := out[idx].VisionStatus
-				hasEmb := out[idx].HasEmbedding
-				hasThink := out[idx].HasThinking
-				hasTools := out[idx].HasTools
-
-				if len(show.Capabilities) > 0 {
-					// Ollama's /api/show capabilities array is the authoritative source of truth.
-					hasComp = false
-					hasVis = false
-					visStatus = "none"
-					hasEmb = false
-					hasThink = false
-					hasTools = false
-					for _, capName := range show.Capabilities {
-						switch strings.ToLower(capName) {
-						case "completion":
-							hasComp = true
-						case "vision":
-							hasVis = true
-							visStatus = "confirmed"
-						case "embedding":
-							hasEmb = true
-						case "thinking":
-							hasThink = true
-						case "tools":
-							hasTools = true
-						}
-					}
-				} else {
-					// Fallback only when Ollama omits capabilities (older runtimes).
-					if !hasVis && show.ProjectorInfo != nil {
-						if hasEnc, hasClipKey := show.ProjectorInfo["clip.has_vision_encoder"].(bool); hasClipKey {
-							if hasEnc {
-								hasVis = true
-								visStatus = "inferred"
-							}
-						} else if len(show.ProjectorInfo) > 0 {
-							hasVis = true
-							visStatus = "inferred"
-						}
-					}
-					if !hasVis && hasVisionModelInfo(show.ModelInfo) {
-						hasVis = true
-						visStatus = "inferred"
-					}
-				}
-
-				out[idx].HasCompletion = hasComp
-				out[idx].HasVision = hasVis
-				out[idx].VisionStatus = visStatus
-				out[idx].HasThinking = hasThink
-				out[idx].HasTools = hasTools
-				out[idx].HasEmbedding = hasEmb
-
-				ctxLen := extractContextLength(show.ModelInfo)
-				if ctxLen > 0 {
-					out[idx].ContextLength = ctxLen
-				}
+				applyShowMetadata(&out[idx], show)
 				c.cacheModelRuntimeInfo(baseURL, out[idx].Name, modelRuntimeInfo{
-					contextLength:    ctxLen,
-					supportsThinking: hasThink,
+					contextLength:    out[idx].ContextLength,
+					supportsThinking: out[idx].HasThinking,
 				})
-				out[idx].Capabilities = buildCapabilitySlice(hasComp, out[idx].HasVision, out[idx].HasThinking, out[idx].HasTools, out[idx].HasEmbedding, show.Capabilities)
 			}
 		}(i)
 	}
@@ -629,6 +580,7 @@ func (c *Client) ListOMLXModels(ctx context.Context, baseURL, apiKey string) ([]
 	}
 
 	var out []domain.OllamaModelInfo
+	var showCandidates []int
 	for _, m := range parsed.Data {
 		ctxLen := m.MaxModelLen
 		if ctxLen == 0 {
@@ -642,10 +594,14 @@ func (c *Client) ListOMLXModels(ctx context.Context, baseURL, apiKey string) ([]
 		}
 
 		explicitVision := m.Vision || m.SupportsVision || m.HasVision || m.Multimodal || m.SupportsImage
+		hasEmb := false
 		for _, field := range []string{m.Type.String(), m.ModelType.String(), m.Architecture.String()} {
 			fl := strings.ToLower(strings.TrimSpace(field))
-			if fl == "vlm" || strings.Contains(fl, "vision") || strings.Contains(fl, "multimodal") || strings.Contains(fl, "_vl") || strings.Contains(fl, "-vl") {
+			if fl == "vlm" || strings.Contains(fl, "vision") || strings.Contains(fl, "multimodal") {
 				explicitVision = true
+			}
+			if strings.Contains(fl, "embed") {
+				hasEmb = true
 			}
 		}
 		for _, tag := range m.Tags {
@@ -655,36 +611,18 @@ func (c *Client) ListOMLXModels(ctx context.Context, baseURL, apiKey string) ([]
 			}
 		}
 
-		hasExplicitCapMeta := len(m.Capabilities) > 0 || len(m.Modalities) > 0 || len(m.InputModalities) > 0
 		hasVis := explicitVision
 		visStatus := "none"
 		if explicitVision {
 			visStatus = "confirmed"
-		} else if !hasExplicitCapMeta && (inferVisionFromName(m.ID) || inferVisionFromName(m.Architecture.String())) {
-			hasVis = true
-			visStatus = "inferred"
 		}
 
 		hasThink := m.Thinking || m.SupportsThinking
 		hasTools := m.Tools || m.SupportsTools
-		if !hasExplicitCapMeta {
-			if !hasThink {
-				hasThink = inferThinkingFromName(m.ID)
-			}
-			if !hasTools {
-				hasTools = inferToolsFromName(m.ID)
-			}
-		}
-		hasEmb := inferEmbeddingFromName(m.ID)
-		for _, field := range []string{m.Type.String(), m.ModelType.String(), m.Architecture.String()} {
-			if strings.Contains(strings.ToLower(strings.TrimSpace(field)), "embed") {
-				hasEmb = true
-			}
-		}
-		hasComp := inferCompletionFromName(m.ID)
+		hasComp := true
 
 		for _, mod := range append(m.Modalities, m.InputModalities...) {
-			ml := strings.ToLower(mod)
+			ml := strings.ToLower(strings.TrimSpace(mod))
 			if ml == "image" || ml == "vision" || ml == "multimodal" {
 				hasVis = true
 				visStatus = "confirmed"
@@ -697,7 +635,7 @@ func (c *Client) ListOMLXModels(ctx context.Context, baseURL, apiKey string) ([]
 			hasExplicitComp := false
 			hasOnlyNonComp := false
 			for _, capName := range m.Capabilities {
-				switch strings.ToLower(capName) {
+				switch strings.ToLower(strings.TrimSpace(capName)) {
 				case "completion", "chat", "text":
 					hasComp = true
 					hasExplicitComp = true
@@ -707,23 +645,27 @@ func (c *Client) ListOMLXModels(ctx context.Context, baseURL, apiKey string) ([]
 				case "embedding":
 					hasEmb = true
 					hasOnlyNonComp = true
+				case "decision", "speech", "audio", "rerank":
+					hasOnlyNonComp = true
 				case "thinking", "reasoning":
 					hasThink = true
 				case "tools", "function_calling":
 					hasTools = true
 				}
 			}
-			if hasOnlyNonComp && !hasExplicitComp {
+			if (hasOnlyNonComp || hasEmb) && !hasExplicitComp {
 				hasComp = false
 			}
+		} else if hasEmb {
+			hasComp = false
 		}
 
 		caps := buildCapabilitySlice(hasComp, hasVis, hasThink, hasTools, hasEmb, m.Capabilities)
 
+		idx := len(out)
 		out = append(out, domain.OllamaModelInfo{
 			Provider:      domain.ProviderOpenAI,
 			Name:          m.ID,
-			ParameterSize: inferParameterSizeFromName(m.ID),
 			Family:        "MLX",
 			Capabilities:  caps,
 			HasCompletion: hasComp,
@@ -734,8 +676,114 @@ func (c *Client) ListOMLXModels(ctx context.Context, baseURL, apiKey string) ([]
 			HasEmbedding:  hasEmb,
 			ContextLength: ctxLen,
 		})
+		if len(m.Capabilities) == 0 {
+			showCandidates = append(showCandidates, idx)
+		}
 	}
+
+	// For OpenAI-compatible endpoints / gateways (such as ollama-manager) that omit
+	// capabilities in /v1/models, enrich via POST /api/show. Probe the first model
+	// synchronously so pure OpenAI servers returning 404/405 short-circuit immediately.
+	if len(showCandidates) > 0 {
+		showCtx, showCancel := context.WithTimeout(ctx, 8*time.Second)
+		defer showCancel()
+
+		firstIdx := showCandidates[0]
+		firstShow, firstErr := c.inspectModel(showCtx, baseURL, apiKey, out[firstIdx].Name)
+		if !errors.Is(firstErr, errShowEndpointUnsupported) {
+			if firstErr == nil {
+				applyShowMetadata(&out[firstIdx], firstShow)
+				c.cacheModelRuntimeInfo(baseURL, out[firstIdx].Name, modelRuntimeInfo{
+					contextLength:    out[firstIdx].ContextLength,
+					supportsThinking: out[firstIdx].HasThinking,
+				})
+			}
+			if len(showCandidates) > 1 {
+				sem := make(chan struct{}, 10)
+				var wg sync.WaitGroup
+				for _, idx := range showCandidates[1:] {
+					wg.Add(1)
+					go func(i int) {
+						defer wg.Done()
+						select {
+						case sem <- struct{}{}:
+							defer func() { <-sem }()
+						case <-showCtx.Done():
+							return
+						}
+						if show, err := c.inspectModel(showCtx, baseURL, apiKey, out[i].Name); err == nil {
+							applyShowMetadata(&out[i], show)
+							c.cacheModelRuntimeInfo(baseURL, out[i].Name, modelRuntimeInfo{
+								contextLength:    out[i].ContextLength,
+								supportsThinking: out[i].HasThinking,
+							})
+						}
+					}(idx)
+				}
+				wg.Wait()
+			}
+		}
+	}
+
 	return out, nil
+}
+
+func applyShowMetadata(model *domain.OllamaModelInfo, show *showResponse) {
+	if model == nil || show == nil {
+		return
+	}
+	if len(show.Capabilities) > 0 {
+		// /api/show capabilities array is the authoritative source of truth.
+		model.HasCompletion = false
+		model.HasVision = false
+		model.VisionStatus = "none"
+		model.HasEmbedding = false
+		model.HasThinking = false
+		model.HasTools = false
+		for _, capName := range show.Capabilities {
+			switch strings.ToLower(strings.TrimSpace(capName)) {
+			case "completion", "chat", "text":
+				model.HasCompletion = true
+			case "vision", "image", "multimodal":
+				model.HasVision = true
+				model.VisionStatus = "confirmed"
+			case "embedding":
+				model.HasEmbedding = true
+			case "thinking", "reasoning":
+				model.HasThinking = true
+			case "tools", "function_calling":
+				model.HasTools = true
+			}
+		}
+	} else {
+		// Fallback only when /api/show omits capabilities (structural metadata only, never model name).
+		if !model.HasVision && show.ProjectorInfo != nil {
+			if hasEnc, hasClipKey := show.ProjectorInfo["clip.has_vision_encoder"].(bool); hasClipKey {
+				if hasEnc {
+					model.HasVision = true
+					model.VisionStatus = "inferred"
+				}
+			} else if len(show.ProjectorInfo) > 0 {
+				model.HasVision = true
+				model.VisionStatus = "inferred"
+			}
+		}
+		if !model.HasVision && hasVisionModelInfo(show.ModelInfo) {
+			model.HasVision = true
+			model.VisionStatus = "inferred"
+		}
+	}
+
+	if ctxLen := extractContextLength(show.ModelInfo); ctxLen > 0 {
+		model.ContextLength = ctxLen
+	}
+	if model.ParameterSize == "" && strings.TrimSpace(show.Details.ParameterSize) != "" {
+		model.ParameterSize = strings.TrimSpace(show.Details.ParameterSize)
+	}
+	if model.Family == "" && strings.TrimSpace(show.Details.Family) != "" {
+		model.Family = strings.TrimSpace(show.Details.Family)
+	}
+	model.Capabilities = buildCapabilitySlice(model.HasCompletion, model.HasVision, model.HasThinking, model.HasTools, model.HasEmbedding, show.Capabilities)
 }
 
 func (c *Client) inspectModel(ctx context.Context, baseURL, apiKey, modelName string) (*showResponse, error) {
@@ -754,6 +802,22 @@ func (c *Client) inspectModel(ctx context.Context, baseURL, apiKey, modelName st
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
+		if resp.StatusCode == http.StatusMethodNotAllowed {
+			return nil, errShowEndpointUnsupported
+		}
+		if resp.StatusCode == http.StatusNotFound {
+			var errResp struct {
+				Error string `json:"error"`
+			}
+			if json.Unmarshal(body, &errResp) == nil {
+				el := strings.ToLower(strings.TrimSpace(errResp.Error))
+				if strings.Contains(el, "model") || strings.Contains(el, "not found") {
+					return nil, fmt.Errorf("status %d: %s", resp.StatusCode, strings.TrimSpace(errResp.Error))
+				}
+			}
+			return nil, errShowEndpointUnsupported
+		}
 		return nil, fmt.Errorf("status %d", resp.StatusCode)
 	}
 	var out showResponse
@@ -1402,87 +1466,6 @@ func hasVisionModelInfo(info map[string]interface{}) bool {
 		}
 	}
 	return false
-}
-
-func inferVisionFromName(modelID string) bool {
-	lower := strings.ToLower(modelID)
-	// Fallback only for OpenAI /v1/models endpoints that omit capabilities/modalities metadata.
-	for _, kw := range []string{
-		"-vl", "_vl", "/vl", "vl-", "2.5vl", "25vl", "3vl", "2vl",
-		"vision", "vlm", "multimodal", "pixtral", "llava", "minicpm-v", "minicpm-o",
-		"paligemma", "internvl", "molmo", "glm-4v", "glm4v", "glm-4.1v", "glm-4.5v", "glm-4.6v",
-		"qvq", "mllama", "florence", "deepseek-vl", "idefics", "smolvlm",
-		"phi-3.5-vision", "phi-3-vision", "phi-4-multimodal",
-		"janus", "chameleon", "aria", "cogvlm", "kimi-vl", "step-vl", "keye-vl", "ovis", "ui-tars",
-		"granite-vision", "aya-vision", "command-a-vision",
-		"qwen3.8", "superqwen", "bonsai",
-	} {
-		if strings.Contains(lower, kw) {
-			return true
-		}
-	}
-	return false
-}
-
-func inferThinkingFromName(modelID string) bool {
-	lower := strings.ToLower(modelID)
-	for _, kw := range []string{
-		"qwen3", "superqwen", "deepseek-r1", "r1", "qwq", "qvq",
-		"thinking", "reason", "bonsai", "gemma4", "gemma-4", "gpt-oss", "lfm2-thinking", "lfm2.5-thinking", "magistral", "cogito",
-	} {
-		if strings.Contains(lower, kw) {
-			return true
-		}
-	}
-	return false
-}
-
-func inferToolsFromName(modelID string) bool {
-	lower := strings.ToLower(modelID)
-	for _, kw := range []string{
-		"qwen", "llama3", "llama-3", "mistral", "gemma3", "gemma-3", "gemma4", "gemma-4",
-		"bonsai", "command-r", "hermes", "nemotron", "gpt-oss", "lfm2", "granite",
-	} {
-		if strings.Contains(lower, kw) {
-			return true
-		}
-	}
-	return false
-}
-
-func inferEmbeddingFromName(modelID string) bool {
-	lower := strings.ToLower(modelID)
-	for _, kw := range []string{
-		"embed", "embedding", "clip", "siglip", "bge-visual",
-	} {
-		if strings.Contains(lower, kw) {
-			return true
-		}
-	}
-	return false
-}
-
-func inferCompletionFromName(modelID string) bool {
-	lower := strings.ToLower(modelID)
-	for _, banned := range []string{"embed", "decider", "decision", "rerank", "phonon", "whisper", "tts", "stt"} {
-		if strings.Contains(lower, banned) {
-			return false
-		}
-	}
-	return true
-}
-
-func inferParameterSizeFromName(modelID string) string {
-	parts := strings.FieldsFunc(modelID, func(r rune) bool {
-		return r == '-' || r == '_' || r == ':'
-	})
-	for _, p := range parts {
-		pl := strings.ToLower(p)
-		if strings.HasSuffix(pl, "b") && len(pl) >= 2 && pl[0] >= '0' && pl[0] <= '9' {
-			return strings.ToUpper(p)
-		}
-	}
-	return ""
 }
 
 func buildCapabilitySlice(completion, vision, thinking, tools, embedding bool, existing []string) []string {

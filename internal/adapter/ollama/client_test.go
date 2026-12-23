@@ -73,11 +73,11 @@ func TestOMLXListModelsAndTextToPrompt(t *testing.T) {
 	if models[0].ContextLength != 262144 {
 		t.Errorf("expected max_model_len 262144, got %d", models[0].ContextLength)
 	}
-	if !models[0].HasVision || !models[0].HasThinking || !models[0].HasTools {
-		t.Errorf("expected SuperQwen3.8 to report vision, thinking, and tools capabilities, got %+v", models[0].Capabilities)
+	if models[0].HasVision || models[0].HasThinking || models[0].HasTools {
+		t.Errorf("expected bare /v1/models SuperQwen3.8 without /api/show to have no inferred capabilities, got %+v", models[0].Capabilities)
 	}
-	if !models[1].HasVision {
-		t.Errorf("expected Qwen2.5-VL to be flagged HasVision=true")
+	if models[1].HasVision {
+		t.Errorf("expected bare /v1/models Qwen2.5-VL without /api/show to have HasVision=false")
 	}
 
 	if models[0].Provider != domain.ProviderOpenAI {
@@ -634,11 +634,13 @@ func TestOllamaAuthoritativeCapabilitiesAndOpenAIFlexibleCapabilities(t *testing
 				"projector_info": {"clip.has_vision_encoder": true},
 				"model_info": {"llama.context_length": 32768}
 			}`))
-		default:
+		case "legacy-modelinfo:latest":
 			// Older Ollama without capabilities array falls back to model_info vision block count
 			_, _ = w.Write([]byte(`{
 				"model_info": {"gemma3.context_length": 131072, "gemma3.vision.block_count": 27}
 			}`))
+		default:
+			http.Error(w, "404 page not found", http.StatusNotFound)
 		}
 	})
 	mux.HandleFunc("/v1/models", func(w http.ResponseWriter, r *http.Request) {
@@ -707,8 +709,8 @@ func TestOllamaAuthoritativeCapabilitiesAndOpenAIFlexibleCapabilities(t *testing
 	if omlxModels[3].HasVision {
 		t.Errorf("expected fake-vl-text-only with capabilities=[completion] to have HasVision=false, got %+v", omlxModels[3])
 	}
-	if !omlxModels[4].HasVision || omlxModels[4].VisionStatus != "inferred" {
-		t.Errorf("expected bare /v1/models Qwen2.5-VL-7B-4bit without capability metadata to infer HasVision=true, got %+v", omlxModels[4])
+	if omlxModels[4].HasVision || omlxModels[4].VisionStatus != "none" {
+		t.Errorf("expected bare /v1/models Qwen2.5-VL-7B-4bit without capability metadata or /api/show to have HasVision=false and VisionStatus=none, got %+v", omlxModels[4])
 	}
 }
 
@@ -890,5 +892,165 @@ func TestOllamaBearerAuthAndStrictCapabilities(t *testing.T) {
 	_, _ = client.CheckStatusWithKey(ctx, "http://127.0.0.1:11434", "")
 	if len(authHeaders) != 1 || authHeaders[0] != "" {
 		t.Errorf("expected empty Authorization header when apiKey is empty, got %v", authHeaders)
+	}
+}
+
+func TestOllamaManagerGatewayCapabilitiesViaShow(t *testing.T) {
+	ctx := context.Background()
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/version", func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "404 page not found", http.StatusNotFound)
+	})
+	mux.HandleFunc("/api/tags", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{
+			"models": [
+				{
+					"name": "qwen4-35b-a3b",
+					"model": "qwen4-35b-a3b",
+					"details": {"family": "external", "families": ["external"]}
+				}
+			]
+		}`))
+	})
+	mux.HandleFunc("/v1/models", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{
+			"object": "list",
+			"data": [
+				{"id": "qwen4-35b-a3b", "object": "model", "owned_by": "ollama-manager"}
+			]
+		}`))
+	})
+	mux.HandleFunc("/api/show", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{
+			"capabilities": ["completion", "tools", "thinking", "vision"],
+			"details": {"family": "external", "families": ["external"]},
+			"model_info": {}
+		}`))
+	})
+
+	client := &Client{
+		httpClient: &http.Client{
+			Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				rec := httptest.NewRecorder()
+				mux.ServeHTTP(rec, req)
+				return rec.Result(), nil
+			}),
+		},
+	}
+
+	ver, online := client.CheckStatusWithKey(ctx, "http://mac-mini.local:7861", "")
+	if !online {
+		t.Fatal("expected CheckStatusWithKey to succeed via /api/tags fallback when /api/version returns 404")
+	}
+	if ver != "" {
+		t.Errorf("expected empty version string from /api/tags fallback, got %q", ver)
+	}
+
+	checkCaps := func(label string, models []domain.OllamaModelInfo, err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatalf("%s failed: %v", label, err)
+		}
+		if len(models) != 1 {
+			t.Fatalf("%s expected 1 model, got %d", label, len(models))
+		}
+		m := models[0]
+		if !m.HasCompletion || !m.HasVision || m.VisionStatus != "confirmed" || !m.HasThinking || !m.HasTools || m.HasEmbedding {
+			t.Errorf("%s unexpected capabilities for %s: %+v", label, m.Name, m)
+		}
+	}
+
+	ollamaModels, err := client.ListModelsWithKey(ctx, "http://mac-mini.local:7861", "")
+	checkCaps("ListModelsWithKey", ollamaModels, err)
+
+	omlxModels, err := client.ListOMLXModels(ctx, "http://mac-mini.local:7861", "")
+	checkCaps("ListOMLXModels", omlxModels, err)
+}
+
+func TestListOMLXModelsNoNameInferenceWhenShowUnsupported(t *testing.T) {
+	showCalls := 0
+	mux := http.NewServeMux()
+	mux.HandleFunc("/v1/models", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{
+			"object": "list",
+			"data": [
+				{"id": "Qwen2.5-VL-7B"},
+				{"id": "deepseek-r1-thinking"},
+				{"id": "bge-m3-embed-clip"}
+			]
+		}`))
+	})
+	mux.HandleFunc("/api/show", func(w http.ResponseWriter, r *http.Request) {
+		showCalls++
+		http.Error(w, "404 page not found", http.StatusNotFound)
+	})
+
+	client := &Client{
+		httpClient: &http.Client{
+			Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				rec := httptest.NewRecorder()
+				mux.ServeHTTP(rec, req)
+				return rec.Result(), nil
+			}),
+		},
+	}
+
+	models, err := client.ListOMLXModels(context.Background(), "http://127.0.0.1:8000", "")
+	if err != nil {
+		t.Fatalf("ListOMLXModels failed: %v", err)
+	}
+	if showCalls > 1 {
+		t.Errorf("expected /api/show probe to short-circuit after first 404, got %d calls", showCalls)
+	}
+	if len(models) != 3 {
+		t.Fatalf("expected 3 models, got %d", len(models))
+	}
+	for _, m := range models {
+		if m.HasVision || m.HasThinking || m.HasTools || m.HasEmbedding {
+			t.Errorf("expected zero name-inferred capabilities for %s, got %+v", m.Name, m)
+		}
+	}
+}
+
+func TestOllamaListModelsNoNameInferenceWhenShowFails(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/tags", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{
+			"models": [
+				{"name": "qwen3-vl-thinking:8b", "details": {"family": "qwen3"}},
+				{"name": "nomic-embed-clip:latest", "details": {"family": "clip"}}
+			]
+		}`))
+	})
+	mux.HandleFunc("/api/show", func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "internal error", http.StatusInternalServerError)
+	})
+
+	client := &Client{
+		httpClient: &http.Client{
+			Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				rec := httptest.NewRecorder()
+				mux.ServeHTTP(rec, req)
+				return rec.Result(), nil
+			}),
+		},
+	}
+
+	models, err := client.ListModels(context.Background(), "http://127.0.0.1:11434")
+	if err != nil {
+		t.Fatalf("ListModels failed: %v", err)
+	}
+	if len(models) != 2 {
+		t.Fatalf("expected 2 models, got %d", len(models))
+	}
+	for _, m := range models {
+		if m.HasVision || m.HasThinking || m.HasTools || m.HasEmbedding {
+			t.Errorf("expected zero name-inferred capabilities for %s when /api/show fails, got %+v", m.Name, m)
+		}
 	}
 }

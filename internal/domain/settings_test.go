@@ -23,12 +23,12 @@ func TestOllamaModelInfo_IsEmbeddingVision(t *testing.T) {
 			expected: true,
 		},
 		{
-			name: "clip model inferred from name",
+			name: "clip name without embedding capability is not inferred",
 			model: domain.OllamaModelInfo{
 				Name:      "clip-vit-base-patch32:latest",
 				HasVision: true,
 			},
-			expected: true,
+			expected: false,
 		},
 		{
 			name: "text only embedding model",
@@ -128,9 +128,17 @@ func TestOllamaModelInfo_IsCompletionModel(t *testing.T) {
 			expected: false,
 		},
 		{
-			name: "model without capabilities inferred by name",
+			name: "model without capabilities is not inferred from name",
 			model: domain.OllamaModelInfo{
 				Name: "bge-m3-embedding",
+			},
+			expected: true,
+		},
+		{
+			name: "embedding flag without completion returns false",
+			model: domain.OllamaModelInfo{
+				Name:         "generic-model",
+				HasEmbedding: true,
 			},
 			expected: false,
 		},

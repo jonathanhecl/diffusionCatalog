@@ -669,12 +669,8 @@ func (m OllamaModelInfo) IsCompletionModel() bool {
 	if len(m.Capabilities) > 0 {
 		return m.HasCapability("completion")
 	}
-	nameLower := strings.ToLower(m.Name)
-	famLower := strings.ToLower(m.Family)
-	for _, banned := range []string{"embed", "decider", "decision", "rerank", "phonon", "whisper", "tts", "stt"} {
-		if strings.Contains(nameLower, banned) || strings.Contains(famLower, banned) {
-			return false
-		}
+	if m.HasEmbedding {
+		return false
 	}
 	return true
 }
@@ -693,19 +689,6 @@ func (m OllamaModelInfo) SupportsThinking() bool {
 func (m OllamaModelInfo) IsEmbeddingVision() bool {
 	hasVis := m.HasVision || m.HasCapability("vision")
 	hasEmb := m.HasEmbedding || m.HasCapability("embedding")
-	if len(m.Capabilities) > 0 {
-		return hasVis && hasEmb
-	}
-	nameLower := strings.ToLower(m.Name)
-	famLower := strings.ToLower(m.Family)
-	if strings.Contains(nameLower, "embed") || strings.Contains(famLower, "embed") ||
-		strings.Contains(nameLower, "clip") || strings.Contains(famLower, "clip") ||
-		strings.Contains(nameLower, "siglip") || strings.Contains(famLower, "siglip") {
-		hasEmb = true
-	}
-	if strings.Contains(nameLower, "vision") || strings.Contains(nameLower, "-vl") || strings.Contains(nameLower, "_vl") {
-		hasVis = true
-	}
 	return hasVis && hasEmb
 }
 
