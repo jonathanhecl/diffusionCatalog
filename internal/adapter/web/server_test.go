@@ -1,8 +1,10 @@
 package web
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -303,11 +305,46 @@ func TestDirectorTabRendering(t *testing.T) {
 	if !strings.Contains(body, `viewBox="0 0 1024 768"`) {
 		t.Errorf("expected default SVG canvas viewBox to be 1024 768 (4:3)")
 	}
-	if !strings.Contains(body, "propLabelInput") || !strings.Contains(body, "propDescInput") {
-		t.Errorf("expected body to contain propLabelInput and propDescInput for customizable props")
+	if !strings.Contains(body, "propSpecificTypeInput") || !strings.Contains(body, "propLabelInput") || !strings.Contains(body, "propDescInput") {
+		t.Errorf("expected body to contain propSpecificTypeInput, propLabelInput, and propDescInput for customizable props")
 	}
-	if !strings.Contains(body, `data-subtype="circle"`) {
-		t.Errorf("expected body to contain generic circle prop in palette")
+	// Unified Person & Quadruped palette buttons; legacy specific character/animal buttons removed
+	if !strings.Contains(body, `data-subtype="person"`) || !strings.Contains(body, `data-subtype="quadruped"`) {
+		t.Errorf("expected body to contain unified person and quadruped palette buttons")
+	}
+	for _, removedSub := range []string{`data-subtype="male"`, `data-subtype="female"`, `data-subtype="child"`, `data-subtype="dog"`, `data-subtype="horse"`, `data-subtype="cat"`} {
+		if strings.Contains(body, removedSub) {
+			t.Errorf("expected legacy character/quadruped palette button %s to be removed", removedSub)
+		}
+	}
+	// Character identity (gender, stature including dwarf/gnome) & quadruped species inspector controls
+	for _, idCtrl := range []string{`id="personIdentityGroup"`, `data-gender="male"`, `data-gender="female"`, `data-gender="androgynous"`, `data-stature="dwarf"`, `data-stature="child"`, `data-stature="tall"`, `data-stature="giant"`, `id="quadrupedSpeciesGroup"`, `id="charSpeciesInput"`} {
+		if !strings.Contains(body, idCtrl) {
+			t.Errorf("expected body to contain character/quadruped inspector control %s", idCtrl)
+		}
+	}
+	// Generic function-based prop palette categories; cluttered specific prop buttons removed
+	for _, propCat := range []string{`data-subtype="vehicle"`, `data-subtype="architecture"`, `data-subtype="furniture"`, `data-subtype="nature"`, `data-subtype="object"`, `data-subtype="marker"`} {
+		if !strings.Contains(body, propCat) {
+			t.Errorf("expected body to contain generic functional prop category %s", propCat)
+		}
+	}
+	for _, removedProp := range []string{`data-subtype="car"`, `data-subtype="sofa"`, `data-subtype="chair"`, `data-subtype="table"`, `data-subtype="bed"`, `data-subtype="tree"`, `data-subtype="streetlight"`, `data-subtype="circle"`} {
+		if strings.Contains(body, removedProp) {
+			t.Errorf("expected legacy specific prop palette button %s to be removed", removedProp)
+		}
+	}
+	// Empty default scene & improved Camera Distance / Depth controls
+	if !strings.Contains(body, `id="emptyCanvasHint"`) {
+		t.Errorf("expected body to contain emptyCanvasHint SVG group for empty default scene")
+	}
+	if strings.Contains(body, `"Studio Sofa"`) || strings.Contains(body, `"Warm Key Light"`) {
+		t.Errorf("expected hardcoded default scene elements to be removed so canvas starts empty")
+	}
+	for _, depthCtrl := range []string{`id="depthControlGroup"`, `id="propDepthSlider"`, `data-depth-plane="extreme_foreground"`, `data-depth-plane="foreground"`, `data-depth-plane="midground"`, `data-depth-plane="background"`, `data-depth-plane="far_background"`, `id="chkAutoPerspectiveScale"`, `normalizeSceneElement`} {
+		if !strings.Contains(body, depthCtrl) {
+			t.Errorf("expected body to contain camera distance / depth control %s", depthCtrl)
+		}
 	}
 	if !strings.Contains(body, `data-pose-name="Hands Up (Surrender / Cheer)"`) ||
 		!strings.Contains(body, `data-pose-name="High Kick (Martial Arts)"`) ||
@@ -341,6 +378,91 @@ func TestDirectorTabRendering(t *testing.T) {
 	}
 	if strings.Contains(body, `Search prompts, trigger words, checkpoints`) {
 		t.Errorf("director tab should not render the catalog search grid!")
+	}
+}
+
+func TestDirectorSavedLegacyCompositionRendering(t *testing.T) {
+	ctx := context.Background()
+	tmpDir := t.TempDir()
+	mediaDir := filepath.Join(tmpDir, "media")
+	cacheDir := filepath.Join(tmpDir, "cache")
+	_ = os.MkdirAll(mediaDir, 0755)
+	dbPath := filepath.Join(tmpDir, "test.db")
+
+	db, err := sqlite.Open(ctx, dbPath)
+	if err != nil {
+		t.Fatalf("failed to open sqlite: %v", err)
+	}
+	defer db.Close()
+
+	repo := sqlite.NewRepository(db)
+	authSvc, _ := usecase.NewAuthService(ctx, repo, "admin", "admin123")
+	extractor := metadata.NewExtractor()
+	scannerSvc := usecase.NewScannerService(mediaDir, cacheDir, repo, extractor, vision.NewNoopEngine())
+	catalogSvc := usecase.NewCatalogService(mediaDir, repo, nil)
+
+	srv, err := NewServer(mediaDir, cacheDir, "NoopVision", catalogSvc, scannerSvc, authSvc)
+	if err != nil {
+		t.Fatalf("failed to construct web server: %v", err)
+	}
+
+	// Save a legacy saved composition (male, dog, car, sofa) via HTTP API
+	legacySceneJSON := `{"aspectRatio":"16:9","canvasWidth":1280,"canvasHeight":720,"perspective":"front","environmentType":"outdoor","environment":"cobblestone town square","timeOfDay":"golden hour","directorNote":"35mm anamorphic","elements":[{"id":"c1","type":"character","subtype":"male","name":"Knight","x":300,"y":200,"scale":1.3},{"id":"q1","type":"character","subtype":"dog","name":"Hound","x":500,"y":360,"scale":0.9},{"id":"p1","type":"prop","subtype":"car","label":"Vintage Roadster","x":760,"y":340,"scale":0.7}]}`
+	savePayload, _ := json.Marshal(map[string]any{
+		"name":          "Legacy Medieval Road",
+		"description":   "Saved legacy composition",
+		"scene_json":    legacySceneJSON,
+		"prompt_output": "A knight and hound beside a vintage roadster in golden hour.",
+	})
+
+	reqSave := httptest.NewRequest("POST", "/admin/compositions/save", bytes.NewReader(savePayload))
+	reqSave.Header.Set("Content-Type", "application/json")
+	recSave := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(recSave, reqSave)
+
+	if recSave.Code != http.StatusOK {
+		t.Fatalf("expected HTTP 200 saving composition, got %d: %s", recSave.Code, recSave.Body.String())
+	}
+	var saveResp struct {
+		Status string `json:"status"`
+		ID     int64  `json:"id"`
+	}
+	if err := json.Unmarshal(recSave.Body.Bytes(), &saveResp); err != nil || saveResp.ID <= 0 {
+		t.Fatalf("expected valid saved composition id, got %v (err=%v)", recSave.Body.String(), err)
+	}
+
+	// Load GET /?tab=director&composition_id=<id> and verify full HTML + inspector + script render without truncation
+	reqLoad := httptest.NewRequest("GET", fmt.Sprintf("/?tab=director&composition_id=%d", saveResp.ID), nil)
+	recLoad := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(recLoad, reqLoad)
+
+	if recLoad.Code != http.StatusOK {
+		t.Fatalf("expected HTTP 200 loading saved composition, got %d", recLoad.Code)
+	}
+
+	body := recLoad.Body.String()
+	for _, mustContain := range []string{
+		"Legacy Medieval Road",
+		"A knight and hound beside a vintage roadster in golden hour.",
+		`id="elementPropertiesBar"`,
+		`id="depthControlGroup"`,
+		`id="personIdentityGroup"`,
+		`id="quadrupedSpeciesGroup"`,
+		`id="propSpecificTypeInput"`,
+		`applySceneData(loadedScene)`,
+		`normalizeSceneElement`,
+		`</html>`,
+	} {
+		if !strings.Contains(body, mustContain) {
+			t.Errorf("expected saved composition director page to contain %q (template may have aborted mid-page)", mustContain)
+		}
+	}
+
+	// Verify initial load runs AFTER activePoseCategory / activePoseShelfTab declarations (no TDZ ReferenceError)
+	declIdx := strings.Index(body, "let activePoseCategory = 'biped';")
+	loadIdx := strings.Index(body, "applySceneData(loadedScene);")
+	if declIdx == -1 || loadIdx == -1 || loadIdx < declIdx {
+		t.Errorf("expected initial applySceneData(loadedScene) (%d) to appear after let activePoseCategory (%d)", loadIdx, declIdx)
 	}
 }
 

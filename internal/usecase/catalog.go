@@ -14,6 +14,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -1264,50 +1265,57 @@ func (s *CatalogService) DeleteStudioPose(ctx context.Context, id int64) error {
 
 // Scene Director DTOs for spatial prompt compilation
 type SceneElementDTO struct {
-	ID          string                 `json:"id"`
-	Type        string                 `json:"type"` // "character", "silhouette", "prop", "light", "camera", "note"
-	Subtype     string                 `json:"subtype,omitempty"`
-	Name        string                 `json:"name,omitempty"`
-	Label       string                 `json:"label,omitempty"`
-	PropType    string                 `json:"propType,omitempty"`
-	X           float64                `json:"x"`
-	Y           float64                `json:"y"`
-	Width       float64                `json:"width,omitempty"`
-	Height      float64                `json:"height,omitempty"`
-	Scale       float64                `json:"scale,omitempty"`
-	Rotation    float64                `json:"rotation,omitempty"`
-	FlipH       bool                   `json:"flipH,omitempty"`
-	Facing      string                 `json:"facing,omitempty"`
-	PoseName       string                 `json:"poseName,omitempty"`
-	Pose           map[string]interface{} `json:"pose,omitempty"`
-	Age            string                 `json:"age,omitempty"`
-	PhysicalHeight string                 `json:"physicalHeight,omitempty"`
-	Physique       string                 `json:"physique,omitempty"`
-	Anatomy        string                 `json:"anatomy,omitempty"`
-	Expression  string                 `json:"expression,omitempty"`
-	Features    string                 `json:"features,omitempty"`
-	Hair        string                 `json:"hair,omitempty"`
-	Clothing    string                 `json:"clothing,omitempty"`
-	Details       string                 `json:"details,omitempty"`
-	Description   string                 `json:"description,omitempty"`
-	MarkerRole        string             `json:"markerRole,omitempty"`        // "environment" or "character_feature"
-	TargetCharacterID string             `json:"targetCharacterId,omitempty"` // ID of target character if linked
-	TargetBodyPart    string             `json:"targetBodyPart,omitempty"`    // e.g. "Left Arm", "Right Knee", "Head / Face"
-	LookingAtID   string                 `json:"lookingAtId,omitempty"`
-	LookingAtName string                 `json:"lookingAtName,omitempty"`
-	LightType     string                 `json:"lightType,omitempty"`
-	Color       string                 `json:"color,omitempty"`
-	Angle       string                 `json:"angle,omitempty"`
-	FOV         string                 `json:"fov,omitempty"`
-	Text        string                 `json:"text,omitempty"`
-	Layer       int                    `json:"layer,omitempty"`
+	ID                string                 `json:"id"`
+	Type              string                 `json:"type"` // "character", "silhouette", "prop", "light", "camera", "note"
+	Subtype           string                 `json:"subtype,omitempty"`
+	SkeletonType      string                 `json:"skeletonType,omitempty"` // "biped" (or legacy "humanoid"), "quadruped"
+	Name              string                 `json:"name,omitempty"`
+	Label             string                 `json:"label,omitempty"`
+	PropType          string                 `json:"propType,omitempty"`
+	SpecificType      string                 `json:"specificType,omitempty"` // user-specified prop appearance/type (e.g. "horse-drawn stagecoach", "stone castle portico")
+	X                 float64                `json:"x"`
+	Y                 float64                `json:"y"`
+	Width             float64                `json:"width,omitempty"`
+	Height            float64                `json:"height,omitempty"`
+	Scale             float64                `json:"scale,omitempty"`
+	DepthPlane        string                 `json:"depthPlane,omitempty"`     // "extreme_foreground", "foreground", "midground", "background", "far_background"
+	CameraDistance    *float64               `json:"cameraDistance,omitempty"` // 0 (closest to camera / extreme close-up) to 100 (farthest / horizon)
+	Rotation          float64                `json:"rotation,omitempty"`
+	FlipH             bool                   `json:"flipH,omitempty"`
+	Facing            string                 `json:"facing,omitempty"`
+	PoseName          string                 `json:"poseName,omitempty"`
+	Pose              map[string]interface{} `json:"pose,omitempty"`
+	Gender            string                 `json:"gender,omitempty"`  // e.g. "male", "female", "androgynous", or custom text
+	Stature           string                 `json:"stature,omitempty"` // e.g. "dwarf", "child", "short", "average", "tall", "giant", or custom text
+	Species           string                 `json:"species,omitempty"` // free text for quadrupeds (e.g. "dog", "horse", "cat", "wolf", "dragon")
+	Age               string                 `json:"age,omitempty"`
+	PhysicalHeight    string                 `json:"physicalHeight,omitempty"`
+	Physique          string                 `json:"physique,omitempty"`
+	Anatomy           string                 `json:"anatomy,omitempty"`
+	Expression        string                 `json:"expression,omitempty"`
+	Features          string                 `json:"features,omitempty"`
+	Hair              string                 `json:"hair,omitempty"`
+	Clothing          string                 `json:"clothing,omitempty"`
+	Details           string                 `json:"details,omitempty"`
+	Description       string                 `json:"description,omitempty"`
+	MarkerRole        string                 `json:"markerRole,omitempty"`        // "environment" or "character_feature"
+	TargetCharacterID string                 `json:"targetCharacterId,omitempty"` // ID of target character if linked
+	TargetBodyPart    string                 `json:"targetBodyPart,omitempty"`    // e.g. "Left Arm", "Right Knee", "Head / Face"
+	LookingAtID       string                 `json:"lookingAtId,omitempty"`
+	LookingAtName     string                 `json:"lookingAtName,omitempty"`
+	LightType         string                 `json:"lightType,omitempty"`
+	Color             string                 `json:"color,omitempty"`
+	Angle             string                 `json:"angle,omitempty"`
+	FOV               string                 `json:"fov,omitempty"`
+	Text              string                 `json:"text,omitempty"`
+	Layer             int                    `json:"layer,omitempty"`
 }
 
 type SceneDirectorDTO struct {
 	AspectRatio     string            `json:"aspectRatio"`
 	CanvasWidth     float64           `json:"canvasWidth"`
 	CanvasHeight    float64           `json:"canvasHeight"`
-	Perspective     string            `json:"perspective,omitempty"` // "front" or "side"
+	Perspective     string            `json:"perspective,omitempty"`     // "front" or "side"
 	EnvironmentType string            `json:"environmentType,omitempty"` // "any", "indoor", "outdoor"
 	Environment     string            `json:"environment,omitempty"`
 	TimeOfDay       string            `json:"timeOfDay,omitempty"`
@@ -1315,10 +1323,396 @@ type SceneDirectorDTO struct {
 	DirectorNote    string            `json:"directorNote,omitempty"`
 }
 
+func clampCameraDistance(d float64) float64 {
+	if d < 0 {
+		return 0
+	}
+	if d > 100 {
+		return 100
+	}
+	return d
+}
+
+func normalizeDepthPlane(plane string) string {
+	key := strings.ToLower(strings.TrimSpace(plane))
+	key = strings.ReplaceAll(key, "-", "_")
+	key = strings.ReplaceAll(key, " ", "_")
+	switch key {
+	case "extreme_foreground", "close_up", "closeup", "extreme_close_up":
+		return "extreme_foreground"
+	case "foreground", "front", "near":
+		return "foreground"
+	case "midground", "middle", "mid":
+		return "midground"
+	case "background", "back", "far":
+		return "background"
+	case "far_background", "distant", "distant_background", "horizon":
+		return "far_background"
+	default:
+		return ""
+	}
+}
+
+func depthPlaneFromDistance(dist float64) string {
+	d := clampCameraDistance(dist)
+	switch {
+	case d <= 15:
+		return "extreme_foreground"
+	case d <= 35:
+		return "foreground"
+	case d <= 65:
+		return "midground"
+	case d <= 85:
+		return "background"
+	default:
+		return "far_background"
+	}
+}
+
+func defaultDistanceForPlane(plane string) (float64, bool) {
+	switch normalizeDepthPlane(plane) {
+	case "extreme_foreground":
+		return 8, true
+	case "foreground":
+		return 25, true
+	case "midground":
+		return 50, true
+	case "background":
+		return 75, true
+	case "far_background":
+		return 92, true
+	default:
+		return 50, false
+	}
+}
+
+func depthPlaneDisplayLabel(plane string) string {
+	switch normalizeDepthPlane(plane) {
+	case "extreme_foreground":
+		return "Extreme Foreground"
+	case "foreground":
+		return "Foreground"
+	case "midground":
+		return "Midground"
+	case "background":
+		return "Background"
+	case "far_background":
+		return "Far Background"
+	default:
+		return "Midground"
+	}
+}
+
+func depthPlaneFramingPhrase(plane string) string {
+	switch normalizeDepthPlane(plane) {
+	case "extreme_foreground":
+		return "extreme foreground / close-up near lens"
+	case "foreground":
+		return "foreground / close to camera"
+	case "midground":
+		return "midground / medium camera distance"
+	case "background":
+		return "background / distant from camera"
+	case "far_background":
+		return "far background / distant horizon"
+	default:
+		return "midground / medium camera distance"
+	}
+}
+
+func isFeatureMarkerElement(el SceneElementDTO) bool {
+	subLower := strings.ToLower(strings.TrimSpace(el.Subtype))
+	return el.MarkerRole == "character_feature" || subLower == "marker" || (el.MarkerRole != "environment" && strings.TrimSpace(el.TargetBodyPart) != "")
+}
+
+func isGenericPropLabel(val, category string) bool {
+	v := strings.ToLower(strings.TrimSpace(val))
+	if v == "" {
+		return true
+	}
+	if category != "" && strings.EqualFold(v, category) {
+		return true
+	}
+	switch v {
+	case "vehicle", "vehicle / mount", "architecture", "architecture / structure",
+		"furniture", "furniture / seat", "nature", "nature / terrain",
+		"object", "object / item", "prop", "prop object", "generic", "circle":
+		return true
+	}
+	return false
+}
+
+func genericPropCategoryFallback(category string) string {
+	switch strings.ToLower(strings.TrimSpace(category)) {
+	case "vehicle":
+		return "Vehicle / Mount"
+	case "architecture":
+		return "Architectural Structure"
+	case "furniture":
+		return "Furniture"
+	case "nature":
+		return "Natural Element"
+	case "object":
+		return "Prop Object"
+	default:
+		return "Prop object"
+	}
+}
+
+func formatStatureDescription(stature string) string {
+	s := strings.TrimSpace(stature)
+	if s == "" {
+		return ""
+	}
+	switch strings.ToLower(s) {
+	case "dwarf", "dwarf/gnome", "gnome":
+		return "dwarf / gnome stature"
+	case "child":
+		return "child stature"
+	case "short":
+		return "short stature"
+	case "average":
+		return "average height"
+	case "tall":
+		return "tall stature"
+	case "giant":
+		return "giant towering stature"
+	default:
+		return s
+	}
+}
+
+// normalizeSceneElement upgrades legacy character, quadruped, prop, and depth fields
+// into the unified Scene Director schema while preserving custom user text.
+func normalizeSceneElement(el SceneElementDTO) SceneElementDTO {
+	el.Type = strings.ToLower(strings.TrimSpace(el.Type))
+	subTrim := strings.TrimSpace(el.Subtype)
+	subLower := strings.ToLower(subTrim)
+	skelLower := strings.ToLower(strings.TrimSpace(el.SkeletonType))
+	el.Gender = strings.TrimSpace(el.Gender)
+	el.Stature = strings.TrimSpace(el.Stature)
+	el.Species = strings.TrimSpace(el.Species)
+	el.SpecificType = strings.TrimSpace(el.SpecificType)
+
+	switch el.Type {
+	case "character", "silhouette":
+		switch subLower {
+		case "male", "female":
+			el.Subtype = "person"
+			if el.Gender == "" {
+				el.Gender = subLower
+			}
+			if skelLower == "" || skelLower == "humanoid" {
+				el.SkeletonType = "biped"
+			}
+		case "child":
+			el.Subtype = "person"
+			if el.Stature == "" {
+				el.Stature = "child"
+			}
+			if skelLower == "" || skelLower == "humanoid" {
+				el.SkeletonType = "biped"
+			}
+		case "dog", "horse", "cat":
+			el.Subtype = "quadruped"
+			el.SkeletonType = "quadruped"
+			if el.Species == "" {
+				el.Species = subLower
+			}
+		case "quadruped":
+			el.Subtype = "quadruped"
+			el.SkeletonType = "quadruped"
+		case "", "person", "human", "humanoid":
+			if skelLower == "quadruped" {
+				el.Subtype = "quadruped"
+				el.SkeletonType = "quadruped"
+			} else {
+				el.Subtype = "person"
+				if skelLower == "" || skelLower == "humanoid" {
+					el.SkeletonType = "biped"
+				}
+			}
+		default:
+			if skelLower == "quadruped" {
+				el.Subtype = "quadruped"
+				el.SkeletonType = "quadruped"
+				if el.Species == "" {
+					el.Species = subTrim
+				}
+			} else if skelLower == "humanoid" {
+				el.SkeletonType = "biped"
+			}
+		}
+
+	case "prop":
+		if isFeatureMarkerElement(el) {
+			if subLower == "marker" || subLower == "" {
+				el.Subtype = "marker"
+			}
+		} else {
+			switch subLower {
+			case "vehicle", "architecture", "furniture", "nature", "object":
+				el.Subtype = subLower
+			case "car", "truck", "motorcycle", "bicycle", "boat", "ship", "carriage", "stagecoach", "wagon", "spaceship":
+				el.Subtype = "vehicle"
+				if el.SpecificType == "" {
+					el.SpecificType = subTrim
+				}
+			case "window", "door", "stairs", "ladder", "bridge", "archway", "wall", "pillar", "column", "portico", "building", "house", "gate":
+				el.Subtype = "architecture"
+				if el.SpecificType == "" {
+					el.SpecificType = subTrim
+				}
+			case "sofa", "chair", "table", "bed", "desk", "bench", "stool", "couch", "throne", "bookshelf", "cabinet":
+				el.Subtype = "furniture"
+				if el.SpecificType == "" {
+					el.SpecificType = subTrim
+				}
+			case "tree", "rock", "boulder", "bush", "flower", "plant", "pond", "river", "fire", "campfire", "cliff", "mountain", "grass":
+				el.Subtype = "nature"
+				if el.SpecificType == "" {
+					el.SpecificType = subTrim
+				}
+			case "streetlight", "lamp", "lantern", "chest", "crate", "barrel", "pedestal", "portal", "statue", "sign":
+				el.Subtype = "object"
+				if el.SpecificType == "" {
+					el.SpecificType = subTrim
+				}
+			case "", "circle", "generic":
+				el.Subtype = "object"
+			default:
+				el.Subtype = "object"
+				if el.SpecificType == "" {
+					el.SpecificType = subTrim
+				}
+			}
+		}
+	}
+
+	// Synchronize explicit cameraDistance and depthPlane when either is provided.
+	normPlane := normalizeDepthPlane(el.DepthPlane)
+	if el.CameraDistance != nil {
+		clamped := clampCameraDistance(*el.CameraDistance)
+		el.CameraDistance = &clamped
+		if normPlane == "" {
+			normPlane = depthPlaneFromDistance(clamped)
+		}
+		el.DepthPlane = normPlane
+	} else if normPlane != "" {
+		el.DepthPlane = normPlane
+		d, _ := defaultDistanceForPlane(normPlane)
+		el.CameraDistance = &d
+	} else {
+		el.DepthPlane = ""
+	}
+
+	return el
+}
+
+type resolvedElementDepth struct {
+	planeKey         string
+	planeLabel       string
+	distance         float64
+	hasExplicitDepth bool
+}
+
+func resolveElementDepth(el SceneElementDTO, yNorm float64) resolvedElementDepth {
+	normPlane := normalizeDepthPlane(el.DepthPlane)
+	if el.CameraDistance != nil {
+		dist := clampCameraDistance(*el.CameraDistance)
+		if normPlane == "" {
+			normPlane = depthPlaneFromDistance(dist)
+		}
+		return resolvedElementDepth{
+			planeKey:         normPlane,
+			planeLabel:       depthPlaneDisplayLabel(normPlane),
+			distance:         dist,
+			hasExplicitDepth: true,
+		}
+	}
+	if normPlane != "" {
+		dist, _ := defaultDistanceForPlane(normPlane)
+		return resolvedElementDepth{
+			planeKey:         normPlane,
+			planeLabel:       depthPlaneDisplayLabel(normPlane),
+			distance:         dist,
+			hasExplicitDepth: true,
+		}
+	}
+
+	// Legacy fallback based on vertical placement (yNorm) and optical scale.
+	planeKey := "midground"
+	estDist := 50.0
+	if yNorm > 0.65 || el.Scale > 1.25 {
+		planeKey = "foreground"
+		estDist = 25.0
+		if el.Scale > 1.25 {
+			estDist = clampCameraDistance(30.0 - (el.Scale-1.25)*30.0)
+		}
+	} else if yNorm < 0.35 || (el.Scale > 0 && el.Scale < 0.75) {
+		planeKey = "background"
+		estDist = 75.0
+		if el.Scale > 0 && el.Scale < 0.75 {
+			estDist = clampCameraDistance(70.0 + (0.75-el.Scale)*40.0)
+		}
+	} else {
+		estDist = clampCameraDistance(50.0 + (0.5-yNorm)*25.0)
+		if el.Scale > 0 && el.Scale != 1.0 {
+			estDist = clampCameraDistance(estDist - (el.Scale-1.0)*25.0)
+		}
+	}
+	return resolvedElementDepth{
+		planeKey:         planeKey,
+		planeLabel:       depthPlaneDisplayLabel(planeKey),
+		distance:         estDist,
+		hasExplicitDepth: false,
+	}
+}
+
+func resolvePropDisplayName(el SceneElementDTO) string {
+	specific := strings.TrimSpace(el.SpecificType)
+	label := strings.TrimSpace(el.Label)
+	propType := strings.TrimSpace(el.PropType)
+	category := strings.TrimSpace(el.Subtype)
+
+	if specific != "" {
+		if label != "" && !strings.EqualFold(label, specific) && !isGenericPropLabel(label, category) {
+			return fmt.Sprintf("%s (%s)", specific, label)
+		}
+		return specific
+	}
+	if label != "" && !isGenericPropLabel(label, category) {
+		return label
+	}
+	if propType != "" && !isGenericPropLabel(propType, category) {
+		return propType
+	}
+	if label != "" {
+		return label
+	}
+	return genericPropCategoryFallback(category)
+}
+
+func resolveCharacterDisplayName(el SceneElementDTO) string {
+	if name := strings.TrimSpace(el.Name); name != "" {
+		return name
+	}
+	if label := strings.TrimSpace(el.Label); label != "" {
+		return label
+	}
+	if el.Subtype == "quadruped" || el.SkeletonType == "quadruped" {
+		if sp := strings.TrimSpace(el.Species); sp != "" {
+			return sp
+		}
+		return "Quadruped Creature"
+	}
+	return "Person / Character"
+}
+
 // CompileSceneDirectorManifest converts a structured 2D scene JSON into a spatial composition manifest.
 func (s *CatalogService) CompileSceneDirectorManifest(ctx context.Context, sceneJSON string) (string, error) {
 	if strings.TrimSpace(sceneJSON) == "" || sceneJSON == "{}" {
-		return "Standard composition, eye-level framing, central subject focus.", nil
+		return "Standard composition, eye-level framing, empty canvas (no staged subjects or props).", nil
 	}
 
 	var scene SceneDirectorDTO
@@ -1340,15 +1734,17 @@ func (s *CatalogService) CompileSceneDirectorManifest(ctx context.Context, scene
 		aspectRatio = "16:9 widescreen"
 	}
 
+	// Normalize all elements once up front for consistent lookup, legacy support, and depth resolution.
+	elements := make([]SceneElementDTO, len(scene.Elements))
+	for i, raw := range scene.Elements {
+		elements[i] = normalizeSceneElement(raw)
+	}
+
 	cameraSummary := "Cinematic standard framing, eye-level angle."
 	var subjectLines []string
 	var propLines []string
 	var lightLines []string
 	var noteLines []string
-
-	if strings.TrimSpace(scene.DirectorNote) != "" {
-		noteLines = append(noteLines, scene.DirectorNote)
-	}
 
 	// 1. Index characters to resolve character feature markers (e.g. robotic arm, injured knee)
 	type charRef struct {
@@ -1358,24 +1754,21 @@ func (s *CatalogService) CompileSceneDirectorManifest(ctx context.Context, scene
 		y    float64
 	}
 	var chars []charRef
-	for _, el := range scene.Elements {
+	for _, el := range elements {
 		if el.Type == "character" || el.Type == "silhouette" {
-			name := el.Name
-			if name == "" {
-				name = el.Label
-			}
-			if name == "" {
-				name = "Person / Character"
-			}
-			chars = append(chars, charRef{id: el.ID, name: name, x: el.X, y: el.Y})
+			chars = append(chars, charRef{
+				id:   el.ID,
+				name: resolveCharacterDisplayName(el),
+				x:    el.X,
+				y:    el.Y,
+			})
 		}
 	}
 
-	var charFeatures = make(map[string][]string)
+	charFeatures := make(map[string][]string)
 	var featureLines []string
-	for _, el := range scene.Elements {
-		isFeatureMarker := el.MarkerRole == "character_feature" || el.Subtype == "marker" || (el.MarkerRole != "environment" && strings.TrimSpace(el.TargetBodyPart) != "")
-		if !isFeatureMarker {
+	for _, el := range elements {
+		if !isFeatureMarkerElement(el) {
 			continue
 		}
 
@@ -1429,7 +1822,19 @@ func (s *CatalogService) CompileSceneDirectorManifest(ctx context.Context, scene
 		featureLines = append(featureLines, fmt.Sprintf("- [%s] -> %s (indicated by targeted body marker)", targetCharName, featStr))
 	}
 
-	for _, el := range scene.Elements {
+	type depthEntry struct {
+		name             string
+		planeLabel       string
+		planeKey         string
+		distance         float64
+		hasExplicitDepth bool
+		layer            int
+		order            int
+	}
+	var depthEntries []depthEntry
+	anyExplicitDepth := false
+
+	for idx, el := range elements {
 		xNorm := el.X / width
 		hPos := "Center"
 		if xNorm < 0.35 {
@@ -1439,13 +1844,11 @@ func (s *CatalogService) CompileSceneDirectorManifest(ctx context.Context, scene
 		}
 
 		yNorm := el.Y / height
-		vPos := "Midground"
-		if yNorm > 0.65 || el.Scale > 1.25 {
-			vPos = "Foreground"
-		} else if yNorm < 0.35 || (el.Scale > 0 && el.Scale < 0.75) {
-			vPos = "Background"
+		depthInfo := resolveElementDepth(el, yNorm)
+		if depthInfo.hasExplicitDepth {
+			anyExplicitDepth = true
 		}
-		loc := fmt.Sprintf("%s-%s", vPos, hPos)
+		loc := fmt.Sprintf("%s-%s", depthInfo.planeLabel, hPos)
 
 		switch el.Type {
 		case "camera":
@@ -1460,6 +1863,8 @@ func (s *CatalogService) CompileSceneDirectorManifest(ctx context.Context, scene
 			cameraSummary = fmt.Sprintf("%s angle, %s.", ang, fov)
 
 		case "character", "silhouette":
+			isQuad := el.Subtype == "quadruped" || el.SkeletonType == "quadruped"
+
 			facingDesc := "facing camera forward"
 			switch el.Facing {
 			case "back":
@@ -1484,30 +1889,57 @@ func (s *CatalogService) CompileSceneDirectorManifest(ctx context.Context, scene
 				poseDesc = fmt.Sprintf(", in %s posture", el.PoseName)
 			}
 
-			charName := el.Name
-			if charName == "" {
-				charName = el.Label
-			}
-			if charName == "" {
-				charName = "Person / Character"
-			}
+			charName := resolveCharacterDisplayName(el)
 
 			scaleDesc := ""
-			if el.Scale > 1.25 {
-				scaleDesc = fmt.Sprintf(", camera distance: close foreground / close-up framing (%.1fx optical scale)", el.Scale)
-			} else if el.Scale < 0.75 && el.Scale > 0 {
-				scaleDesc = fmt.Sprintf(", camera distance: distant background framing (%.1fx optical scale)", el.Scale)
-			} else if el.Scale > 0 && el.Scale != 1.0 {
-				scaleDesc = fmt.Sprintf(", camera distance: midground framing (%.1fx optical scale)", el.Scale)
+			if depthInfo.hasExplicitDepth {
+				distText := fmt.Sprintf("distance %.0f/100", depthInfo.distance)
+				if el.Scale > 0 && el.Scale != 1.0 {
+					scaleDesc = fmt.Sprintf(", camera distance: %s (%s, %.1fx optical scale)", depthPlaneFramingPhrase(depthInfo.planeKey), distText, el.Scale)
+				} else {
+					scaleDesc = fmt.Sprintf(", camera distance: %s (%s)", depthPlaneFramingPhrase(depthInfo.planeKey), distText)
+				}
+			} else {
+				if el.Scale > 1.25 {
+					scaleDesc = fmt.Sprintf(", camera distance: close foreground / close-up framing (%.1fx optical scale)", el.Scale)
+				} else if el.Scale < 0.75 && el.Scale > 0 {
+					scaleDesc = fmt.Sprintf(", camera distance: distant background framing (%.1fx optical scale)", el.Scale)
+				} else if el.Scale > 0 && el.Scale != 1.0 {
+					scaleDesc = fmt.Sprintf(", camera distance: midground framing (%.1fx optical scale)", el.Scale)
+				}
 			}
 
 			var charTraits []string
+			if isQuad {
+				if el.Species != "" {
+					charTraits = append(charTraits, "species/creature: "+el.Species+" (quadruped)")
+				} else {
+					charTraits = append(charTraits, "type: quadruped animal/creature")
+				}
+			} else {
+				if el.Gender != "" {
+					charTraits = append(charTraits, "figure/gender: "+el.Gender)
+				}
+			}
+
 			if strings.TrimSpace(el.Age) != "" {
 				charTraits = append(charTraits, "age: "+strings.TrimSpace(el.Age))
 			}
-			if strings.TrimSpace(el.PhysicalHeight) != "" {
-				charTraits = append(charTraits, "physical height/stature: "+strings.TrimSpace(el.PhysicalHeight))
+
+			statureDesc := formatStatureDescription(el.Stature)
+			physHeight := strings.TrimSpace(el.PhysicalHeight)
+			if statureDesc != "" && physHeight != "" {
+				if strings.Contains(strings.ToLower(physHeight), strings.ToLower(el.Stature)) {
+					charTraits = append(charTraits, "physical height/stature: "+physHeight)
+				} else {
+					charTraits = append(charTraits, fmt.Sprintf("physical height/stature: %s (%s)", statureDesc, physHeight))
+				}
+			} else if statureDesc != "" {
+				charTraits = append(charTraits, "physical height/stature: "+statureDesc)
+			} else if physHeight != "" {
+				charTraits = append(charTraits, "physical height/stature: "+physHeight)
 			}
+
 			if strings.TrimSpace(el.Physique) != "" {
 				charTraits = append(charTraits, "body structure/build: "+strings.TrimSpace(el.Physique))
 			}
@@ -1532,17 +1964,12 @@ func (s *CatalogService) CompileSceneDirectorManifest(ctx context.Context, scene
 
 			gazeTarget := strings.TrimSpace(el.LookingAtName)
 			if gazeTarget == "" && el.LookingAtID != "" {
-				for _, other := range scene.Elements {
+				for _, other := range elements {
 					if other.ID == el.LookingAtID {
-						gazeTarget = other.Name
-						if gazeTarget == "" {
-							gazeTarget = other.Label
-						}
-						if gazeTarget == "" {
-							gazeTarget = other.Subtype
-						}
-						if gazeTarget == "" {
-							gazeTarget = other.PropType
+						if other.Type == "prop" {
+							gazeTarget = resolvePropDisplayName(other)
+						} else {
+							gazeTarget = resolveCharacterDisplayName(other)
 						}
 						break
 					}
@@ -1564,27 +1991,59 @@ func (s *CatalogService) CompileSceneDirectorManifest(ctx context.Context, scene
 			subjectLines = append(subjectLines, fmt.Sprintf("- [%s]%s positioned in %s: %s%s%s%s.",
 				charName, traitsDesc, loc, facingDesc, poseDesc, mirrorDesc, scaleDesc))
 
+			depthEntries = append(depthEntries, depthEntry{
+				name:             charName,
+				planeLabel:       depthInfo.planeLabel,
+				planeKey:         depthInfo.planeKey,
+				distance:         depthInfo.distance,
+				hasExplicitDepth: depthInfo.hasExplicitDepth,
+				layer:            el.Layer,
+				order:            idx,
+			})
+
 		case "prop":
-			isFeatureMarker := el.MarkerRole == "character_feature" || el.Subtype == "marker" || (el.MarkerRole != "environment" && strings.TrimSpace(el.TargetBodyPart) != "")
-			if isFeatureMarker {
+			if isFeatureMarkerElement(el) {
 				// Handled as character feature marker, skip environment prop
 				continue
 			}
-			propName := el.Label
-			if propName == "" {
-				propName = el.PropType
-			}
-			if propName == "" {
-				propName = "Prop object"
-			}
+			propName := resolvePropDisplayName(el)
 			desc := strings.TrimSpace(el.Description)
-			if desc == "" {
-				desc = strings.TrimSpace(el.Details)
+			details := strings.TrimSpace(el.Details)
+			if desc != "" && details != "" && !strings.EqualFold(desc, details) {
+				desc = desc + "; " + details
+			} else if desc == "" {
+				desc = details
 			}
-			if desc != "" {
-				propName += fmt.Sprintf(" (%s)", desc)
+			propDisplay := propName
+			if desc != "" && !strings.EqualFold(desc, propName) {
+				propDisplay += fmt.Sprintf(" (%s)", desc)
 			}
-			propLines = append(propLines, fmt.Sprintf("- [%s] located in %s.", propName, loc))
+
+			propDepthSuffix := ""
+			if depthInfo.hasExplicitDepth {
+				distText := fmt.Sprintf("distance %.0f/100", depthInfo.distance)
+				if el.Scale > 0 && el.Scale != 1.0 {
+					propDepthSuffix = fmt.Sprintf(", camera distance: %s (%s, %.1fx optical scale)", depthPlaneFramingPhrase(depthInfo.planeKey), distText, el.Scale)
+				} else {
+					propDepthSuffix = fmt.Sprintf(", camera distance: %s (%s)", depthPlaneFramingPhrase(depthInfo.planeKey), distText)
+				}
+			} else if el.Scale > 1.25 {
+				propDepthSuffix = fmt.Sprintf(", camera distance: close foreground framing (%.1fx optical scale)", el.Scale)
+			} else if el.Scale > 0 && el.Scale < 0.75 {
+				propDepthSuffix = fmt.Sprintf(", camera distance: distant background framing (%.1fx optical scale)", el.Scale)
+			}
+
+			propLines = append(propLines, fmt.Sprintf("- [%s] located in %s%s.", propDisplay, loc, propDepthSuffix))
+
+			depthEntries = append(depthEntries, depthEntry{
+				name:             propName,
+				planeLabel:       depthInfo.planeLabel,
+				planeKey:         depthInfo.planeKey,
+				distance:         depthInfo.distance,
+				hasExplicitDepth: depthInfo.hasExplicitDepth,
+				layer:            el.Layer,
+				order:            idx,
+			})
 
 		case "light":
 			lType := el.LightType
@@ -1629,8 +2088,10 @@ func (s *CatalogService) CompileSceneDirectorManifest(ctx context.Context, scene
 	if len(subjectLines) > 0 {
 		sb.WriteString("Subjects & Characters:\n")
 		sb.WriteString(strings.Join(subjectLines, "\n") + "\n")
+	} else if len(elements) == 0 {
+		sb.WriteString("Subjects & Characters:\n- Empty canvas (no staged characters, creatures, or props placed; focus on environment, framing, and director directives).\n")
 	} else {
-		sb.WriteString("Subjects & Characters:\n- Standard subject composition.\n")
+		sb.WriteString("Subjects & Characters:\n- No characters or creatures placed (prop and environment-focused composition).\n")
 	}
 
 	if len(featureLines) > 0 {
@@ -1641,6 +2102,48 @@ func (s *CatalogService) CompileSceneDirectorManifest(ctx context.Context, scene
 	if len(propLines) > 0 {
 		sb.WriteString("Environment, Props & Staging Elements:\n")
 		sb.WriteString(strings.Join(propLines, "\n") + "\n")
+	}
+
+	if len(depthEntries) >= 2 || (len(depthEntries) == 1 && anyExplicitDepth) {
+		sort.SliceStable(depthEntries, func(i, j int) bool {
+			if math.Abs(depthEntries[i].distance-depthEntries[j].distance) > 0.5 {
+				return depthEntries[i].distance < depthEntries[j].distance
+			}
+			if depthEntries[i].layer != depthEntries[j].layer {
+				return depthEntries[i].layer > depthEntries[j].layer
+			}
+			return depthEntries[i].order < depthEntries[j].order
+		})
+
+		sb.WriteString("Depth & Camera Distance Staging (closest to farthest from camera):\n")
+		if len(depthEntries) == 1 {
+			e := depthEntries[0]
+			sb.WriteString(fmt.Sprintf("- Primary depth placement: [%s] in %s (distance %.0f/100, %s).\n",
+				e.name, e.planeLabel, e.distance, depthPlaneFramingPhrase(e.planeKey)))
+		} else {
+			var chain strings.Builder
+			for i, e := range depthEntries {
+				if i > 0 {
+					prev := depthEntries[i-1]
+					if math.Abs(e.distance-prev.distance) <= 5 && e.planeKey == prev.planeKey {
+						chain.WriteString(" alongside ")
+					} else {
+						chain.WriteString(" in front of ")
+					}
+				}
+				if e.hasExplicitDepth {
+					chain.WriteString(fmt.Sprintf("[%s] (%s, dist %.0f/100)", e.name, e.planeLabel, e.distance))
+				} else {
+					chain.WriteString(fmt.Sprintf("[%s] (%s)", e.name, e.planeLabel))
+				}
+			}
+			sb.WriteString(fmt.Sprintf("- Foreground-to-background order: %s.\n", chain.String()))
+
+			spread := depthEntries[len(depthEntries)-1].distance - depthEntries[0].distance
+			if spread >= 25 {
+				sb.WriteString("- Spatial depth & occlusion cues: Closer foreground elements appear proportionally larger, sharper, and naturally overlap farther background elements behind them with clear photographic depth separation.\n")
+			}
+		}
 	}
 
 	if len(lightLines) > 0 {
@@ -1789,22 +2292,27 @@ const ImageToSceneSystemPrompt = `You are an expert visual scene director and sp
 Your task is to analyze the provided image/photo and deconstruct it into a 2D scene staging composition matching the SceneDirector JSON schema.
 
 Analyze:
-1. Aspect ratio: "16:9", "4:3", "1:1", "9:16", or "21:9" based on image orientation.
-2. Canvas dimensions: canvasWidth=1024, canvasHeight=768 (or 1024x576 for 16:9, 768x1024 for 9:16, 900x900 for 1:1).
+1. Aspect ratio: "16:9", "4:3", "1:1", "9:16", "3:4", or "21:9" based on image orientation.
+2. Canvas dimensions: canvasWidth=1024, canvasHeight=768 (or 1280x720 for 16:9, 720x1280 for 9:16, 900x900 for 1:1).
 3. Environment:
    - environmentType: "indoor" or "outdoor"
    - environment: vivid description of the background and surroundings (e.g., "cyberpunk alley with neon signage", "sunlit modern living room")
    - timeOfDay: "day", "night", "golden hour", "dusk", "foggy morning", etc.
    - perspective: "front" (default) or "side"
-4. Characters / People:
-   For every visible person or major humanoid figure:
+4. Articulated Characters (People) & Quadrupeds (Four-legged Animals / Creatures):
+   For every visible person or humanoid figure:
    - type: "character"
-   - subtype: "male", "female", or "child"
+   - subtype: "person"
+   - skeletonType: "biped"
+   - gender: "male", "female", or "androgynous"
+   - stature: "dwarf", "child", "short", "average", "tall", or "giant" (optional physicalHeight e.g. "175 cm")
    - name: brief descriptive label (e.g. "Protagonist", "Woman in trenchcoat")
    - x, y: center coordinates on canvas (0 to canvasWidth, 0 to canvasHeight)
    - width: default 150 (scaled with character)
    - height: default 270 (scaled with character)
    - scale: 0.6 (distant background) to 1.5 (close foreground). Normal is 1.0.
+   - depthPlane: one of "extreme_foreground", "foreground", "midground", "background", "far_background"
+   - cameraDistance: integer 0 to 100 (0 = closest / extreme close-up, 25 = foreground, 50 = midground, 75 = background, 100 = far horizon)
    - facing: one of "front", "back", "left", "right", "three_quarter_left", "three_quarter_right"
    - poseName: CHOOSE THE CLOSEST MATCH from this list of standard poses:
      "Standing Idle", "Walking / Striding", "Running / Sprint", "Sitting Relaxed",
@@ -1818,12 +2326,29 @@ Analyze:
    - expression: facial expression or mood
    - hair: hair style and color
    - anatomy: body build / posture notes
-5. Props / Objects:
-   For major furniture, vehicles, nature, architectural elements:
+
+   For every visible four-legged animal or quadruped creature:
+   - type: "character"
+   - subtype: "quadruped"
+   - skeletonType: "quadruped"
+   - species: specific animal or creature type in free text (e.g., "dog", "horse", "cat", "wolf", "bear", "stag", "dragon")
+   - name: brief descriptive label (e.g., "Timber Wolf", "Armored Warhorse")
+   - x, y, width (default 220), height (default 150), scale, depthPlane, cameraDistance, facing, details
+5. Generic Function-Based Props / Objects:
+   For major vehicles, architectural structures, furniture, natural terrain, or objects:
    - type: "prop"
-   - subtype: choose from "sofa", "chair", "table", "bed", "car", "tree", "streetlight", "window", "door", "marker", "circle", "generic"
-   - label: concise name (e.g. "Leather Couch", "Sports Car", "Oak Tree")
-   - description: brief details
+   - subtype: choose ONE generic functional category from:
+     "vehicle" (vehicles & mounts),
+     "architecture" (buildings, porticos, arches, doors, windows, stairs, bridges),
+     "furniture" (seating, tables, beds, workbenches),
+     "nature" (trees, rocks, water, terrain, fire),
+     "object" (items, lamps, pedestals, portals, misc props),
+     "marker" (only for targeted anatomical body-feature markers on a character)
+   - specificType: concrete appearance / specific object identity (e.g. "horse-drawn stagecoach", "stone castle portico", "vintage leather sofa", "ancient oak tree", "brass street lantern")
+   - label: concise display name
+   - description: brief material, color, and styling details
+   - depthPlane: "extreme_foreground", "foreground", "midground", "background", or "far_background"
+   - cameraDistance: integer 0 to 100 (0 = closest to camera, 100 = farthest)
    - x, y: center coordinates
    - width, height: approximate proportional bounding size
    - scale: 1.0 default
@@ -1841,8 +2366,8 @@ Output format:
 Return ONLY a valid, parseable JSON object matching this schema. Do not wrap in markdown or include conversational text.
 {
   "aspectRatio": "16:9",
-  "canvasWidth": 1024,
-  "canvasHeight": 576,
+  "canvasWidth": 1280,
+  "canvasHeight": 720,
   "perspective": "front",
   "environmentType": "indoor",
   "environment": "...",
@@ -1996,34 +2521,57 @@ func (s *CatalogService) ImageToScene(ctx context.Context, imageSource, userHint
 		return cleaned, nil, fmt.Errorf("failed to parse generated scene JSON: %w", err)
 	}
 
-	// Validate & sanitize defaults
+	// Validate, normalize into the unified Scene Director schema, and sanitize defaults
 	scene.AspectRatio = targetAspectRatio
 	scene.CanvasWidth = canvasWidth
 	scene.CanvasHeight = canvasHeight
 	if scene.Perspective == "" {
 		scene.Perspective = "front"
 	}
+	if scene.Elements == nil {
+		scene.Elements = []SceneElementDTO{}
+	}
 	for i := range scene.Elements {
-		if scene.Elements[i].ID == "" {
-			scene.Elements[i].ID = fmt.Sprintf("el_%d_%d", time.Now().UnixNano(), i)
+		el := normalizeSceneElement(scene.Elements[i])
+		if el.ID == "" {
+			el.ID = fmt.Sprintf("el_%d_%d", time.Now().UnixNano(), i)
 		}
-		if scene.Elements[i].Type == "character" {
-			if scene.Elements[i].Width <= 0 {
-				scene.Elements[i].Width = 150
+		if el.Type == "character" || el.Type == "silhouette" {
+			isQuad := el.Subtype == "quadruped" || el.SkeletonType == "quadruped"
+			if el.Width <= 0 {
+				if isQuad {
+					el.Width = 220
+				} else {
+					el.Width = 150
+				}
 			}
-			if scene.Elements[i].Height <= 0 {
-				scene.Elements[i].Height = 270
+			if el.Height <= 0 {
+				if isQuad {
+					el.Height = 150
+				} else {
+					el.Height = 270
+				}
 			}
-			if scene.Elements[i].Scale <= 0 {
-				scene.Elements[i].Scale = 1.0
+			if el.Scale <= 0 {
+				el.Scale = 1.0
 			}
-			if scene.Elements[i].Facing == "" {
-				scene.Elements[i].Facing = "front"
+			if el.Facing == "" {
+				el.Facing = "front"
 			}
-			if scene.Elements[i].PoseName == "" {
-				scene.Elements[i].PoseName = "Standing Idle"
+			if !isQuad && el.PoseName == "" {
+				el.PoseName = "Standing Idle"
 			}
 		}
+		if el.Type == "character" || el.Type == "silhouette" || (el.Type == "prop" && !isFeatureMarkerElement(el)) {
+			if el.CameraDistance == nil && el.DepthPlane == "" && canvasHeight > 0 {
+				yNorm := el.Y / canvasHeight
+				resolved := resolveElementDepth(el, yNorm)
+				d := math.Round(resolved.distance)
+				el.CameraDistance = &d
+				el.DepthPlane = resolved.planeKey
+			}
+		}
+		scene.Elements[i] = el
 	}
 
 	reencoded, err := json.Marshal(scene)

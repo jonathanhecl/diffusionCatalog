@@ -967,16 +967,480 @@ func TestImageToScene(t *testing.T) {
 	}
 
 	char := scene.Elements[0]
-	if char.Type != "character" || char.Subtype != "female" || char.PoseName != "Walking / Striding" {
-		t.Errorf("unexpected character element: %+v", char)
+	if char.Type != "character" || char.Subtype != "person" || char.SkeletonType != "biped" || char.Gender != "female" || char.PoseName != "Walking / Striding" {
+		t.Errorf("expected legacy female character to normalize into unified person, got: %+v", char)
 	}
 	if char.ID == "" {
 		t.Errorf("expected auto-generated element ID")
+	}
+	if char.DepthPlane == "" || char.CameraDistance == nil {
+		t.Errorf("expected default depthPlane and cameraDistance to be populated, got plane=%q dist=%v", char.DepthPlane, char.CameraDistance)
+	}
+
+	prop := scene.Elements[1]
+	if prop.Type != "prop" || prop.Subtype != "vehicle" || prop.SpecificType != "car" || prop.Label != "Hovercar" {
+		t.Errorf("expected legacy car prop to normalize into vehicle with specificType 'car', got: %+v", prop)
 	}
 
 	if !strings.Contains(sceneJSON, "Detective") {
 		t.Errorf("expected sceneJSON to contain 'Detective', got %s", sceneJSON)
 	}
+}
+
+func TestSceneDirectorOverhaulManifestAndNormalization(t *testing.T) {
+	ctx := context.Background()
+	tmpDir := t.TempDir()
+	dbPath := filepath.Join(tmpDir, "test_scene_overhaul.db")
+	db, err := sqlite.Open(ctx, dbPath)
+	if err != nil {
+		t.Fatalf("failed to open sqlite db: %v", err)
+	}
+	defer db.Close()
+
+	repo := sqlite.NewRepository(db)
+	mockOllama := &mockOllamaProvider{}
+	catalogSvc := NewCatalogService(filepath.Join(tmpDir, "media"), repo, mockOllama)
+
+	t.Run("empty scene handling in manifest and synthesis", func(t *testing.T) {
+		emptyCases := []struct {
+			name      string
+			sceneJSON string
+			wantSub   string
+		}{
+			{
+				name:      "empty string",
+				sceneJSON: "",
+				wantSub:   "empty canvas",
+			},
+			{
+				name:      "empty json object",
+				sceneJSON: "{}",
+				wantSub:   "empty canvas",
+			},
+			{
+				name:      "zero elements array with environment",
+				sceneJSON: `{"aspectRatio":"16:9","canvasWidth":1280,"canvasHeight":720,"environmentType":"outdoor","environment":"misty alpine valley","timeOfDay":"dawn","directorNote":"Wide establishing landscape shot","elements":[]}`,
+				wantSub:   "Empty canvas",
+			},
+		}
+
+		for _, tc := range emptyCases {
+			t.Run(tc.name, func(t *testing.T) {
+				manifest, err := catalogSvc.CompileSceneDirectorManifest(ctx, tc.sceneJSON)
+				if err != nil {
+					t.Fatalf("CompileSceneDirectorManifest failed: %v", err)
+				}
+				if !strings.Contains(manifest, tc.wantSub) {
+					t.Errorf("expected manifest to contain %q, got:\n%s", tc.wantSub, manifest)
+				}
+				gotManifest, gotPrompt, _, err := catalogSvc.SynthesizeScenePrompt(ctx, tc.sceneJSON, "flux", "", nil, nil, domain.PromptExecutionOverride{}, "")
+				if err != nil {
+					t.Fatalf("SynthesizeScenePrompt on empty scene failed: %v", err)
+				}
+				if gotManifest == "" || gotPrompt == "" {
+					t.Errorf("expected non-empty manifest and prompt for empty scene, got manifest=%q prompt=%q", gotManifest, gotPrompt)
+				}
+			})
+		}
+	})
+
+	t.Run("unified person gender and stature including dwarf and custom stature", func(t *testing.T) {
+		sceneJSON := `{
+			"aspectRatio": "16:9",
+			"canvasWidth": 1280,
+			"canvasHeight": 720,
+			"elements": [
+				{
+					"id": "p1",
+					"type": "character",
+					"subtype": "person",
+					"skeletonType": "biped",
+					"name": "Bram Ironfoot",
+					"gender": "male",
+					"stature": "dwarf",
+					"physicalHeight": "115 cm",
+					"x": 320,
+					"y": 420,
+					"facing": "front",
+					"poseName": "Standing Idle"
+				},
+				{
+					"id": "p2",
+					"type": "character",
+					"subtype": "person",
+					"skeletonType": "humanoid",
+					"name": "Sora",
+					"gender": "androgynous",
+					"stature": "slender towering elven build",
+					"x": 920,
+					"y": 380,
+					"facing": "left"
+				}
+			]
+		}`
+		manifest, err := catalogSvc.CompileSceneDirectorManifest(ctx, sceneJSON)
+		if err != nil {
+			t.Fatalf("CompileSceneDirectorManifest failed: %v", err)
+		}
+		for _, want := range []string{
+			"Bram Ironfoot",
+			"figure/gender: male",
+			"physical height/stature: dwarf / gnome stature (115 cm)",
+			"Sora",
+			"figure/gender: androgynous",
+			"physical height/stature: slender towering elven build",
+		} {
+			if !strings.Contains(manifest, want) {
+				t.Errorf("expected manifest to contain %q, got:\n%s", want, manifest)
+			}
+		}
+	})
+
+	t.Run("unified quadruped with free-text species", func(t *testing.T) {
+		sceneJSON := `{
+			"aspectRatio": "16:9",
+			"canvasWidth": 1280,
+			"canvasHeight": 720,
+			"elements": [
+				{
+					"id": "q1",
+					"type": "character",
+					"subtype": "quadruped",
+					"skeletonType": "quadruped",
+					"species": "armored timber wolf",
+					"name": "Fenrir",
+					"details": "scarred snout, frosted grey fur",
+					"x": 640,
+					"y": 460,
+					"facing": "right"
+				},
+				{
+					"id": "q2",
+					"type": "character",
+					"subtype": "quadruped",
+					"species": "winged obsidian dragon",
+					"x": 960,
+					"y": 260,
+					"facing": "left"
+				}
+			]
+		}`
+		manifest, err := catalogSvc.CompileSceneDirectorManifest(ctx, sceneJSON)
+		if err != nil {
+			t.Fatalf("CompileSceneDirectorManifest failed: %v", err)
+		}
+		for _, want := range []string{
+			"[Fenrir]",
+			"species/creature: armored timber wolf (quadruped)",
+			"[winged obsidian dragon]",
+			"species/creature: winged obsidian dragon (quadruped)",
+		} {
+			if !strings.Contains(manifest, want) {
+				t.Errorf("expected manifest to contain %q, got:\n%s", want, manifest)
+			}
+		}
+	})
+
+	t.Run("functional props prioritize specificType over generic category label", func(t *testing.T) {
+		sceneJSON := `{
+			"aspectRatio": "16:9",
+			"canvasWidth": 1280,
+			"canvasHeight": 720,
+			"elements": [
+				{
+					"id": "pr1",
+					"type": "prop",
+					"subtype": "vehicle",
+					"label": "Vehicle",
+					"specificType": "horse-drawn stagecoach",
+					"description": "weathered mahogany with brass lanterns",
+					"x": 300,
+					"y": 400
+				},
+				{
+					"id": "pr2",
+					"type": "prop",
+					"subtype": "architecture",
+					"label": "Architecture",
+					"specificType": "stone castle portico",
+					"details": "moss-covered Gothic arches",
+					"x": 900,
+					"y": 250
+				},
+				{
+					"id": "pr3",
+					"type": "prop",
+					"subtype": "nature",
+					"x": 600,
+					"y": 300
+				}
+			]
+		}`
+		manifest, err := catalogSvc.CompileSceneDirectorManifest(ctx, sceneJSON)
+		if err != nil {
+			t.Fatalf("CompileSceneDirectorManifest failed: %v", err)
+		}
+		for _, want := range []string{
+			"[horse-drawn stagecoach (weathered mahogany with brass lanterns)]",
+			"[stone castle portico (moss-covered Gothic arches)]",
+			"[Natural Element]",
+		} {
+			if !strings.Contains(manifest, want) {
+				t.Errorf("expected manifest to contain %q, got:\n%s", want, manifest)
+			}
+		}
+		if strings.Contains(manifest, "[Vehicle") || strings.Contains(manifest, "[Architecture") {
+			t.Errorf("expected specificType to take priority over generic category labels, got:\n%s", manifest)
+		}
+	})
+
+	t.Run("camera distance and depth plane spatial compilation including distance zero", func(t *testing.T) {
+		sceneJSON := `{
+			"aspectRatio": "16:9",
+			"canvasWidth": 1280,
+			"canvasHeight": 720,
+			"elements": [
+				{
+					"id": "far-prop",
+					"type": "prop",
+					"subtype": "architecture",
+					"specificType": "stone castle portico",
+					"depthPlane": "far_background",
+					"cameraDistance": 94,
+					"x": 1000,
+					"y": 300,
+					"scale": 0.5
+				},
+				{
+					"id": "mid-wolf",
+					"type": "character",
+					"subtype": "quadruped",
+					"species": "gray wolf",
+					"name": "Gray Wolf",
+					"depthPlane": "midground",
+					"cameraDistance": 50,
+					"x": 640,
+					"y": 400,
+					"scale": 1.0
+				},
+				{
+					"id": "close-hero",
+					"type": "character",
+					"subtype": "person",
+					"gender": "female",
+					"name": "Ranger",
+					"depthPlane": "extreme_foreground",
+					"cameraDistance": 0,
+					"x": 220,
+					"y": 500,
+					"scale": 1.6
+				}
+			]
+		}`
+		manifest, err := catalogSvc.CompileSceneDirectorManifest(ctx, sceneJSON)
+		if err != nil {
+			t.Fatalf("CompileSceneDirectorManifest failed: %v", err)
+		}
+		for _, want := range []string{
+			"Extreme Foreground-Left",
+			"extreme foreground / close-up near lens (distance 0/100, 1.6x optical scale)",
+			"Midground-Center",
+			"midground / medium camera distance (distance 50/100)",
+			"Far Background-Right",
+			"far background / distant horizon (distance 94/100, 0.5x optical scale)",
+			"Depth & Camera Distance Staging (closest to farthest from camera):",
+			"[Ranger] (Extreme Foreground, dist 0/100) in front of [Gray Wolf] (Midground, dist 50/100) in front of [stone castle portico] (Far Background, dist 94/100)",
+			"Spatial depth & occlusion cues:",
+		} {
+			if !strings.Contains(manifest, want) {
+				t.Errorf("expected manifest to contain %q, got:\n%s", want, manifest)
+			}
+		}
+	})
+
+	t.Run("legacy subtype backward compatibility table", func(t *testing.T) {
+		cases := []struct {
+			name             string
+			input            SceneElementDTO
+			wantSubtype      string
+			wantSkeletonType string
+			wantGender       string
+			wantStature      string
+			wantSpecies      string
+			wantSpecificType string
+		}{
+			{
+				name:             "legacy male",
+				input:            SceneElementDTO{Type: "character", Subtype: "male"},
+				wantSubtype:      "person",
+				wantSkeletonType: "biped",
+				wantGender:       "male",
+			},
+			{
+				name:             "legacy female",
+				input:            SceneElementDTO{Type: "character", Subtype: "female"},
+				wantSubtype:      "person",
+				wantSkeletonType: "biped",
+				wantGender:       "female",
+			},
+			{
+				name:             "legacy child",
+				input:            SceneElementDTO{Type: "character", Subtype: "child"},
+				wantSubtype:      "person",
+				wantSkeletonType: "biped",
+				wantStature:      "child",
+			},
+			{
+				name:             "legacy dog",
+				input:            SceneElementDTO{Type: "character", Subtype: "dog"},
+				wantSubtype:      "quadruped",
+				wantSkeletonType: "quadruped",
+				wantSpecies:      "dog",
+			},
+			{
+				name:             "legacy horse",
+				input:            SceneElementDTO{Type: "character", Subtype: "horse"},
+				wantSubtype:      "quadruped",
+				wantSkeletonType: "quadruped",
+				wantSpecies:      "horse",
+			},
+			{
+				name:             "legacy cat",
+				input:            SceneElementDTO{Type: "character", Subtype: "cat"},
+				wantSubtype:      "quadruped",
+				wantSkeletonType: "quadruped",
+				wantSpecies:      "cat",
+			},
+			{
+				name:             "legacy car prop",
+				input:            SceneElementDTO{Type: "prop", Subtype: "car"},
+				wantSubtype:      "vehicle",
+				wantSpecificType: "car",
+			},
+			{
+				name:             "legacy sofa prop",
+				input:            SceneElementDTO{Type: "prop", Subtype: "sofa"},
+				wantSubtype:      "furniture",
+				wantSpecificType: "sofa",
+			},
+			{
+				name:             "legacy door prop",
+				input:            SceneElementDTO{Type: "prop", Subtype: "door"},
+				wantSubtype:      "architecture",
+				wantSpecificType: "door",
+			},
+			{
+				name:             "legacy tree prop",
+				input:            SceneElementDTO{Type: "prop", Subtype: "tree"},
+				wantSubtype:      "nature",
+				wantSpecificType: "tree",
+			},
+			{
+				name:             "legacy streetlight prop",
+				input:            SceneElementDTO{Type: "prop", Subtype: "streetlight"},
+				wantSubtype:      "object",
+				wantSpecificType: "streetlight",
+			},
+			{
+				name:             "legacy generic prop omits generic specificType",
+				input:            SceneElementDTO{Type: "prop", Subtype: "generic"},
+				wantSubtype:      "object",
+				wantSpecificType: "",
+			},
+		}
+
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				got := normalizeSceneElement(tc.input)
+				if got.Subtype != tc.wantSubtype {
+					t.Errorf("Subtype = %q, want %q", got.Subtype, tc.wantSubtype)
+				}
+				if got.SkeletonType != tc.wantSkeletonType {
+					t.Errorf("SkeletonType = %q, want %q", got.SkeletonType, tc.wantSkeletonType)
+				}
+				if got.Gender != tc.wantGender {
+					t.Errorf("Gender = %q, want %q", got.Gender, tc.wantGender)
+				}
+				if got.Stature != tc.wantStature {
+					t.Errorf("Stature = %q, want %q", got.Stature, tc.wantStature)
+				}
+				if got.Species != tc.wantSpecies {
+					t.Errorf("Species = %q, want %q", got.Species, tc.wantSpecies)
+				}
+				if got.SpecificType != tc.wantSpecificType {
+					t.Errorf("SpecificType = %q, want %q", got.SpecificType, tc.wantSpecificType)
+				}
+			})
+		}
+	})
+
+	t.Run("ImageToScene preserves unified schema and cameraDistance zero", func(t *testing.T) {
+		mockOllama.analyzeResponse = `{
+			"aspectRatio": "16:9",
+			"canvasWidth": 1280,
+			"canvasHeight": 720,
+			"elements": [
+				{
+					"type": "character",
+					"subtype": "person",
+					"skeletonType": "biped",
+					"gender": "male",
+					"stature": "dwarf",
+					"name": "Blacksmith",
+					"depthPlane": "extreme_foreground",
+					"cameraDistance": 0,
+					"x": 260,
+					"y": 480
+				},
+				{
+					"type": "character",
+					"subtype": "quadruped",
+					"species": "draft horse",
+					"name": "Draft Horse",
+					"cameraDistance": 52,
+					"x": 700,
+					"y": 420
+				},
+				{
+					"type": "prop",
+					"subtype": "architecture",
+					"specificType": "stone castle portico",
+					"depthPlane": "far_background",
+					"x": 980,
+					"y": 240
+				}
+			]
+		}`
+		dummyImage := "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+		rawJSON, scene, err := catalogSvc.ImageToScene(ctx, dummyImage, "", "16:9", 1280, 720, domain.PromptExecutionOverride{})
+		if err != nil {
+			t.Fatalf("ImageToScene failed: %v", err)
+		}
+		if len(scene.Elements) != 3 {
+			t.Fatalf("expected 3 elements, got %d", len(scene.Elements))
+		}
+		p := scene.Elements[0]
+		if p.Subtype != "person" || p.Gender != "male" || p.Stature != "dwarf" || p.CameraDistance == nil || *p.CameraDistance != 0 || p.DepthPlane != "extreme_foreground" {
+			t.Errorf("unexpected person element: %+v", p)
+		}
+		if !strings.Contains(rawJSON, `"cameraDistance":0`) {
+			t.Errorf("expected re-encoded JSON to preserve cameraDistance:0, got: %s", rawJSON)
+		}
+		q := scene.Elements[1]
+		if q.Subtype != "quadruped" || q.SkeletonType != "quadruped" || q.Species != "draft horse" || q.DepthPlane != "midground" {
+			t.Errorf("unexpected quadruped element: %+v", q)
+		}
+		pr := scene.Elements[2]
+		if pr.Subtype != "architecture" || pr.SpecificType != "stone castle portico" || pr.DepthPlane != "far_background" || pr.CameraDistance == nil || *pr.CameraDistance != 92 {
+			t.Errorf("unexpected prop element: %+v", pr)
+		}
+
+		for _, promptToken := range []string{`"person"`, `"quadruped"`, `"vehicle"`, `"architecture"`, `"furniture"`, `"nature"`, `"object"`, `specificType`, `depthPlane`, `cameraDistance`} {
+			if !strings.Contains(ImageToSceneSystemPrompt, promptToken) {
+				t.Errorf("expected ImageToSceneSystemPrompt to document %s", promptToken)
+			}
+		}
+	})
 }
 
 func TestKnowledgeSnippetCRUDAndPromptInjection(t *testing.T) {

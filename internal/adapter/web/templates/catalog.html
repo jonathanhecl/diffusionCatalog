@@ -1572,24 +1572,14 @@
                 <span>ARTICULATED CHARACTERS</span>
                 <span class="badge-chip" style="font-size:9px;">100% Posed</span>
               </div>
-              <div style="display:grid;grid-template-columns: 1fr 1fr 1fr; gap:6px; margin-bottom:8px;">
-                <button type="button" class="palette-item btn-ghost" data-type="character" data-subtype="male" 
-                        style="display:flex;flex-direction:column;align-items:center;padding:8px 4px;text-align:center;background:var(--bg-input);" 
-                        title="Add articulated male character with posing skeleton">
-                  <span style="font-size:20px;line-height:1;">&#128104;</span>
-                  <span style="font-size:11px;font-weight:600;margin-top:3px;color:var(--text-main);">Male</span>
-                </button>
-                <button type="button" class="palette-item btn-ghost" data-type="character" data-subtype="female" 
-                        style="display:flex;flex-direction:column;align-items:center;padding:8px 4px;text-align:center;background:var(--bg-input);" 
-                        title="Add articulated female character with posing skeleton">
-                  <span style="font-size:20px;line-height:1;">&#128105;</span>
-                  <span style="font-size:11px;font-weight:600;margin-top:3px;color:var(--text-main);">Female</span>
-                </button>
-                <button type="button" class="palette-item btn-ghost" data-type="character" data-subtype="child" 
-                        style="display:flex;flex-direction:column;align-items:center;padding:8px 4px;text-align:center;background:var(--bg-input);" 
-                        title="Add articulated child character with posing skeleton">
-                  <span style="font-size:20px;line-height:1;">&#129491;</span>
-                  <span style="font-size:11px;font-weight:600;margin-top:3px;color:var(--text-main);">Child</span>
+              <div style="display:flex;flex-direction:column;gap:6px;margin-bottom:10px;">
+                <button type="button" class="palette-item director-palette-card" data-type="character" data-subtype="person"
+                        title="Add articulated person with posing skeleton (configure gender and stature in Character Attributes)">
+                  <span style="font-size:21px;line-height:1;">&#129489;</span>
+                  <div>
+                    <div class="director-palette-card-title">Person</div>
+                    <div class="director-palette-card-sub">Gender &amp; stature in inspector</div>
+                  </div>
                 </button>
               </div>
 
@@ -1598,24 +1588,14 @@
                 <span>QUADRUPEDS</span>
                 <span class="badge-chip" style="font-size:9px;">Animal Rig</span>
               </div>
-              <div style="display:grid;grid-template-columns: 1fr 1fr 1fr; gap:6px;">
-                <button type="button" class="palette-item btn-ghost" data-type="character" data-subtype="dog" 
-                        style="display:flex;flex-direction:column;align-items:center;padding:8px 4px;text-align:center;background:var(--bg-input);" 
-                        title="Add articulated dog with 4-legged quadruped skeleton">
-                  <span style="font-size:20px;line-height:1;">&#128021;</span>
-                  <span style="font-size:11px;font-weight:600;margin-top:3px;color:var(--text-main);">Dog</span>
-                </button>
-                <button type="button" class="palette-item btn-ghost" data-type="character" data-subtype="horse" 
-                        style="display:flex;flex-direction:column;align-items:center;padding:8px 4px;text-align:center;background:var(--bg-input);" 
-                        title="Add articulated horse with 4-legged quadruped skeleton">
-                  <span style="font-size:20px;line-height:1;">&#128052;</span>
-                  <span style="font-size:11px;font-weight:600;margin-top:3px;color:var(--text-main);">Horse</span>
-                </button>
-                <button type="button" class="palette-item btn-ghost" data-type="character" data-subtype="cat" 
-                        style="display:flex;flex-direction:column;align-items:center;padding:8px 4px;text-align:center;background:var(--bg-input);" 
-                        title="Add articulated cat with 4-legged quadruped skeleton">
-                  <span style="font-size:20px;line-height:1;">&#128008;</span>
-                  <span style="font-size:11px;font-weight:600;margin-top:3px;color:var(--text-main);">Cat</span>
+              <div style="display:flex;flex-direction:column;gap:6px;">
+                <button type="button" class="palette-item director-palette-card" data-type="character" data-subtype="quadruped"
+                        title="Add articulated 4-legged quadruped (choose or type species in Character Attributes)">
+                  <span style="font-size:21px;line-height:1;">&#128062;</span>
+                  <div>
+                    <div class="director-palette-card-title">Quadruped</div>
+                    <div class="director-palette-card-sub">Dog, horse, wolf, dragon...</div>
+                  </div>
                 </button>
               </div>
             </div>
@@ -1749,49 +1729,32 @@
             </div>
 
             <div>
-              <div class="facet-title" style="margin-bottom:8px;font-size:10.5px;color:var(--text-secondary);">
-                <span>PROPS &amp; FURNITURE</span>
+              <div class="facet-title" style="margin-bottom:8px;font-size:10.5px;color:var(--text-secondary);display:flex;justify-content:space-between;align-items:center;">
+                <span>PROPS &amp; STAGING</span>
+                <span class="badge-chip" style="font-size:9px;">By Function</span>
               </div>
               <div style="display:grid;grid-template-columns: 1fr 1fr; gap:6px;">
-                <button type="button" class="palette-item btn-ghost" data-type="prop" data-subtype="marker" style="padding:7px 4px;font-size:11px;display:flex;align-items:center;gap:6px;background:var(--bg-input);" title="Anatomical marker to highlight details on character (robotic arm, scar, bandage...)">
+                <button type="button" class="palette-item btn-ghost" data-type="prop" data-subtype="vehicle" style="padding:7px 5px;font-size:10.5px;display:flex;align-items:center;gap:5px;background:var(--bg-input);" title="Generic vehicle or mount — specify stagecoach, vintage car, carriage, starfighter, sailboat in inspector">
+                  <span>&#128664;</span> Vehicle / Mount
+                </button>
+                <button type="button" class="palette-item btn-ghost" data-type="prop" data-subtype="architecture" style="padding:7px 5px;font-size:10.5px;display:flex;align-items:center;gap:5px;background:var(--bg-input);" title="Architectural structure — specify castle portico, archway, bridge, doorway, stairs in inspector">
+                  <span>&#127963;</span> Architecture
+                </button>
+                <button type="button" class="palette-item btn-ghost" data-type="prop" data-subtype="furniture" style="padding:7px 5px;font-size:10.5px;display:flex;align-items:center;gap:5px;background:var(--bg-input);" title="Furniture or seating — specify sofa, throne, table, bed, tavern counter in inspector">
+                  <span>&#129681;</span> Furniture
+                </button>
+                <button type="button" class="palette-item btn-ghost" data-type="prop" data-subtype="nature" style="padding:7px 5px;font-size:10.5px;display:flex;align-items:center;gap:5px;background:var(--bg-input);" title="Natural element or terrain — specify oak tree, boulders, waterfall, campfire in inspector">
+                  <span>&#127795;</span> Nature / Terrain
+                </button>
+                <button type="button" class="palette-item btn-ghost" data-type="prop" data-subtype="object" style="padding:7px 5px;font-size:10.5px;display:flex;align-items:center;gap:5px;background:var(--bg-input);" title="General object or focal item — specify magic portal, streetlamp, chest, pedestal in inspector">
+                  <span>&#128230;</span> Object / Item
+                </button>
+                <button type="button" class="palette-item btn-ghost" data-type="prop" data-subtype="marker" style="padding:7px 5px;font-size:10.5px;display:flex;align-items:center;gap:5px;background:var(--bg-input);" title="Anatomical marker to highlight details on a character (robotic arm, scar, bandage...)">
                   <span>&#127919;</span> Body Feature
                 </button>
-                <button type="button" class="palette-item btn-ghost" data-type="prop" data-subtype="circle" style="padding:7px 4px;font-size:11px;display:flex;align-items:center;gap:6px;background:var(--bg-input);" title="Customizable generic circular prop (portal, fire, pond, pedestal...)">
-                  <span>&#9898;</span> Generic Circle
-                </button>
-                <button type="button" class="palette-item btn-ghost" data-type="prop" data-subtype="sofa" style="padding:7px 4px;font-size:11px;display:flex;align-items:center;gap:6px;">
-                  <span>&#128715;</span> Sofa
-                </button>
-                <button type="button" class="palette-item btn-ghost" data-type="prop" data-subtype="chair" style="padding:7px 4px;font-size:11px;display:flex;align-items:center;gap:6px;">
-                  <span>&#129681;</span> Chair
-                </button>
-                <button type="button" class="palette-item btn-ghost" data-type="prop" data-subtype="table" style="padding:7px 4px;font-size:11px;display:flex;align-items:center;gap:6px;">
-                  <span>&#129701;</span> Table / Desk
-                </button>
-                <button type="button" class="palette-item btn-ghost" data-type="prop" data-subtype="bed" style="padding:7px 4px;font-size:11px;display:flex;align-items:center;gap:6px;">
-                  <span>&#128716;</span> Bed
-                </button>
-                <button type="button" class="palette-item btn-ghost" data-type="prop" data-subtype="car" style="padding:7px 4px;font-size:11px;display:flex;align-items:center;gap:6px;">
-                  <span>&#128663;</span> Car
-                </button>
-                <button type="button" class="palette-item btn-ghost" data-type="prop" data-subtype="tree" style="padding:7px 4px;font-size:11px;display:flex;align-items:center;gap:6px;">
-                  <span>&#127795;</span> Tree
-                </button>
-                <button type="button" class="palette-item btn-ghost" data-type="prop" data-subtype="streetlight" style="padding:7px 4px;font-size:11px;display:flex;align-items:center;gap:6px;">
-                  <span>&#127982;</span> Streetlight
-                </button>
-                <button type="button" class="palette-item btn-ghost" data-type="prop" data-subtype="window" style="padding:7px 4px;font-size:11px;display:flex;align-items:center;gap:6px;">
-                  <span>&#129687;</span> Window
-                </button>
-                <button type="button" class="palette-item btn-ghost" data-type="prop" data-subtype="door" style="padding:7px 4px;font-size:11px;display:flex;align-items:center;gap:6px;">
-                  <span>&#128682;</span> Doorway
-                </button>
-                <button type="button" class="palette-item btn-ghost" data-type="prop" data-subtype="ladder" style="padding:7px 4px;font-size:11px;display:flex;align-items:center;gap:6px;">
-                  <span>&#129692;</span> Ladder
-                </button>
-                <button type="button" class="palette-item btn-ghost" data-type="prop" data-subtype="stairs" style="padding:7px 4px;font-size:11px;display:flex;align-items:center;gap:6px;">
-                  <span>&#129692;</span> Stairs
-                </button>
+              </div>
+              <div style="font-size:9.5px;color:var(--text-dim);margin-top:5px;line-height:1.3;">
+                Pick a functional category, then define its exact appearance in the inspector.
               </div>
             </div>
 
@@ -1830,13 +1793,13 @@
               <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;">
                 <div style="display:flex;align-items:center;gap:8px;">
                   <span style="font-size:10.5px;font-weight:600;color:var(--text-secondary);letter-spacing:0.04em;display:flex;align-items:center;gap:5px;">
-                    <span>🏛️ ENTORNO, AMBIENTE &amp; SITUACIÓN</span>
+                    <span>&#127963; ENVIRONMENT, SETTING &amp; ATMOSPHERE</span>
                   </span>
                   <!-- Indoor / Outdoor Switcher Pills -->
                   <div style="display:inline-flex;background:var(--bg-input);border:1px solid var(--border-navy);border-radius:6px;padding:2px;gap:2px;">
-                    <button type="button" class="env-type-btn active" data-env-type="any" style="padding:2px 8px;font-size:10px;font-weight:600;border:none;border-radius:4px;background:var(--bg-elevated);color:var(--text-main);cursor:pointer;">🌐 Todos</button>
-                    <button type="button" class="env-type-btn" data-env-type="indoor" style="padding:2px 8px;font-size:10px;font-weight:600;border:none;border-radius:4px;background:transparent;color:var(--text-muted);cursor:pointer;">🏢 Indoor</button>
-                    <button type="button" class="env-type-btn" data-env-type="outdoor" style="padding:2px 8px;font-size:10px;font-weight:600;border:none;border-radius:4px;background:transparent;color:var(--text-muted);cursor:pointer;">🌲 Outdoor</button>
+                    <button type="button" class="env-type-btn active" data-env-type="any" style="padding:2px 8px;font-size:10px;font-weight:600;border:none;border-radius:4px;background:var(--bg-elevated);color:var(--text-main);cursor:pointer;">&#127760; All</button>
+                    <button type="button" class="env-type-btn" data-env-type="indoor" style="padding:2px 8px;font-size:10px;font-weight:600;border:none;border-radius:4px;background:transparent;color:var(--text-muted);cursor:pointer;">&#127970; Indoor</button>
+                    <button type="button" class="env-type-btn" data-env-type="outdoor" style="padding:2px 8px;font-size:10px;font-weight:600;border:none;border-radius:4px;background:transparent;color:var(--text-muted);cursor:pointer;">&#127794; Outdoor</button>
                   </div>
                 </div>
                 <div style="display:flex;align-items:center;gap:6px;">
@@ -1931,21 +1894,21 @@
                       <option value="dramatic golden hour sunset, warm fiery orange-gold glow, backlighting, long dramatic shadows">✨ Golden Hour / Sunset Glow</option>
                       <option value="early dawn twilight, cool misty morning atmosphere, gentle pale horizon light">🌅 Dawn Twilight</option>
                       <option value="deep cinematic night, cool blue moonlight, soft shadows, ambient night glow">🌙 Deep Night &amp; Moonlight</option>
-                      <option value="cinematic blue hour dusk, deep sapphire sky, glowing artificial city streetlights">🌌 Blue Hour / Crepúsculo Azul</option>
+                      <option value="cinematic blue hour dusk, deep sapphire sky, glowing artificial city streetlights">&#127756; Blue Hour Dusk</option>
                     </optgroup>
-                    <optgroup label="Clima &amp; Atmósfera">
-                      <option value="soft diffused overcast lighting, cinematic moody fog, gentle desaturated tones">☁️ Día Nublado / Overcast &amp; Fog</option>
-                      <option value="dark rainy night with vibrant neon reflections on wet asphalt pavement">🌧️ Noche Neón / Cyberpunk Rain</option>
-                      <option value="dramatic stormy thunderstorm sky with distant lightning flashes and dark clouds">⚡ Tormenta Eléctrica / Stormy</option>
+                    <optgroup label="Weather &amp; Atmosphere">
+                      <option value="soft diffused overcast lighting, cinematic moody fog, gentle desaturated tones">&#9729;&#65039; Overcast &amp; Fog</option>
+                      <option value="dark rainy night with vibrant neon reflections on wet asphalt pavement">&#127783;&#65039; Rainy Neon Night</option>
+                      <option value="dramatic stormy thunderstorm sky with distant lightning flashes and dark clouds">&#9889; Stormy &amp; Lightning</option>
                     </optgroup>
                   </select>
                   <!-- Quick Time of Day Pills -->
                   <div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:4px;">
-                    <button type="button" class="btn-ghost quick-time-btn" data-time="bright natural daylight, clear sky, crisp illumination" style="padding:1px 5px;font-size:9.5px;" title="Día brillante">☀️ Día</button>
-                    <button type="button" class="btn-ghost quick-time-btn" data-time="warm late afternoon sun, long angled shadows, rich amber illumination" style="padding:1px 5px;font-size:9.5px;" title="Tarde">🌇 Tarde</button>
-                    <button type="button" class="btn-ghost quick-time-btn" data-time="dramatic golden hour sunset, warm fiery orange-gold glow, backlighting, long dramatic shadows" style="padding:1px 5px;font-size:9.5px;color:#fbbf24;border-color:rgba(251,191,36,0.4);" title="Golden Hour">✨ Golden Hour</button>
-                    <button type="button" class="btn-ghost quick-time-btn" data-time="early dawn twilight, cool misty morning atmosphere, gentle pale horizon light" style="padding:1px 5px;font-size:9.5px;" title="Madrugada">🌅 Madrugada</button>
-                    <button type="button" class="btn-ghost quick-time-btn" data-time="deep cinematic night, cool blue moonlight, soft shadows, ambient night glow" style="padding:1px 5px;font-size:9.5px;" title="Noche">🌙 Noche</button>
+                    <button type="button" class="btn-ghost quick-time-btn" data-time="bright natural daylight, clear sky, crisp illumination" style="padding:1px 5px;font-size:9.5px;" title="Bright daylight">&#9728;&#65039; Day</button>
+                    <button type="button" class="btn-ghost quick-time-btn" data-time="warm late afternoon sun, long angled shadows, rich amber illumination" style="padding:1px 5px;font-size:9.5px;" title="Late afternoon">&#127751; Afternoon</button>
+                    <button type="button" class="btn-ghost quick-time-btn" data-time="dramatic golden hour sunset, warm fiery orange-gold glow, backlighting, long dramatic shadows" style="padding:1px 5px;font-size:9.5px;color:#fbbf24;border-color:rgba(251,191,36,0.4);" title="Golden Hour">&#10024; Golden Hour</button>
+                    <button type="button" class="btn-ghost quick-time-btn" data-time="early dawn twilight, cool misty morning atmosphere, gentle pale horizon light" style="padding:1px 5px;font-size:9.5px;" title="Early dawn">&#127749; Dawn</button>
+                    <button type="button" class="btn-ghost quick-time-btn" data-time="deep cinematic night, cool blue moonlight, soft shadows, ambient night glow" style="padding:1px 5px;font-size:9.5px;" title="Deep night">&#127769; Night</button>
                   </div>
                 </div>
               </div>
@@ -1985,21 +1948,24 @@
                   </marker>
                 </defs>
 
-                <!-- Background Layer: Grid & Horizon Lines -->
-                <rect width="1280" height="720" fill="url(#gridGrad)" />
-                <rect width="1280" height="720" fill="url(#canvasGrid)" />
+                <!-- Background Layer: Grid & Horizon Lines (dynamically sized to canvas viewBox) -->
+                <rect id="canvasBgGradRect" width="1024" height="768" fill="url(#gridGrad)" />
+                <rect id="canvasBgGridRect" width="1024" height="768" fill="url(#canvasGrid)" />
 
                 <!-- Spatial Depth Zones & Perspective Horizon Line -->
-                <line x1="0" y1="280" x2="1280" y2="280" stroke="#32323a" stroke-dasharray="4,6" stroke-width="1.2" opacity="0.7" />
-                <text x="20" y="272" fill="#71717a" font-size="11" font-weight="600" opacity="0.85">&#9650; BACKGROUND / HORIZON</text>
+                <line id="canvasHorizonLine" x1="0" y1="260" x2="1024" y2="260" stroke="#32323a" stroke-dasharray="4,6" stroke-width="1.2" opacity="0.7" />
+                <text id="canvasHorizonText" x="18" y="252" fill="#71717a" font-size="10.5" font-weight="600" opacity="0.85">&#9650; BACKGROUND / HORIZON</text>
 
-                <line x1="0" y1="480" x2="1280" y2="480" stroke="#32323a" stroke-dasharray="4,6" stroke-width="1.2" opacity="0.55" />
-                <text x="20" y="472" fill="#71717a" font-size="11" font-weight="600" opacity="0.85">&#9654; MIDGROUND</text>
-                <text x="20" y="700" fill="#71717a" font-size="11" font-weight="600" opacity="0.85">&#9660; FOREGROUND / CLOSE TO CAMERA</text>
+                <line id="canvasMidgroundLine" x1="0" y1="500" x2="1024" y2="500" stroke="#32323a" stroke-dasharray="4,6" stroke-width="1.2" opacity="0.55" />
+                <text id="canvasMidgroundText" x="18" y="492" fill="#71717a" font-size="10.5" font-weight="600" opacity="0.85">&#9654; MIDGROUND</text>
+                <text id="canvasForegroundText" x="18" y="746" fill="#71717a" font-size="10.5" font-weight="600" opacity="0.85">&#9660; FOREGROUND / CLOSE TO CAMERA</text>
 
                 <!-- Quadrant Rule-of-Thirds Guides -->
-                <line x1="426" y1="0" x2="426" y2="720" stroke="#27272e" stroke-dasharray="2,6" stroke-width="0.8" opacity="0.6" />
-                <line x1="854" y1="0" x2="854" y2="720" stroke="#27272e" stroke-dasharray="2,6" stroke-width="0.8" opacity="0.6" />
+                <line id="canvasThirdsLine1" x1="341" y1="0" x2="341" y2="768" stroke="#27272e" stroke-dasharray="2,6" stroke-width="0.8" opacity="0.6" />
+                <line id="canvasThirdsLine2" x1="683" y1="0" x2="683" y2="768" stroke="#27272e" stroke-dasharray="2,6" stroke-width="0.8" opacity="0.6" />
+
+                <!-- Empty Canvas Hint Overlay (hidden automatically when elements exist; excluded from PNG export) -->
+                <g id="emptyCanvasHint"></g>
 
                 <!-- Elements Dynamic Render Group -->
                 <g id="elementsGroup"></g>
@@ -2103,12 +2069,12 @@
                   <span style="font-size:11.5px;font-weight:600;color:#6ee7b7;display:flex;align-items:center;gap:6px;">
                     <span>&#10024; COMPILED DIFFUSION PROMPT</span>
                   </span>
-                  <span id="directorPromptTargetBadge" style="font-size:10px;background:rgba(16,185,129,0.12);border:1px solid rgba(16,185,129,0.35);color:#a7f3d0;padding:1px 7px;border-radius:4px;font-weight:600;">{{if .SelectedComposition}}{{.SelectedComposition.TargetProfileSlug}}{{else}}Diffusion Staging Result{{end}}</span>
+                  <span id="directorPromptTargetBadge" style="font-size:10px;background:rgba(16,185,129,0.12);border:1px solid rgba(16,185,129,0.35);color:#a7f3d0;padding:1px 7px;border-radius:4px;font-weight:600;">{{if .AITargetProfile}}{{.AITargetProfile}}{{else}}Diffusion Staging Result{{end}}</span>
                   <span id="directorPromptDurationBadge" style="display:none;background:rgba(16,185,129,0.12);border:1px solid rgba(16,185,129,0.35);padding:1px 6px;border-radius:4px;color:#34d399;font-size:10.5px;font-weight:600;"></span>
                 </div>
                 <div style="display:flex;align-items:center;gap:6px;">
                   <button type="button" id="btnCopyPrompt" class="btn-ghost" style="padding:4px 10px;font-size:11px;color:#a7f3d0;border-color:rgba(52,211,153,0.4);cursor:pointer;" title="Copy to clipboard">&#128203; Copy Prompt</button>
-                  <a id="btnSendToRemix" href="/?tab=studio{{if .SelectedComposition}}&concept={{.SelectedComposition.PromptOutput}}&target_profile={{.SelectedComposition.TargetProfileSlug}}{{end}}" class="btn-ghost" style="padding:4px 10px;font-size:11px;" title="Open in Prompt Studio &amp; Remix">&#10024; Send to Prompt Studio</a>
+                  <a id="btnSendToRemix" href="/?tab=studio{{if .SelectedComposition}}&concept={{.SelectedComposition.PromptOutput}}{{if $.AITargetProfile}}&target_profile={{$.AITargetProfile}}{{end}}{{end}}" class="btn-ghost" style="padding:4px 10px;font-size:11px;" title="Open in Prompt Studio &amp; Remix">&#10024; Send to Prompt Studio</a>
                 </div>
               </div>
               <textarea id="directorPromptOutput" rows="5" readonly 
@@ -2147,14 +2113,44 @@
 
               <!-- Transform & Staging Box -->
               <div style="display:flex;flex-direction:column;gap:8px;background:var(--bg-input);border:1px solid var(--border-navy);border-radius:6px;padding:8px 10px;">
-                <!-- Distance / Scale Slider -->
-                <div>
-                  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:3px;">
-                    <span style="font-size:11px;color:var(--text-muted);font-weight:600;" title="Camera distance / Optical framing in scene">Distance / Scale:</span>
+                <!-- Camera Distance & Depth Plane Control -->
+                <div id="depthControlGroup" style="display:flex;flex-direction:column;gap:5px;">
+                  <div style="display:flex;justify-content:space-between;align-items:center;">
+                    <span style="font-size:11px;color:var(--text-main);font-weight:600;" title="Position element closer to or farther from the camera (controls depth sorting, atmospheric cue, and spatial prompt)">Camera Distance / Depth:</span>
                     <div style="display:flex;align-items:center;gap:4px;">
-                      <span id="propScaleVal" style="font-size:11px;font-weight:600;color:var(--text-main);">1.00x</span>
-                      <span id="propFramingBadge" class="badge-chip" style="font-size:9.5px;font-weight:600;" title="Camera framing / Depth tier">Midground</span>
+                      <span id="depthDistanceVal" style="font-size:10px;font-weight:600;color:var(--text-muted);font-family:monospace;">50</span>
+                      <span id="propFramingBadge" class="badge-chip" style="font-size:9.5px;font-weight:600;" title="Active camera depth plane">Midground</span>
                     </div>
+                  </div>
+                  <!-- 5 Depth Plane Quick Presets -->
+                  <div class="director-pill-group" style="grid-template-columns:repeat(5, 1fr);" id="depthPlaneGroup">
+                    <button type="button" class="director-pill-btn depth-plane-btn" data-depth-plane="extreme_foreground" title="Extreme Foreground / Close-Up (closest to camera, renders in front)">Close-Up</button>
+                    <button type="button" class="director-pill-btn depth-plane-btn" data-depth-plane="foreground" title="Foreground (near camera)">Fore</button>
+                    <button type="button" class="director-pill-btn depth-plane-btn active" data-depth-plane="midground" title="Midground (standard subject distance)">Mid</button>
+                    <button type="button" class="director-pill-btn depth-plane-btn" data-depth-plane="background" title="Background (farther from camera)">Back</button>
+                    <button type="button" class="director-pill-btn depth-plane-btn" data-depth-plane="far_background" title="Far Background / Horizon (farthest from camera, renders behind)">Far BG</button>
+                  </div>
+                  <!-- Smooth Camera Distance Slider (0 = Closest, 100 = Farthest) -->
+                  <div style="display:flex;align-items:center;gap:5px;">
+                    <button type="button" id="btnDepthCloser" class="btn-ghost" style="padding:1px 6px;font-size:10px;font-weight:600;" title="Move closer to camera (-10)">Closer</button>
+                    <input type="range" id="propDepthSlider" min="0" max="100" step="1" value="50" style="flex:1;accent-color:#38bdf8;" />
+                    <button type="button" id="btnDepthFarther" class="btn-ghost" style="padding:1px 6px;font-size:10px;font-weight:600;" title="Move farther from camera (+10)">Farther</button>
+                  </div>
+                  <div class="director-depth-legend">
+                    <span>&larr; Closer (In Front)</span>
+                    <span>Farther (Behind) &rarr;</span>
+                  </div>
+                  <label style="display:flex;align-items:center;gap:6px;font-size:10px;color:var(--text-muted);cursor:pointer;margin-top:1px;">
+                    <input type="checkbox" id="chkAutoPerspectiveScale" checked style="accent-color:#38bdf8;margin:0;" />
+                    <span>Auto-couple visual scale with camera distance</span>
+                  </label>
+                </div>
+
+                <!-- Fine-Tune Optical Scale Slider -->
+                <div style="border-top:1px solid var(--border-subtle);padding-top:6px;">
+                  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:3px;">
+                    <span style="font-size:10.5px;color:var(--text-muted);font-weight:600;" title="Fine-tune element optical scale on canvas">Visual Scale:</span>
+                    <span id="propScaleVal" style="font-size:11px;font-weight:600;color:var(--text-main);">1.00x</span>
                   </div>
                   <div style="display:flex;align-items:center;gap:6px;">
                     <button type="button" id="btnScaleDown" class="btn-ghost" style="padding:1px 6px;font-size:11px;">-</button>
@@ -2239,6 +2235,49 @@
                   <span style="font-size:10px;color:var(--text-dim);font-style:italic;">Compiled into AI prompt</span>
                 </div>
 
+                <!-- Person Identity: Figure / Gender & Stature Presets (Shown for Person only) -->
+                <div id="personIdentityGroup" style="display:flex;flex-direction:column;gap:7px;background:var(--bg-input);border:1px solid var(--border-navy);border-radius:6px;padding:7px 8px;">
+                  <div>
+                    <label style="display:block;font-size:10.5px;font-weight:600;color:var(--text-secondary);margin-bottom:3px;">Figure / Gender:</label>
+                    <div class="director-pill-group" style="grid-template-columns:repeat(3, 1fr);" id="charGenderGroup">
+                      <button type="button" class="director-pill-btn char-gender-btn" data-gender="male" title="Male figure proportions">Male</button>
+                      <button type="button" class="director-pill-btn char-gender-btn" data-gender="female" title="Female figure proportions">Female</button>
+                      <button type="button" class="director-pill-btn char-gender-btn active" data-gender="androgynous" title="Androgynous / neutral figure proportions">Androgynous</button>
+                    </div>
+                  </div>
+                  <div>
+                    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:3px;">
+                      <label style="font-size:10.5px;font-weight:600;color:var(--text-secondary);">Height / Stature:</label>
+                      <span id="charStatureSummary" style="font-size:9.5px;color:var(--text-dim);">Average</span>
+                    </div>
+                    <div class="director-pill-group" style="grid-template-columns:repeat(3, 1fr);" id="charStatureGroup">
+                      <button type="button" class="director-pill-btn char-stature-btn" data-stature="dwarf" title="Dwarf / Gnome stature (~115 cm)">Dwarf / Gnome</button>
+                      <button type="button" class="director-pill-btn char-stature-btn" data-stature="child" title="Child stature (~120 cm)">Child</button>
+                      <button type="button" class="director-pill-btn char-stature-btn" data-stature="short" title="Short / Petite stature (~155 cm)">Short</button>
+                      <button type="button" class="director-pill-btn char-stature-btn active" data-stature="average" title="Average adult stature (~175 cm)">Average</button>
+                      <button type="button" class="director-pill-btn char-stature-btn" data-stature="tall" title="Tall stature (~195 cm)">Tall</button>
+                      <button type="button" class="director-pill-btn char-stature-btn" data-stature="giant" title="Giant / Towering stature (~235 cm)">Giant</button>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Quadruped Species / Creature Type (Shown for Quadruped only) -->
+                <div id="quadrupedSpeciesGroup" style="display:none;flex-direction:column;gap:5px;background:rgba(52,211,153,0.06);border:1px solid rgba(52,211,153,0.28);border-radius:6px;padding:7px 8px;">
+                  <label for="charSpeciesInput" style="font-size:10.5px;font-weight:600;color:#6ee7b7;">Animal / Creature Species:</label>
+                  <input type="text" id="charSpeciesInput" placeholder="e.g. dog, horse, cat, wolf, bear, stag, fantasy mount, dragon..."
+                         style="width:100%;background:var(--bg-input);border:1px solid rgba(52,211,153,0.4);border-radius:5px;padding:5px 7px;color:var(--text-main);font-size:11px;font-weight:600;" />
+                  <div class="director-chip-row" id="quadrupedSpeciesPresets">
+                    <button type="button" class="director-chip-btn species-preset-btn" data-species="dog">Dog</button>
+                    <button type="button" class="director-chip-btn species-preset-btn" data-species="horse">Horse</button>
+                    <button type="button" class="director-chip-btn species-preset-btn" data-species="cat">Cat</button>
+                    <button type="button" class="director-chip-btn species-preset-btn" data-species="wolf">Wolf</button>
+                    <button type="button" class="director-chip-btn species-preset-btn" data-species="bear">Bear</button>
+                    <button type="button" class="director-chip-btn species-preset-btn" data-species="stag">Stag</button>
+                    <button type="button" class="director-chip-btn species-preset-btn" data-species="lion">Lion</button>
+                    <button type="button" class="director-chip-btn species-preset-btn" data-species="dragon">Dragon</button>
+                  </div>
+                </div>
+
                 <!-- Demographics: Name & Age (2 Columns) -->
                 <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
                   <div>
@@ -2276,15 +2315,17 @@
                     <datalist id="charHeightDatalist">
                       <option value="35 cm domestic cat stature"></option>
                       <option value="75 cm medium dog stature"></option>
-                      <option value="100 cm large dog / wolf stature"></option>
-                      <option value="120 cm child / dwarf stature"></option>
-                      <option value="155 cm petite human stature"></option>
+                      <option value="95 cm wolf / large dog stature"></option>
+                      <option value="115 cm dwarf / gnome stature"></option>
+                      <option value="120 cm child stature"></option>
+                      <option value="155 cm short / petite human stature"></option>
                       <option value="165 cm average female height"></option>
+                      <option value="175 cm average human height"></option>
                       <option value="180 cm average male height"></option>
                       <option value="195 cm tall athletic stature"></option>
-                      <option value="215 cm towering giant stature"></option>
-                      <option value="230 cm horse / equine stature"></option>
-                      <option value="250 cm large warhorse stature"></option>
+                      <option value="235 cm towering giant stature"></option>
+                      <option value="220 cm horse / equine stature"></option>
+                      <option value="300 cm fantasy mount / dragon stature"></option>
                     </datalist>
                   </div>
                   <div>
@@ -2607,38 +2648,53 @@
               </div>
 
               <!-- Prop Type & View Control Group -->
-              <div id="propControlGroup" style="display:none;flex-direction:column;gap:6px;">
-                <span style="font-size:11px;color:var(--text-secondary);font-weight:600;">🛋️ Prop Configuration:</span>
-                <select id="propSubtypeSelect" class="director-select" style="width:100%;">
-                  <option value="marker">&#127919; Body Feature Marker</option>
-                  <option value="circle">&#9898; Generic Circle / Custom</option>
-                  <option value="bed">&#128716; Bed</option>
-                  <option value="sofa">&#128715; Sofa</option>
-                  <option value="chair">&#129681; Chair</option>
-                  <option value="table">&#129701; Table / Desk</option>
-                  <option value="car">&#128663; Car</option>
-                  <option value="tree">&#127795; Tree</option>
-                  <option value="ladder">&#129692; Ladder</option>
-                  <option value="stairs">&#129692; Stairs</option>
-                  <option value="window">&#129687; Window</option>
-                  <option value="door">&#128682; Doorway</option>
-                </select>
-                <select id="propRoleSelect" class="director-select" style="width:100%;" title="Define whether this is an environment object or a character detail marker">
-                  <option value="environment">🛋️ Environment Object</option>
-                  <option value="character_feature">🎯 Character Detail / Marker</option>
+              <div id="propControlGroup" style="display:none;flex-direction:column;gap:7px;">
+                <span style="font-size:11px;color:var(--text-secondary);font-weight:600;">&#128230; Prop Configuration:</span>
+
+                <div>
+                  <label for="propSubtypeSelect" style="display:block;font-size:10px;font-weight:600;color:var(--text-muted);margin-bottom:2px;">Functional Category:</label>
+                  <select id="propSubtypeSelect" class="director-select" style="width:100%;">
+                    <option value="vehicle">&#128664; Vehicle / Mount</option>
+                    <option value="architecture">&#127963; Architecture / Structure</option>
+                    <option value="furniture">&#129681; Furniture / Seat</option>
+                    <option value="nature">&#127795; Nature / Terrain</option>
+                    <option value="object">&#128230; Object / Item</option>
+                    <option value="marker">&#127919; Body Feature Marker</option>
+                  </select>
+                </div>
+
+                <!-- Prominent Specific Type / Appearance Input -->
+                <div class="director-prop-specific-box" id="propSpecificTypeBox">
+                  <label for="propSpecificTypeInput" style="font-size:10.5px;font-weight:600;color:#7dd3fc;">Specific Type / Appearance:</label>
+                  <input type="text" id="propSpecificTypeInput" placeholder="e.g. horse-drawn stagecoach, castle portico, glowing portal..."
+                         style="width:100%;background:var(--bg-input);border:1px solid rgba(56,189,248,0.45);border-radius:5px;padding:5px 7px;color:var(--text-main);font-size:11.5px;font-weight:600;" />
+                  <div class="director-chip-row" id="propExampleChips"></div>
+                </div>
+
+                <div>
+                  <label for="propDescInput" style="display:block;font-size:10px;font-weight:600;color:var(--text-muted);margin-bottom:2px;">Details, Material &amp; Condition:</label>
+                  <input type="text" id="propDescInput" placeholder="e.g. weathered oak, ornate gold trim, glowing cyan runes..."
+                         style="width:100%;background:var(--bg-input);border:1px solid var(--border-navy);border-radius:5px;padding:4px 6px;color:var(--text-main);font-size:11px;" />
+                </div>
+
+                <div>
+                  <label for="propLabelInput" style="display:block;font-size:10px;font-weight:600;color:var(--text-muted);margin-bottom:2px;">Canvas Label (Optional):</label>
+                  <input type="text" id="propLabelInput" placeholder="Short display label on canvas (defaults to Specific Type)..."
+                         style="width:100%;background:var(--bg-input);border:1px solid var(--border-navy);border-radius:5px;padding:4px 6px;color:var(--text-main);font-size:11px;" />
+                </div>
+
+                <select id="propRoleSelect" class="director-select" style="width:100%;" title="Define whether this is an environment prop or a character detail marker">
+                  <option value="environment">&#128230; Environment Prop</option>
+                  <option value="character_feature">&#127919; Character Detail / Marker</option>
                 </select>
                 <div id="propFeatureControls" style="display:none;flex-direction:column;gap:4px;">
                   <select id="propTargetCharSelect" class="director-select" style="width:100%;" title="Character associated with this detail">
-                    <option value="">🎯 [Auto-detect]</option>
+                    <option value="">&#127919; [Auto-detect]</option>
                   </select>
-                  <input type="text" id="propBodyPartInput" placeholder="Body part (e.g. Left arm, Eye)..." 
+                  <input type="text" id="propBodyPartInput" placeholder="Body part (e.g. Left arm, Eye)..."
                          style="width:100%;background:var(--bg-input);border:1px solid var(--border-highlight);border-radius:5px;padding:4px 6px;color:var(--text-main);font-size:11px;" />
                 </div>
-                <input type="text" id="propLabelInput" placeholder="Name (e.g. Sofa, Magic Portal)..." 
-                       style="width:100%;background:var(--bg-input);border:1px solid var(--border-highlight);border-radius:5px;padding:4px 6px;color:var(--text-main);font-size:11px;" />
-                <input type="text" id="propDescInput" placeholder="Details (e.g. worn leather, glowing cyan)..." 
-                       style="width:100%;background:var(--bg-input);border:1px solid var(--border-navy);border-radius:5px;padding:4px 6px;color:var(--text-main);font-size:11px;" />
-                <button type="button" id="btnPropToggleView" class="btn-ghost" style="padding:3px 8px;font-size:11px;" title="Toggle prop design between top-down layout and side profile">&#128257; Top-Down &#8596; Side</button>
+                <button type="button" id="btnPropToggleView" class="btn-ghost" style="padding:3px 8px;font-size:11px;" title="Toggle prop silhouette between front/top-down and side profile">&#128257; Front &#8596; Side</button>
               </div>
 
               <!-- Note Editing Control Group -->
@@ -4675,6 +4731,7 @@
   const svg = document.getElementById('directorSvg');
   const elementsGroup = document.getElementById('elementsGroup');
   const overlayGroup = document.getElementById('selectionOverlayGroup');
+  const emptyCanvasHintGroup = document.getElementById('emptyCanvasHint');
 
   // Populate built-in library poses into pose preset dropdown
   const poseSelectEl = document.getElementById('posePresetSelect');
@@ -4695,53 +4752,181 @@
     }
   }
 
-  // Load existing scene if provided
-  {{if .SelectedComposition}}
-    try {
-      const loadedScene = JSON.parse({{.SelectedComposition.SceneJSON}});
-      if (loadedScene && loadedScene.elements) {
-        state.elements = loadedScene.elements;
-        if (loadedScene.aspectRatio) {
-          setAspectRatio(loadedScene.aspectRatio);
-        }
-        if (loadedScene.perspective) {
-          state.scenePerspective = loadedScene.perspective;
-        }
-        if (loadedScene.environmentType) {
-          state.environmentType = loadedScene.environmentType;
-        }
-        if (loadedScene.environment) {
-          state.environment = loadedScene.environment;
-        }
-        if (loadedScene.timeOfDay) {
-          state.timeOfDay = loadedScene.timeOfDay;
-        }
-        if (loadedScene.directorNote) {
-          const hintEl = document.getElementById('directorUserHint');
-          if (hintEl) hintEl.value = loadedScene.directorNote;
-        }
-      }
-    } catch (e) {
-      console.warn("Failed to parse initial composition:", e);
-    }
-  {{end}}
-
-  // --- Physical Stature & Metric Scaling Constants ---
-  // Baseline: Standard male figure is 180 cm tall, represented at 405 px height on canvas
+  // --- Unified Scene Director Domain Metadata & Helpers ---
+  // Baseline: Standard human figure is 180 cm tall, represented at 405 px height on canvas
   const PIXELS_PER_CM = 2.25;
 
-  function getDefaultHeightCm(subtype) {
-    if (subtype === 'horse') return 230;
-    if (subtype === 'dog') return 75;
-    if (subtype === 'cat') return 35;
-    if (subtype === 'child') return 120;
+  const STATURE_PRESETS = {
+    dwarf:   { label: 'Dwarf / Gnome', cm: 115, aspect: 0.66 },
+    child:   { label: 'Child',         cm: 120, aspect: 0.60 },
+    short:   { label: 'Short',         cm: 155, aspect: 0.56 },
+    average: { label: 'Average',       cm: 175, aspect: 0.5556 },
+    tall:    { label: 'Tall',          cm: 195, aspect: 0.54 },
+    giant:   { label: 'Giant',         cm: 235, aspect: 0.56 }
+  };
+
+  const SPECIES_PRESETS = {
+    cat:    { label: 'Cat',    cm: 35,  aspect: 220 / 160 },
+    dog:    { label: 'Dog',    cm: 75,  aspect: 280 / 195 },
+    wolf:   { label: 'Wolf',   cm: 95,  aspect: 290 / 200 },
+    lion:   { label: 'Lion',   cm: 120, aspect: 300 / 205 },
+    bear:   { label: 'Bear',   cm: 145, aspect: 300 / 220 },
+    stag:   { label: 'Stag',   cm: 165, aspect: 310 / 240 },
+    horse:  { label: 'Horse',  cm: 220, aspect: 340 / 250 },
+    dragon: { label: 'Dragon', cm: 280, aspect: 360 / 250 }
+  };
+
+  const PROP_CATEGORY_META = {
+    vehicle: {
+      label: 'Vehicle / Mount',
+      shortLabel: 'Vehicle',
+      width: 260,
+      height: 130,
+      color: '#38bdf8',
+      placeholder: 'e.g. horse-drawn stagecoach, vintage 1960s car, starfighter, sailboat...',
+      examples: ['stagecoach', 'vintage car', 'horse-drawn carriage', 'starfighter']
+    },
+    architecture: {
+      label: 'Architecture / Structure',
+      shortLabel: 'Architecture',
+      width: 190,
+      height: 230,
+      color: '#fbbf24',
+      placeholder: 'e.g. stone castle portico, gothic archway, wooden bridge, storefront...',
+      examples: ['castle portico', 'stone archway', 'wooden bridge', 'grand staircase']
+    },
+    furniture: {
+      label: 'Furniture / Seat',
+      shortLabel: 'Furniture',
+      width: 210,
+      height: 130,
+      color: '#a78bfa',
+      placeholder: 'e.g. worn leather sofa, carved throne, oak dining table, canopy bed...',
+      examples: ['leather sofa', 'royal throne', 'oak table', 'canopy bed']
+    },
+    nature: {
+      label: 'Nature / Terrain',
+      shortLabel: 'Nature',
+      width: 170,
+      height: 220,
+      color: '#34d399',
+      placeholder: 'e.g. ancient gnarled oak tree, mossy boulders, campfire, stone fountain...',
+      examples: ['ancient oak tree', 'mossy boulders', 'campfire', 'stone fountain']
+    },
+    object: {
+      label: 'Object / Item',
+      shortLabel: 'Object',
+      width: 135,
+      height: 135,
+      color: '#c084fc',
+      placeholder: 'e.g. ornate streetlamp, glowing magic portal, treasure chest, pedestal...',
+      examples: ['magic portal', 'Victorian streetlamp', 'treasure chest', 'stone pedestal']
+    },
+    marker: {
+      label: 'Body Feature',
+      shortLabel: 'Feature',
+      width: 80,
+      height: 80,
+      color: '#06b6d4',
+      placeholder: 'e.g. cybernetic arm, facial scar, glowing tattoo, bandaged knee...',
+      examples: ['robotic arm', 'facial scar', 'glowing tattoo', 'bandaged knee']
+    }
+  };
+
+  const LEGACY_PROP_MAP = {
+    car:         { subtype: 'vehicle',      specificType: 'car' },
+    sofa:        { subtype: 'furniture',    specificType: 'sofa' },
+    chair:       { subtype: 'furniture',    specificType: 'chair' },
+    table:       { subtype: 'furniture',    specificType: 'table' },
+    bed:         { subtype: 'furniture',    specificType: 'bed' },
+    window:      { subtype: 'architecture', specificType: 'window' },
+    door:        { subtype: 'architecture', specificType: 'door' },
+    stairs:      { subtype: 'architecture', specificType: 'stairs' },
+    ladder:      { subtype: 'architecture', specificType: 'ladder' },
+    tree:        { subtype: 'nature',       specificType: 'tree' },
+    streetlight: { subtype: 'object',       specificType: 'streetlight' },
+    circle:      { subtype: 'object',       specificType: '' },
+    generic:     { subtype: 'object',       specificType: '' },
+    marker:      { subtype: 'marker',       specificType: '' }
+  };
+
+  const DEPTH_PLANE_META = {
+    extreme_foreground: { label: 'Close-Up',       fullLabel: 'Extreme Foreground (Close-Up)', short: 'CLOSE',  dist: 10, color: '#38bdf8', border: '#0284c7', opacity: 1.0 },
+    foreground:         { label: 'Foreground',     fullLabel: 'Foreground (Near Camera)',      short: 'FG',     dist: 25, color: '#60a5fa', border: '#2563eb', opacity: 1.0 },
+    midground:          { label: 'Midground',      fullLabel: 'Midground (Standard)',          short: 'MID',    dist: 50, color: '#a78bfa', border: '#7c3aed', opacity: 0.98 },
+    background:         { label: 'Background',     fullLabel: 'Background (Farther)',          short: 'BG',     dist: 75, color: '#94a3b8', border: '#475569', opacity: 0.84 },
+    far_background:     { label: 'Far Background', fullLabel: 'Far Background (Horizon)',      short: 'FAR BG', dist: 92, color: '#64748b', border: '#334155', opacity: 0.68 }
+  };
+
+  function depthPlaneFromDistance(dist) {
+    const d = Math.max(0, Math.min(100, Number(dist)));
+    if (d <= 15) return 'extreme_foreground';
+    if (d <= 35) return 'foreground';
+    if (d <= 65) return 'midground';
+    if (d <= 85) return 'background';
+    return 'far_background';
+  }
+
+  function defaultDistanceForPlane(plane) {
+    return (DEPTH_PLANE_META[plane] && DEPTH_PLANE_META[plane].dist) != null ? DEPTH_PLANE_META[plane].dist : 50;
+  }
+
+  function perspectiveScaleForDistance(dist) {
+    const d = Math.max(0, Math.min(100, Number(dist)));
+    let sc = 1.0;
+    if (d <= 50) {
+      sc = 1.0 + ((50 - d) / 50) * 0.80;
+    } else {
+      sc = 1.0 - ((d - 50) / 50) * 0.55;
+    }
+    return Math.round(sc * 100) / 100;
+  }
+
+  function inferDistanceFromLegacyScale(scale) {
+    if (!scale || isNaN(scale)) return 50;
+    if (scale >= 1.55) return 10;
+    if (scale > 1.25) return 25;
+    if (scale < 0.60) return 92;
+    if (scale < 0.78) return 75;
+    return 50;
+  }
+
+  function isQuadrupedElement(el) {
+    if (!el || el.type !== 'character') return false;
+    const sub = (el.subtype || '').toLowerCase();
+    return el.skeletonType === 'quadruped' || ['quadruped', 'dog', 'horse', 'cat'].includes(sub);
+  }
+
+  function getDefaultHeightCm(elOrSubtype) {
+    if (elOrSubtype && typeof elOrSubtype === 'object') {
+      const el = elOrSubtype;
+      if (isQuadrupedElement(el)) {
+        const sp = (el.species || el.subtype || '').toLowerCase().trim();
+        if (SPECIES_PRESETS[sp]) return SPECIES_PRESETS[sp].cm;
+        return 100;
+      }
+      const st = (el.stature || '').toLowerCase().trim();
+      if (STATURE_PRESETS[st]) {
+        if (st === 'average') {
+          if ((el.gender || '').toLowerCase() === 'female') return 165;
+          if ((el.gender || '').toLowerCase() === 'male') return 180;
+        }
+        return STATURE_PRESETS[st].cm;
+      }
+      if ((el.gender || '').toLowerCase() === 'female') return 165;
+      if ((el.gender || '').toLowerCase() === 'male') return 180;
+      return 175;
+    }
+    const subtype = (elOrSubtype || '').toLowerCase();
+    if (SPECIES_PRESETS[subtype]) return SPECIES_PRESETS[subtype].cm;
+    if (STATURE_PRESETS[subtype]) return STATURE_PRESETS[subtype].cm;
     if (subtype === 'female') return 165;
     if (subtype === 'male') return 180;
     if (subtype === 'quadruped') return 100;
-    return 180;
+    return 175;
   }
 
-  function parseHeightInCm(val, defaultCm = 180) {
+  function parseHeightInCm(val, defaultCm = 175) {
     if (!val || typeof val !== 'string') return defaultCm;
     val = val.trim().toLowerCase();
     const mMatch = val.match(/^([0-9]+(?:[\.,][0-9]+)?)\s*(?:m|meter|metro|metros|meters)\b/);
@@ -4763,11 +4948,11 @@
   function applyCharacterPhysicalHeight(el, heightStr) {
     if (!el || el.type !== 'character') return;
     el.physicalHeight = (heightStr || '').trim();
-    const defCm = getDefaultHeightCm(el.subtype);
+    const defCm = getDefaultHeightCm(el);
     const cm = parseHeightInCm(el.physicalHeight, defCm);
     if (cm && cm >= 20 && cm <= 500) {
       const newH = Math.max(40, Math.min(1400, Math.round(cm * PIXELS_PER_CM)));
-      const aspect = el.aspectRatio || (el.width / el.height) || (el.skeletonType === 'quadruped' ? 1.4 : 0.5556);
+      const aspect = el.aspectRatio || (el.width / el.height) || (isQuadrupedElement(el) ? 1.4 : 0.5556);
       const newW = Math.max(30, Math.round(newH * aspect));
       const groundY = el.y + el.height;
       const centerX = el.x + el.width / 2;
@@ -4780,56 +4965,127 @@
     updateSpatialManifest();
   }
 
-  // Default initial scene if empty
-  if (state.elements.length === 0) {
-    state.elements = [
-      {
-        id: "char_" + Date.now(),
-        type: "character",
-        subtype: "male",
-        skin: "hybrid",
-        name: "Protagonist",
-        x: 440,
-        y: 180,
-        width: 225,
-        height: 405,
-        physicalHeight: "180 cm",
-        aspectRatio: 225 / 405,
-        scale: 1.0,
-        rotation: 0,
-        flipH: false,
-        facing: "front",
-        poseName: "Standing Idle",
-        pose: JSON.parse(JSON.stringify(POSE_PRESETS["Standing Idle"]))
-      },
-      {
-        id: "prop_" + (Date.now() + 1),
-        type: "prop",
-        subtype: "sofa",
-        label: "Studio Sofa",
-        x: 740,
-        y: 420,
-        width: 240,
-        height: 130,
-        scale: 1.1,
-        rotation: 0,
-        flipH: false
-      },
-      {
-        id: "light_" + (Date.now() + 2),
-        type: "light",
-        subtype: "key",
-        label: "Warm Key Light",
-        x: 200,
-        y: 140,
-        width: 150,
-        height: 150,
-        scale: 1.0,
-        rotation: 40,
-        color: "#fbbf24"
+  function capitalizeWord(str) {
+    if (!str) return '';
+    return str.charAt(0).toUpperCase() + str.slice(1);
+  }
+
+  // Normalize saved scenes & Image-to-Scene payloads (backward compatibility for legacy subtypes & depth)
+  function normalizeSceneElement(el, idx = 0) {
+    if (!el || typeof el !== 'object') return el;
+    if (!el.id) el.id = "el_" + Date.now() + "_" + idx;
+
+    if (el.type === 'character') {
+      const rawSub = (el.subtype || '').toLowerCase().trim();
+      const isQuad = el.skeletonType === 'quadruped' || ['quadruped', 'dog', 'horse', 'cat'].includes(rawSub);
+      if (isQuad) {
+        el.subtype = 'quadruped';
+        el.skeletonType = 'quadruped';
+        if (!el.species) {
+          if (['dog', 'horse', 'cat'].includes(rawSub)) {
+            el.species = rawSub;
+          } else {
+            el.species = 'dog';
+          }
+        }
+        if (!el.name) el.name = capitalizeWord(el.species || 'Quadruped');
+        if (!el.facing) el.facing = 'right';
+        if (!el.pose && el.poseName && POSE_PRESETS[el.poseName]) {
+          el.pose = JSON.parse(JSON.stringify(POSE_PRESETS[el.poseName]));
+        } else if (!el.pose) {
+          el.poseName = el.poseName || 'Quadruped: Standing Alert (Side)';
+          el.pose = JSON.parse(JSON.stringify(POSE_PRESETS[el.poseName] || POSE_PRESETS['Quadruped: Standing Alert (Side)']));
+        }
+        if (!el.physicalHeight) el.physicalHeight = getDefaultHeightCm(el) + ' cm';
+        if (!el.width) el.width = 280;
+        if (!el.height) el.height = 195;
+      } else {
+        el.subtype = 'person';
+        el.skeletonType = 'biped';
+        if (rawSub === 'male' || rawSub === 'female') {
+          if (!el.gender) el.gender = rawSub;
+        } else if (!el.gender) {
+          el.gender = 'androgynous';
+        }
+        if (rawSub === 'child') {
+          if (!el.stature) el.stature = 'child';
+          if (!el.physicalHeight) el.physicalHeight = '120 cm';
+        } else if (!el.stature) {
+          el.stature = 'average';
+        }
+        if (!el.name) el.name = 'Person';
+        if (!el.facing) el.facing = 'front';
+        if (!el.pose && el.poseName && POSE_PRESETS[el.poseName]) {
+          el.pose = JSON.parse(JSON.stringify(POSE_PRESETS[el.poseName]));
+        } else if (!el.pose) {
+          el.poseName = el.poseName || 'Standing Idle';
+          el.pose = JSON.parse(JSON.stringify(POSE_PRESETS['Standing Idle']));
+        }
+        if (!el.physicalHeight) el.physicalHeight = getDefaultHeightCm(el) + ' cm';
+        if (!el.width) el.width = 225;
+        if (!el.height) el.height = 405;
       }
-    ];
-    state.selectedId = state.elements[0].id;
+      if (!el.skin) el.skin = 'hybrid';
+      if (!el.scale || el.scale <= 0) el.scale = 1.0;
+    } else if (el.type === 'prop') {
+      const rawSub = (el.subtype || '').toLowerCase().trim();
+      if (PROP_CATEGORY_META[rawSub]) {
+        el.subtype = rawSub;
+      } else if (LEGACY_PROP_MAP[rawSub]) {
+        const mapped = LEGACY_PROP_MAP[rawSub];
+        el.subtype = mapped.subtype;
+        if (!el.specificType && mapped.specificType) {
+          el.specificType = mapped.specificType;
+        }
+      } else {
+        el.subtype = 'object';
+        if (!el.specificType && rawSub && rawSub !== 'prop') {
+          el.specificType = rawSub;
+        }
+      }
+      // Preserve non-generic legacy label as specificType when migrating
+      if (!el.specificType && el.label) {
+        const trimmedLabel = el.label.trim();
+        const genericLabels = ['custom object', 'generic circle', 'circle', 'generic', 'prop', 'object', 'vehicle / mount', 'architecture / structure', 'furniture / seat', 'nature / terrain', 'object / item', 'body feature'];
+        if (trimmedLabel && !genericLabels.includes(trimmedLabel.toLowerCase())) {
+          el.specificType = trimmedLabel;
+        }
+      }
+      if (el.subtype === 'marker') {
+        el.markerRole = 'character_feature';
+      } else if (!el.markerRole) {
+        el.markerRole = 'environment';
+      }
+      const catMeta = PROP_CATEGORY_META[el.subtype] || PROP_CATEGORY_META.object;
+      if (!el.width) el.width = catMeta.width;
+      if (!el.height) el.height = catMeta.height;
+      if (!el.scale || el.scale <= 0) el.scale = 1.0;
+    } else if (el.type === 'light') {
+      if (!el.width) el.width = 150;
+      if (!el.height) el.height = 150;
+      if (!el.color) el.color = '#fbbf24';
+      if (!el.scale || el.scale <= 0) el.scale = 1.0;
+    } else if (el.type === 'camera') {
+      if (!el.width) el.width = 160;
+      if (!el.height) el.height = 180;
+      if (!el.scale || el.scale <= 0) el.scale = 1.0;
+    } else if (el.type === 'note') {
+      if (!el.width) el.width = 170;
+      if (!el.height) el.height = 95;
+      if (!el.scale || el.scale <= 0) el.scale = 1.0;
+    }
+
+    // Normalize Camera Distance & Depth Plane (0 = closest, 50 = midground, 100 = farthest)
+    if (typeof el.cameraDistance !== 'number' || isNaN(el.cameraDistance)) {
+      if (el.depthPlane && DEPTH_PLANE_META[el.depthPlane]) {
+        el.cameraDistance = defaultDistanceForPlane(el.depthPlane);
+      } else {
+        el.cameraDistance = inferDistanceFromLegacyScale(el.scale);
+      }
+    }
+    el.cameraDistance = Math.max(0, Math.min(100, Math.round(el.cameraDistance)));
+    el.depthPlane = depthPlaneFromDistance(el.cameraDistance);
+    return el;
   }
 
   // Synchronize array z-order
@@ -4839,6 +5095,89 @@
     });
   }
   syncZOrder();
+
+  // Keep SVG background & spatial depth zone guides sized to active canvas dimensions
+  function updateCanvasGuides() {
+    const w = state.width || 1024;
+    const h = state.height || 768;
+    const bgGrad = document.getElementById('canvasBgGradRect');
+    const bgGrid = document.getElementById('canvasBgGridRect');
+    if (bgGrad) { bgGrad.setAttribute('width', w); bgGrad.setAttribute('height', h); }
+    if (bgGrid) { bgGrid.setAttribute('width', w); bgGrid.setAttribute('height', h); }
+
+    const yHorizon = Math.round(h * 0.34);
+    const yMid = Math.round(h * 0.65);
+    const hLine = document.getElementById('canvasHorizonLine');
+    const hTxt = document.getElementById('canvasHorizonText');
+    const mLine = document.getElementById('canvasMidgroundLine');
+    const mTxt = document.getElementById('canvasMidgroundText');
+    const fTxt = document.getElementById('canvasForegroundText');
+    if (hLine) { hLine.setAttribute('x2', w); hLine.setAttribute('y1', yHorizon); hLine.setAttribute('y2', yHorizon); }
+    if (hTxt)  { hTxt.setAttribute('y', yHorizon - 8); }
+    if (mLine) { mLine.setAttribute('x2', w); mLine.setAttribute('y1', yMid); mLine.setAttribute('y2', yMid); }
+    if (mTxt)  { mTxt.setAttribute('y', yMid - 8); }
+    if (fTxt)  { fTxt.setAttribute('y', h - 18); }
+
+    const t1 = document.getElementById('canvasThirdsLine1');
+    const t2 = document.getElementById('canvasThirdsLine2');
+    const x1 = Math.round(w / 3);
+    const x2 = Math.round((w * 2) / 3);
+    if (t1) { t1.setAttribute('x1', x1); t1.setAttribute('x2', x1); t1.setAttribute('y2', h); }
+    if (t2) { t2.setAttribute('x1', x2); t2.setAttribute('x2', x2); t2.setAttribute('y2', h); }
+  }
+
+  function renderEmptyCanvasHint() {
+    if (!emptyCanvasHintGroup) return;
+    emptyCanvasHintGroup.innerHTML = '';
+    if (state.elements.length > 0) return;
+
+    const w = state.width || 1024;
+    const h = state.height || 768;
+    const cx = w / 2;
+    const cy = h / 2;
+    const boxW = Math.min(440, w - 80);
+    const boxH = 128;
+
+    const box = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+    box.setAttribute('x', cx - boxW / 2);
+    box.setAttribute('y', cy - boxH / 2);
+    box.setAttribute('width', boxW);
+    box.setAttribute('height', boxH);
+    box.setAttribute('rx', '12');
+    box.setAttribute('fill', 'rgba(20, 20, 24, 0.72)');
+    box.setAttribute('stroke', '#32323c');
+    box.setAttribute('stroke-dasharray', '6,5');
+    box.setAttribute('stroke-width', '1.5');
+    emptyCanvasHintGroup.appendChild(box);
+
+    const title = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+    title.setAttribute('x', cx);
+    title.setAttribute('y', cy - 12);
+    title.setAttribute('fill', '#e4e4e7');
+    title.setAttribute('font-size', '16');
+    title.setAttribute('font-weight', '700');
+    title.setAttribute('text-anchor', 'middle');
+    title.textContent = 'Empty Scene Canvas';
+    emptyCanvasHintGroup.appendChild(title);
+
+    const sub = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+    sub.setAttribute('x', cx);
+    sub.setAttribute('y', cy + 14);
+    sub.setAttribute('fill', '#a1a1aa');
+    sub.setAttribute('font-size', '12');
+    sub.setAttribute('text-anchor', 'middle');
+    sub.textContent = 'Add a Person, Quadruped, or Prop from the left palette';
+    emptyCanvasHintGroup.appendChild(sub);
+
+    const sub2 = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+    sub2.setAttribute('x', cx);
+    sub2.setAttribute('y', cy + 34);
+    sub2.setAttribute('fill', '#71717a');
+    sub2.setAttribute('font-size', '11');
+    sub2.setAttribute('text-anchor', 'middle');
+    sub2.textContent = 'or use Image to Scene / Open Scenes above to load a staging layout';
+    emptyCanvasHintGroup.appendChild(sub2);
+  }
 
   // Helper: compute clean uniform SVG transform
   function computeElementTransform(el) {
@@ -4886,7 +5225,7 @@
         }
 
         const pose = el.pose || POSE_PRESETS["Standing Idle"] || {};
-        const nose = pose.nose || { x: 50, y: 15 };
+        const nose = pose.nose || pose.head || { x: 50, y: 15 };
         const fromPt = getElementPointInWorld(el, (nose.x / 100) * el.width, (nose.y / 100) * el.height);
 
         let targetLocalX = target.width / 2;
@@ -4945,7 +5284,7 @@
         // Target Label Pill at midpoint
         const midX = (fromPt.x + toPt.x) / 2;
         const midY = (fromPt.y + toPt.y) / 2;
-        const targetLabel = target.name || target.label || target.subtype || 'Target';
+        const targetLabel = target.name || target.specificType || target.label || target.subtype || 'Target';
         const displayLabel = `👀 ${targetLabel}`;
 
         const textLen = Math.max(displayLabel.length * 6.5 + 16, 50);
@@ -4974,13 +5313,66 @@
     });
   }
 
-  // --- Rendering Elements & SVG ---
+  // Render compact color-coded depth badge pill on canvas elements
+  function appendCanvasDepthBadge(g, el, cx, yPos) {
+    const plane = el.depthPlane || depthPlaneFromDistance(el.cameraDistance ?? 50);
+    const meta = DEPTH_PLANE_META[plane] || DEPTH_PLANE_META.midground;
+    const distVal = typeof el.cameraDistance === 'number' ? el.cameraDistance : meta.dist;
+    const pillText = `${meta.short} · ${distVal}`;
+    const pillW = Math.max(46, pillText.length * 5.8 + 12);
+
+    const bg = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+    bg.setAttribute('x', cx - pillW / 2);
+    bg.setAttribute('y', yPos - 10);
+    bg.setAttribute('width', pillW);
+    bg.setAttribute('height', '14');
+    bg.setAttribute('rx', '7');
+    bg.setAttribute('fill', '#0f172a');
+    bg.setAttribute('fill-opacity', '0.88');
+    bg.setAttribute('stroke', meta.color);
+    bg.setAttribute('stroke-width', '1');
+    g.appendChild(bg);
+
+    const txt = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+    txt.setAttribute('x', cx);
+    txt.setAttribute('y', yPos);
+    txt.setAttribute('fill', meta.color);
+    txt.setAttribute('font-size', '8.5');
+    txt.setAttribute('font-weight', '700');
+    txt.setAttribute('text-anchor', 'middle');
+    txt.textContent = pillText;
+    g.appendChild(txt);
+  }
+
+  // --- Rendering Elements & SVG (Painter's-Algorithm Depth Sorting) ---
   function renderScene() {
+    updateCanvasGuides();
+    renderEmptyCanvasHint();
     elementsGroup.innerHTML = '';
     overlayGroup.innerHTML = '';
 
-    // Elements rendered in exact array order: earlier = background, later = foreground
-    state.elements.forEach(el => {
+    // Painter's algorithm: higher cameraDistance (farther) renders first (behind);
+    // lower cameraDistance (closer) renders later (in front). Ties break by layer ascending.
+    // Utility overlays (body feature markers, cameras, notes) render in a top pass so they remain grabbable.
+    const isTopOverlay = (el) =>
+      el.type === 'note' ||
+      el.type === 'camera' ||
+      (el.type === 'prop' && (el.markerRole === 'character_feature' || el.subtype === 'marker'));
+
+    const sceneItems = state.elements.filter(el => !isTopOverlay(el));
+    const overlayItems = state.elements.filter(el => isTopOverlay(el));
+
+    sceneItems.sort((a, b) => {
+      const da = typeof a.cameraDistance === 'number' ? a.cameraDistance : 50;
+      const db = typeof b.cameraDistance === 'number' ? b.cameraDistance : 50;
+      if (db !== da) return db - da; // Farther first, closer last
+      return (a.layer || 0) - (b.layer || 0);
+    });
+    overlayItems.sort((a, b) => (a.layer || 0) - (b.layer || 0));
+
+    const ordered = sceneItems.concat(overlayItems);
+
+    ordered.forEach(el => {
       const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
       g.setAttribute('id', 'el_' + el.id);
       g.setAttribute('data-id', el.id);
@@ -4988,6 +5380,15 @@
 
       const transform = computeElementTransform(el);
       g.setAttribute('transform', transform);
+
+      // Subtle atmospheric depth attenuation for farther elements
+      if ((el.type === 'character' || (el.type === 'prop' && !isTopOverlay(el))) && el.id !== state.selectedId) {
+        const plane = el.depthPlane || depthPlaneFromDistance(el.cameraDistance ?? 50);
+        const meta = DEPTH_PLANE_META[plane];
+        if (meta && meta.opacity < 1.0) {
+          g.setAttribute('opacity', String(meta.opacity));
+        }
+      }
 
       renderElementContent(g, el);
       elementsGroup.appendChild(g);
@@ -5057,7 +5458,8 @@
     grabSurface.style.cursor = 'move';
     g.appendChild(grabSurface);
 
-    const silhouetteColor = el.subtype === 'horse' ? '#1e293b' : (el.subtype === 'cat' ? '#0f172a' : '#1e293b');
+    const speciesKey = (el.species || el.subtype || '').toLowerCase();
+    const silhouetteColor = speciesKey === 'cat' ? '#0f172a' : '#1e293b';
     const opacity = '0.75';
 
     if (isFront) {
@@ -5277,32 +5679,38 @@
       }
     });
 
-    // 6. Name Label and traits
+    // 6. Name Label, Species & Depth Badge
+    const displayName = el.name || (el.species ? capitalizeWord(el.species) : 'Quadruped');
     const text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
     text.setAttribute('x', w / 2); text.setAttribute('y', h + 18);
     text.setAttribute('fill', '#34d399'); text.setAttribute('font-size', '11.5'); text.setAttribute('font-weight', '700'); text.setAttribute('text-anchor', 'middle');
-    text.textContent = el.name || 'Quadruped Animal';
+    text.textContent = displayName;
     g.appendChild(text);
 
     let subtitle = [];
+    if (el.species && el.species.trim() && el.species.trim().toLowerCase() !== displayName.toLowerCase()) {
+      subtitle.push(el.species.trim());
+    }
     if (el.anatomy && el.anatomy.trim()) subtitle.push(el.anatomy.trim());
     else if (el.clothing && el.clothing.trim()) subtitle.push(el.clothing.trim());
 
+    let badgeY = h + 34;
     if (subtitle.length > 0) {
       const subTxt = document.createElementNS('http://www.w3.org/2000/svg', 'text');
-      subTxt.setAttribute('x', w / 2); subTxt.setAttribute('y', h + 32);
+      subTxt.setAttribute('x', w / 2); subTxt.setAttribute('y', h + 31);
       subTxt.setAttribute('fill', '#94a3b8'); subTxt.setAttribute('font-size', '9.5'); subTxt.setAttribute('text-anchor', 'middle');
-      const maxLen = 38;
+      const maxLen = 36;
       const combined = subtitle.join(' • ');
       subTxt.textContent = combined.length > maxLen ? combined.substring(0, maxLen - 2) + '...' : combined;
       g.appendChild(subTxt);
+      badgeY = h + 46;
     }
+    appendCanvasDepthBadge(g, el, w / 2, badgeY);
   }
 
   // Render Articulated Character with Silhouette and Colored Skeleton Bones
   function renderArticulatedCharacter(g, el) {
-    const isQuad = el.skeletonType === 'quadruped' || ['dog', 'horse', 'cat', 'quadruped'].includes(el.subtype);
-    if (isQuad) {
+    if (isQuadrupedElement(el)) {
       renderQuadrupedCharacter(g, el);
       return;
     }
@@ -5321,8 +5729,10 @@
     grabSurface.style.cursor = 'move';
     g.appendChild(grabSurface);
 
-    // 1. Render Silhouette Body Limbs (Smooth Mannequin Silhouette)
-    const silhouetteColor = el.subtype === 'female' ? '#334155' : (el.subtype === 'child' ? '#3b4252' : '#1e293b');
+    // 1. Render Silhouette Body Limbs (Smooth Mannequin Silhouette reflecting gender & stature)
+    const genderKey = (el.gender || 'androgynous').toLowerCase();
+    const statureKey = (el.stature || 'average').toLowerCase();
+    const silhouetteColor = genderKey === 'female' ? '#334155' : (statureKey === 'child' || statureKey === 'dwarf' ? '#3b4252' : '#1e293b');
     const opacity = '0.75';
 
     const torso = document.createElementNS('http://www.w3.org/2000/svg', 'polygon');
@@ -5336,6 +5746,8 @@
     const maxShX = Math.max(rShPt.x, lShPt.x);
     const minHipX = Math.min(rHipPt.x, lHipPt.x);
     const maxHipX = Math.max(rHipPt.x, lHipPt.x);
+    const shPad = genderKey === 'male' ? 7 : (genderKey === 'female' ? 1 : 4);
+    const hipPad = genderKey === 'female' ? 7 : (statureKey === 'dwarf' ? 7 : 4);
     const shWidth = Math.max(maxShX - minShX, 16);
     const hipWidth = Math.max(maxHipX - minHipX, 16);
     const midShX = (minShX + maxShX) / 2;
@@ -5343,10 +5755,10 @@
 
     torso.setAttribute('points', 
       `${neckPt.x},${neckPt.y-4} ` +
-      `${midShX + shWidth/2 + 4},${(rShPt.y + lShPt.y)/2} ` +
-      `${midHipX + hipWidth/2 + 4},${(rHipPt.y + lHipPt.y)/2 + 8} ` +
-      `${midHipX - hipWidth/2 - 4},${(rHipPt.y + lHipPt.y)/2 + 8} ` +
-      `${midShX - shWidth/2 - 4},${(rShPt.y + lShPt.y)/2}`
+      `${midShX + shWidth/2 + shPad},${(rShPt.y + lShPt.y)/2} ` +
+      `${midHipX + hipWidth/2 + hipPad},${(rHipPt.y + lHipPt.y)/2 + 8} ` +
+      `${midHipX - hipWidth/2 - hipPad},${(rHipPt.y + lHipPt.y)/2 + 8} ` +
+      `${midShX - shWidth/2 - shPad},${(rShPt.y + lShPt.y)/2}`
     );
     torso.setAttribute('fill', silhouetteColor);
     torso.setAttribute('fill-opacity', opacity);
@@ -5398,7 +5810,7 @@
     // 3. Render Head & Facing Visualizer
     const headX = (pose.nose.x / 100) * w;
     const headY = (pose.nose.y / 100) * h;
-    const headR = el.subtype === 'child' ? 18 : 16;
+    const headR = (statureKey === 'child' || statureKey === 'dwarf') ? 18 : 16;
 
     const headCircle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
     headCircle.setAttribute('cx', headX);
@@ -5471,21 +5883,29 @@
     const text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
     text.setAttribute('x', w / 2); text.setAttribute('y', h + 18);
     text.setAttribute('fill', '#93c5fd'); text.setAttribute('font-size', '11.5'); text.setAttribute('font-weight', '700'); text.setAttribute('text-anchor', 'middle');
-    text.textContent = el.name || 'Character';
+    text.textContent = el.name || 'Person';
     g.appendChild(text);
 
     let subtitle = [];
+    const traitTag = [];
+    if (el.gender && el.gender !== 'androgynous') traitTag.push(capitalizeWord(el.gender));
+    if (el.stature && el.stature !== 'average') traitTag.push(STATURE_PRESETS[el.stature] ? STATURE_PRESETS[el.stature].label : el.stature);
+    if (traitTag.length > 0) subtitle.push(traitTag.join(' · '));
     if (el.clothing && el.clothing.trim()) subtitle.push(el.clothing.trim());
     else if (el.hair && el.hair.trim()) subtitle.push(el.hair.trim());
+
+    let badgeY = h + 34;
     if (subtitle.length > 0) {
       const subText = document.createElementNS('http://www.w3.org/2000/svg', 'text');
-      subText.setAttribute('x', w / 2); subText.setAttribute('y', h + 30);
-      subText.setAttribute('fill', '#64748b'); subText.setAttribute('font-size', '9.5'); subText.setAttribute('text-anchor', 'middle');
-      let subStr = subtitle[0];
-      if (subStr.length > 25) subStr = subStr.substring(0, 23) + '…';
+      subText.setAttribute('x', w / 2); subText.setAttribute('y', h + 31);
+      subText.setAttribute('fill', '#94a3b8'); subText.setAttribute('font-size', '9.5'); subText.setAttribute('text-anchor', 'middle');
+      let subStr = subtitle.join(' • ');
+      if (subStr.length > 30) subStr = subStr.substring(0, 28) + '…';
       subText.textContent = subStr;
       g.appendChild(subText);
+      badgeY = h + 46;
     }
+    appendCanvasDepthBadge(g, el, w / 2, badgeY);
   }
 
   // Resolve nearest character and joint for body feature markers
@@ -5503,21 +5923,21 @@
     const my = markerEl.y + (markerEl.height * s) / 2;
 
     const JOINT_LABELS = {
-      "nose": "Head / Face (Ojo / Rostro / Cabeza)",
-      "neck": "Neck / Throat (Cuello)",
-      "r_shoulder": "Right Shoulder (Hombro Derecho)",
-      "r_elbow": "Right Arm / Elbow (Brazo / Codo Derecho)",
-      "r_wrist": "Right Hand / Wrist (Mano / Muñeca Derecha)",
-      "l_shoulder": "Left Shoulder (Hombro Izquierdo)",
-      "l_elbow": "Left Arm / Elbow (Brazo / Codo Izquierdo)",
-      "l_wrist": "Left Hand / Wrist (Mano / Muñeca Izquierda)",
-      "mid_hip": "Torso / Waist (Torso / Cintura)",
-      "r_hip": "Right Hip (Cadera Derecha)",
-      "r_knee": "Right Knee (Rodilla Derecha)",
-      "r_ankle": "Right Foot / Leg (Pie / Pierna Derecha)",
-      "l_hip": "Left Hip (Cadera Izquierda)",
-      "l_knee": "Left Knee (Rodilla Izquierda)",
-      "l_ankle": "Left Foot / Leg (Pie / Pierna Izquierda)"
+      "nose": "Head / Face",
+      "neck": "Neck / Throat",
+      "r_shoulder": "Right Shoulder",
+      "r_elbow": "Right Arm / Elbow",
+      "r_wrist": "Right Hand / Wrist",
+      "l_shoulder": "Left Shoulder",
+      "l_elbow": "Left Arm / Elbow",
+      "l_wrist": "Left Hand / Wrist",
+      "mid_hip": "Torso / Waist",
+      "r_hip": "Right Hip",
+      "r_knee": "Right Knee",
+      "r_ankle": "Right Foot / Leg",
+      "l_hip": "Left Hip",
+      "l_knee": "Left Knee",
+      "l_ankle": "Left Foot / Leg"
     };
 
     let bestChar = null;
@@ -5617,274 +6037,162 @@
       return;
     }
 
-    if (propType === 'sofa') {
-      const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-      path.setAttribute('d', `M 10 20 L ${w-10} 20 Q ${w} 20 ${w} 30 L ${w} ${h-10} Q ${w} ${h} ${w-10} ${h} L 10 ${h} Q 0 ${h} 0 ${h-10} L 0 30 Q 0 20 10 20 Z`);
-      path.setAttribute('fill', '#334155'); path.setAttribute('stroke', '#64748b'); path.setAttribute('stroke-width', '2');
-      g.appendChild(path);
+    if (propType === 'vehicle') {
+      // Generic Vehicle / Mount silhouette (works for stagecoach, car, carriage, starfighter, boat...)
+      const chassis = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      chassis.setAttribute('d', `M 14 ${h*0.74} L ${w-14} ${h*0.74} Q ${w} ${h*0.74} ${w} ${h*0.60} L ${w*0.90} ${h*0.44} L ${w*0.76} ${h*0.18} Q ${w*0.72} ${h*0.12} ${w*0.64} ${h*0.12} L ${w*0.32} ${h*0.12} Q ${w*0.24} ${h*0.12} ${w*0.20} ${h*0.34} L ${w*0.08} ${h*0.48} L 0 ${h*0.58} Q 0 ${h*0.74} 14 ${h*0.74} Z`);
+      chassis.setAttribute('fill', '#1e293b');
+      chassis.setAttribute('fill-opacity', '0.85');
+      chassis.setAttribute('stroke', '#38bdf8');
+      chassis.setAttribute('stroke-width', '2');
+      g.appendChild(chassis);
 
-      const armL = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
-      armL.setAttribute('x', '0'); armL.setAttribute('y', '35'); armL.setAttribute('width', '26'); armL.setAttribute('height', h - 40);
-      armL.setAttribute('rx', '6'); armL.setAttribute('fill', '#1e293b'); armL.setAttribute('stroke', '#475569');
-      g.appendChild(armL);
+      // Cabin window band
+      const cabin = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      cabin.setAttribute('d', `M ${w*0.27} ${h*0.42} L ${w*0.34} ${h*0.20} L ${w*0.66} ${h*0.20} L ${w*0.74} ${h*0.42} Z`);
+      cabin.setAttribute('fill', 'rgba(56, 189, 248, 0.16)');
+      cabin.setAttribute('stroke', '#7dd3fc');
+      cabin.setAttribute('stroke-width', '1.2');
+      g.appendChild(cabin);
 
-      const armR = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
-      armR.setAttribute('x', w - 26); armR.setAttribute('y', '35'); armR.setAttribute('width', '26'); armR.setAttribute('height', h - 40);
-      armR.setAttribute('rx', '6'); armR.setAttribute('fill', '#1e293b'); armR.setAttribute('stroke', '#475569');
-      g.appendChild(armR);
-
-      const back = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
-      back.setAttribute('x', '26'); back.setAttribute('y', '20'); back.setAttribute('width', w - 52); back.setAttribute('height', '30');
-      back.setAttribute('rx', '4'); back.setAttribute('fill', '#1e293b'); back.setAttribute('stroke', '#475569');
-      g.appendChild(back);
-    } else if (propType === 'table') {
-      const top = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
-      top.setAttribute('x', '0'); top.setAttribute('y', '15'); top.setAttribute('width', w); top.setAttribute('height', '25');
-      top.setAttribute('rx', '4'); top.setAttribute('fill', '#78350f'); top.setAttribute('stroke', '#b45309'); top.setAttribute('stroke-width', '2');
-      g.appendChild(top);
-
-      [10, w - 20].forEach(lx => {
-        const leg = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
-        leg.setAttribute('x', lx); leg.setAttribute('y', '40'); leg.setAttribute('width', '10'); leg.setAttribute('height', h - 40);
-        leg.setAttribute('fill', '#451a03'); leg.setAttribute('stroke', '#78350f');
-        g.appendChild(leg);
-      });
-    } else if (propType === 'bed') {
-      const isSide = (state.scenePerspective === 'side') || (el.view === 'side');
-      if (isSide) {
-        // Bed - Side Profile View
-        // Wooden Headboard:
-        const hb = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
-        hb.setAttribute('x', '0'); hb.setAttribute('y', h * 0.12); hb.setAttribute('width', '16'); hb.setAttribute('height', h * 0.88);
-        hb.setAttribute('rx', '4'); hb.setAttribute('fill', '#451a03'); hb.setAttribute('stroke', '#78350f'); hb.setAttribute('stroke-width', '2');
-        g.appendChild(hb);
-
-        // Wooden Footboard:
-        const fb = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
-        fb.setAttribute('x', w - 16); fb.setAttribute('y', h * 0.42); fb.setAttribute('width', '16'); fb.setAttribute('height', h * 0.58);
-        fb.setAttribute('rx', '3'); fb.setAttribute('fill', '#451a03'); fb.setAttribute('stroke', '#78350f'); hb.setAttribute('stroke-width', '2');
-        g.appendChild(fb);
-
-        // Bed Frame:
-        const frame = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
-        frame.setAttribute('x', '12'); frame.setAttribute('y', h * 0.70); frame.setAttribute('width', w - 24); frame.setAttribute('height', '14');
-        frame.setAttribute('fill', '#78350f'); frame.setAttribute('stroke', '#b45309');
-        g.appendChild(frame);
-
-        // Bed Legs:
-        [24, w - 30].forEach(lx => {
-          const leg = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
-          leg.setAttribute('x', lx); leg.setAttribute('y', h * 0.80); leg.setAttribute('width', '12'); leg.setAttribute('height', h * 0.20);
-          leg.setAttribute('fill', '#451a03'); leg.setAttribute('stroke', '#78350f');
-          g.appendChild(leg);
-        });
-
-        // Mattress:
-        const mat = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
-        mat.setAttribute('x', '14'); mat.setAttribute('y', h * 0.52); mat.setAttribute('width', w - 28); mat.setAttribute('height', h * 0.20);
-        mat.setAttribute('rx', '5'); mat.setAttribute('fill', '#f1f5f9'); mat.setAttribute('stroke', '#94a3b8'); mat.setAttribute('stroke-width', '2');
-        g.appendChild(mat);
-
-        // Pillow:
-        const pillow = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
-        pillow.setAttribute('x', '20'); pillow.setAttribute('y', h * 0.42); pillow.setAttribute('width', '45'); pillow.setAttribute('height', '20');
-        pillow.setAttribute('rx', '6'); pillow.setAttribute('fill', '#ffffff'); pillow.setAttribute('stroke', '#38bdf8'); pillow.setAttribute('stroke-width', '2');
-        g.appendChild(pillow);
-
-        // Duvet / Blanket:
-        const duvet = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
-        duvet.setAttribute('x', '65'); duvet.setAttribute('y', h * 0.50); duvet.setAttribute('width', w - 80); duvet.setAttribute('height', h * 0.23);
-        duvet.setAttribute('rx', '5'); duvet.setAttribute('fill', '#1e3a8a'); duvet.setAttribute('stroke', '#3b82f6'); duvet.setAttribute('stroke-width', '2');
-        g.appendChild(duvet);
-      } else {
-        // Bed - Top / Front Staging View
-        // Outer Frame:
-        const frame = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
-        frame.setAttribute('x', '0'); frame.setAttribute('y', '0'); frame.setAttribute('width', w); frame.setAttribute('height', h);
-        frame.setAttribute('rx', '8'); frame.setAttribute('fill', '#1e293b'); frame.setAttribute('stroke', '#475569'); frame.setAttribute('stroke-width', '2.5');
-        g.appendChild(frame);
-
-        // Headboard at top:
-        const hb = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
-        hb.setAttribute('x', '4'); hb.setAttribute('y', '4'); hb.setAttribute('width', w - 8); hb.setAttribute('height', h * 0.20);
-        hb.setAttribute('rx', '5'); hb.setAttribute('fill', '#334155'); hb.setAttribute('stroke', '#64748b'); hb.setAttribute('stroke-width', '2');
-        g.appendChild(hb);
-
-        // Mattress:
-        const mat = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
-        mat.setAttribute('x', '8'); mat.setAttribute('y', h * 0.18); mat.setAttribute('width', w - 16); mat.setAttribute('height', h * 0.78);
-        mat.setAttribute('rx', '6'); mat.setAttribute('fill', '#0f172a'); mat.setAttribute('stroke', '#334155');
-        g.appendChild(mat);
-
-        // Two Pillows:
-        const pilW = (w - 28) / 2;
-        [10, 10 + pilW + 8].forEach(px => {
-          const pillow = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
-          pillow.setAttribute('x', px); pillow.setAttribute('y', h * 0.22); pillow.setAttribute('width', pilW); pillow.setAttribute('height', h * 0.22);
-          pillow.setAttribute('rx', '5'); pillow.setAttribute('fill', '#f8fafc'); pillow.setAttribute('fill-opacity', '0.9');
-          pillow.setAttribute('stroke', '#38bdf8'); pillow.setAttribute('stroke-width', '2');
-          g.appendChild(pillow);
-        });
-
-        // Duvet / Quilt over bottom half:
-        const duvet = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
-        duvet.setAttribute('x', '8'); duvet.setAttribute('y', h * 0.48); duvet.setAttribute('width', w - 16); duvet.setAttribute('height', h * 0.48);
-        duvet.setAttribute('rx', '6'); duvet.setAttribute('fill', '#1e3a8a'); duvet.setAttribute('fill-opacity', '0.65');
-        duvet.setAttribute('stroke', '#3b82f6'); duvet.setAttribute('stroke-width', '2');
-        g.appendChild(duvet);
-
-        // Fold crease line:
-        const fold = document.createElementNS('http://www.w3.org/2000/svg', 'line');
-        fold.setAttribute('x1', '12'); fold.setAttribute('y1', h * 0.48); fold.setAttribute('x2', w - 12); fold.setAttribute('y2', h * 0.48);
-        fold.setAttribute('stroke', '#60a5fa'); fold.setAttribute('stroke-width', '2.5');
-        g.appendChild(fold);
-      }
-    } else if (propType === 'chair') {
-      const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
-      rect.setAttribute('x', '0'); rect.setAttribute('y', '0'); rect.setAttribute('width', w); rect.setAttribute('height', h);
-      rect.setAttribute('rx', '8'); rect.setAttribute('fill', '#334155'); rect.setAttribute('stroke', '#0284c7'); rect.setAttribute('stroke-width', '2');
-      g.appendChild(rect);
-    } else if (propType === 'car') {
-      const carPath = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-      carPath.setAttribute('d', `M 10 ${h*0.75} L ${w*0.15} ${h*0.75} Q ${w*0.22} ${h*0.5} ${w*0.3} ${h*0.75} L ${w*0.7} ${h*0.75} Q ${w*0.78} ${h*0.5} ${w*0.85} ${h*0.75} L ${w-10} ${h*0.75} Q ${w} ${h*0.75} ${w} ${h*0.6} L ${w*0.88} ${h*0.45} L ${w*0.72} ${h*0.18} Q ${w*0.7} ${h*0.15} ${w*0.65} ${h*0.15} L ${w*0.35} ${h*0.15} Q ${w*0.3} ${h*0.15} ${w*0.25} ${h*0.35} L ${w*0.12} ${h*0.48} L 0 ${h*0.55} L 0 ${h*0.7} Q 0 ${h*0.75} 10 ${h*0.75} Z`);
-      carPath.setAttribute('fill', '#1e293b'); carPath.setAttribute('stroke', '#38bdf8'); carPath.setAttribute('stroke-width', '2');
-      g.appendChild(carPath);
-
+      // Base wheels / runner markers
       [w * 0.22, w * 0.78].forEach(cx => {
         const wheel = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
-        wheel.setAttribute('cx', cx); wheel.setAttribute('cy', h * 0.75); wheel.setAttribute('r', h * 0.18);
-        wheel.setAttribute('fill', '#0f172a'); wheel.setAttribute('stroke', '#64748b'); wheel.setAttribute('stroke-width', '3');
+        wheel.setAttribute('cx', cx); wheel.setAttribute('cy', h * 0.76); wheel.setAttribute('r', Math.min(h * 0.18, 22));
+        wheel.setAttribute('fill', '#0f172a'); wheel.setAttribute('stroke', '#64748b'); wheel.setAttribute('stroke-width', '2.5');
         g.appendChild(wheel);
       });
-    } else if (propType === 'tree') {
+    } else if (propType === 'architecture') {
+      // Generic Architecture / Structure silhouette (castle portico, archway, doorway, bridge, storefront...)
+      const base = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+      base.setAttribute('x', '4'); base.setAttribute('y', h * 0.88); base.setAttribute('width', w - 8); base.setAttribute('height', h * 0.12);
+      base.setAttribute('rx', '3'); base.setAttribute('fill', '#334155'); base.setAttribute('stroke', '#fbbf24'); base.setAttribute('stroke-width', '1.5');
+      g.appendChild(base);
+
+      // Pediment / lintel top
+      const roof = document.createElementNS('http://www.w3.org/2000/svg', 'polygon');
+      roof.setAttribute('points', `4,${h*0.22} ${w/2},4 ${w-4},${h*0.22}`);
+      roof.setAttribute('fill', '#1e293b'); roof.setAttribute('stroke', '#fbbf24'); roof.setAttribute('stroke-width', '2');
+      g.appendChild(roof);
+
+      // Frame & central archway
+      const frame = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+      frame.setAttribute('x', '12'); frame.setAttribute('y', h * 0.22); frame.setAttribute('width', w - 24); frame.setAttribute('height', h * 0.66);
+      frame.setAttribute('fill', '#1e293b'); frame.setAttribute('fill-opacity', '0.82'); frame.setAttribute('stroke', '#94a3b8'); frame.setAttribute('stroke-width', '1.8');
+      g.appendChild(frame);
+
+      const arch = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      arch.setAttribute('d', `M ${w*0.28} ${h*0.88} L ${w*0.28} ${h*0.48} A ${w*0.22} ${h*0.18} 0 0 1 ${w*0.72} ${h*0.48} L ${w*0.72} ${h*0.88} Z`);
+      arch.setAttribute('fill', 'rgba(251, 191, 36, 0.12)'); arch.setAttribute('stroke', '#fbbf24'); arch.setAttribute('stroke-width', '1.8');
+      g.appendChild(arch);
+    } else if (propType === 'furniture') {
+      // Generic Furniture / Seat silhouette (sofa, chair, throne, table, bed...)
+      const isSide = (state.scenePerspective === 'side') || (el.view === 'side');
+      if (isSide) {
+        const back = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+        back.setAttribute('x', '8'); back.setAttribute('y', h * 0.15); back.setAttribute('width', w * 0.16); back.setAttribute('height', h * 0.65);
+        back.setAttribute('rx', '5'); back.setAttribute('fill', '#334155'); back.setAttribute('stroke', '#a78bfa'); back.setAttribute('stroke-width', '2');
+        g.appendChild(back);
+
+        const seat = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+        seat.setAttribute('x', '12'); seat.setAttribute('y', h * 0.52); seat.setAttribute('width', w - 24); seat.setAttribute('height', h * 0.24);
+        seat.setAttribute('rx', '6'); seat.setAttribute('fill', '#1e293b'); seat.setAttribute('stroke', '#a78bfa'); seat.setAttribute('stroke-width', '2');
+        g.appendChild(seat);
+
+        [22, w - 34].forEach(lx => {
+          const leg = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+          leg.setAttribute('x', lx); leg.setAttribute('y', h * 0.76); leg.setAttribute('width', '10'); leg.setAttribute('height', h * 0.24);
+          leg.setAttribute('rx', '2'); leg.setAttribute('fill', '#475569');
+          g.appendChild(leg);
+        });
+      } else {
+        const body = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+        body.setAttribute('x', '8'); body.setAttribute('y', h * 0.20); body.setAttribute('width', w - 16); body.setAttribute('height', h * 0.64);
+        body.setAttribute('rx', '8'); body.setAttribute('fill', '#1e293b'); body.setAttribute('fill-opacity', '0.85'); body.setAttribute('stroke', '#a78bfa'); body.setAttribute('stroke-width', '2');
+        g.appendChild(body);
+
+        const topBar = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+        topBar.setAttribute('x', '16'); topBar.setAttribute('y', h * 0.12); topBar.setAttribute('width', w - 32); topBar.setAttribute('height', h * 0.26);
+        topBar.setAttribute('rx', '5'); topBar.setAttribute('fill', '#334155'); topBar.setAttribute('stroke', '#c4b5fd'); topBar.setAttribute('stroke-width', '1.5');
+        g.appendChild(topBar);
+
+        [18, w - 28].forEach(lx => {
+          const leg = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+          leg.setAttribute('x', lx); leg.setAttribute('y', h * 0.84); leg.setAttribute('width', '10'); leg.setAttribute('height', h * 0.16);
+          leg.setAttribute('rx', '2'); leg.setAttribute('fill', '#475569');
+          g.appendChild(leg);
+        });
+      }
+    } else if (propType === 'nature') {
+      // Generic Nature / Terrain silhouette (tree, boulders, bushes, campfire, waterfall...)
       const trunk = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
-      trunk.setAttribute('x', w * 0.44); trunk.setAttribute('y', h * 0.55); trunk.setAttribute('width', w * 0.12); trunk.setAttribute('height', h * 0.45);
+      trunk.setAttribute('x', w * 0.43); trunk.setAttribute('y', h * 0.56); trunk.setAttribute('width', w * 0.14); trunk.setAttribute('height', h * 0.40);
       trunk.setAttribute('fill', '#451a03'); trunk.setAttribute('stroke', '#78350f'); trunk.setAttribute('rx', '3');
       g.appendChild(trunk);
 
-      const canopy = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
-      canopy.setAttribute('cx', w / 2); canopy.setAttribute('cy', h * 0.35); canopy.setAttribute('r', w * 0.45);
-      canopy.setAttribute('fill', '#14532d'); canopy.setAttribute('stroke', '#22c55e'); canopy.setAttribute('stroke-width', '2');
+      const canopy = document.createElementNS('http://www.w3.org/2000/svg', 'ellipse');
+      canopy.setAttribute('cx', w / 2); canopy.setAttribute('cy', h * 0.36); canopy.setAttribute('rx', w * 0.42); canopy.setAttribute('ry', h * 0.30);
+      canopy.setAttribute('fill', 'rgba(20, 83, 45, 0.85)'); canopy.setAttribute('stroke', '#34d399'); canopy.setAttribute('stroke-width', '2');
       g.appendChild(canopy);
-    } else if (propType === 'window') {
-      const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
-      rect.setAttribute('x', '0'); rect.setAttribute('y', '0'); rect.setAttribute('width', w); rect.setAttribute('height', h);
-      rect.setAttribute('fill', '#0284c7'); rect.setAttribute('fill-opacity', '0.2'); rect.setAttribute('stroke', '#38bdf8'); rect.setAttribute('stroke-width', '3');
-      g.appendChild(rect);
 
-      const hLine = document.createElementNS('http://www.w3.org/2000/svg', 'line');
-      hLine.setAttribute('x1', '0'); hLine.setAttribute('y1', h / 2); hLine.setAttribute('x2', w); hLine.setAttribute('y2', h / 2);
-      hLine.setAttribute('stroke', '#38bdf8'); hLine.setAttribute('stroke-width', '2');
-      g.appendChild(hLine);
-
-      const vLine = document.createElementNS('http://www.w3.org/2000/svg', 'line');
-      vLine.setAttribute('x1', w / 2); vLine.setAttribute('y1', '0'); vLine.setAttribute('x2', w / 2); vLine.setAttribute('y2', h);
-      vLine.setAttribute('stroke', '#38bdf8'); vLine.setAttribute('stroke-width', '2');
-      g.appendChild(vLine);
-    } else if (propType === 'door') {
-      const frame = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
-      frame.setAttribute('x', '0'); frame.setAttribute('y', '0'); frame.setAttribute('width', w); frame.setAttribute('height', h);
-      frame.setAttribute('rx', '3'); frame.setAttribute('fill', '#1e293b'); frame.setAttribute('stroke', '#64748b'); frame.setAttribute('stroke-width', '3');
-      g.appendChild(frame);
-
-      const door = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
-      door.setAttribute('x', '6'); door.setAttribute('y', '6'); door.setAttribute('width', w - 12); door.setAttribute('height', h - 12);
-      door.setAttribute('rx', '2'); door.setAttribute('fill', '#334155'); door.setAttribute('stroke', '#475569');
-      g.appendChild(door);
-
-      const knob = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
-      knob.setAttribute('cx', w - 18); knob.setAttribute('cy', h * 0.55); knob.setAttribute('r', '5');
-      knob.setAttribute('fill', '#fbbf24'); knob.setAttribute('stroke', '#d97706'); knob.setAttribute('stroke-width', '1.5');
-      g.appendChild(knob);
-    } else if (propType === 'ladder') {
-      const leftX = 14, rightX = w - 14;
-      [leftX, rightX].forEach(lx => {
-        const rail = document.createElementNS('http://www.w3.org/2000/svg', 'line');
-        rail.setAttribute('x1', lx); rail.setAttribute('y1', '0'); rail.setAttribute('x2', lx); rail.setAttribute('y2', h);
-        rail.setAttribute('stroke', '#ca8a04'); rail.setAttribute('stroke-width', '4'); rail.setAttribute('stroke-linecap', 'round');
-        g.appendChild(rail);
-      });
-      const rungs = 7;
-      for (let i = 1; i <= rungs; i++) {
-        const ry = (h / (rungs + 1)) * i;
-        const rung = document.createElementNS('http://www.w3.org/2000/svg', 'line');
-        rung.setAttribute('x1', leftX); rung.setAttribute('y1', ry); rung.setAttribute('x2', rightX); rung.setAttribute('y2', ry);
-        rung.setAttribute('stroke', '#eab308'); rung.setAttribute('stroke-width', '3');
-        g.appendChild(rung);
-      }
-    } else if (propType === 'stairs') {
-      const steps = 5;
-      const sw = w / steps;
-      const sh = h / steps;
-      let d = `M 0 ${h} `;
-      for (let i = 0; i < steps; i++) {
-        d += `L ${i * sw} ${h - i * sh} L ${(i + 1) * sw} ${h - i * sh} `;
-      }
-      d += `L ${w} 0 L ${w} ${h} Z`;
-      const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-      path.setAttribute('d', d); path.setAttribute('fill', '#1e293b'); path.setAttribute('stroke', '#38bdf8'); path.setAttribute('stroke-width', '2');
-      g.appendChild(path);
-    } else if (propType === 'streetlight') {
-      const pole = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
-      pole.setAttribute('x', w * 0.44); pole.setAttribute('y', h * 0.15); pole.setAttribute('width', w * 0.12); pole.setAttribute('height', h * 0.85);
-      pole.setAttribute('fill', '#334155'); pole.setAttribute('stroke', '#475569');
-      g.appendChild(pole);
-
-      const head = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-      head.setAttribute('d', `M ${w*0.44} ${h*0.2} Q ${w*0.5} 0 ${w*0.85} ${h*0.1} L ${w*0.95} ${h*0.18} L ${w*0.7} ${h*0.22} Z`);
-      head.setAttribute('fill', '#475569'); head.setAttribute('stroke', '#64748b');
-      g.appendChild(head);
-
-      const glow = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
-      glow.setAttribute('cx', w * 0.82); glow.setAttribute('cy', h * 0.16); glow.setAttribute('r', '8');
-      glow.setAttribute('fill', '#fef08a'); glow.setAttribute('stroke', '#facc15'); glow.setAttribute('stroke-width', '2');
-      g.appendChild(glow);
-    } else if (propType === 'circle' || propType === 'generic') {
+      const mound = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      mound.setAttribute('d', `M ${w*0.12} ${h*0.96} Q ${w*0.5} ${h*0.84} ${w*0.88} ${h*0.96} Z`);
+      mound.setAttribute('fill', '#1e293b'); mound.setAttribute('stroke', '#34d399'); mound.setAttribute('stroke-width', '1.2');
+      g.appendChild(mound);
+    } else {
+      // Generic Object / Item focal silhouette (portal, streetlamp, chest, pedestal, custom prop...)
       const radius = Math.min(w, h) / 2 - 4;
       const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
       circle.setAttribute('cx', w / 2); circle.setAttribute('cy', h / 2); circle.setAttribute('r', radius);
-      circle.setAttribute('fill', '#1e1b4b'); circle.setAttribute('stroke', '#a78bfa'); circle.setAttribute('stroke-width', '3');
+      circle.setAttribute('fill', '#1e1b4b'); circle.setAttribute('fill-opacity', '0.82'); circle.setAttribute('stroke', '#c084fc'); circle.setAttribute('stroke-width', '2.5');
       circle.setAttribute('stroke-dasharray', '6,3');
       g.appendChild(circle);
 
       const innerCircle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
-      innerCircle.setAttribute('cx', w / 2); innerCircle.setAttribute('cy', h / 2); innerCircle.setAttribute('r', radius * 0.55);
-      innerCircle.setAttribute('fill', '#312e81'); innerCircle.setAttribute('stroke', '#c4b5fd'); innerCircle.setAttribute('stroke-width', '1.5');
+      innerCircle.setAttribute('cx', w / 2); innerCircle.setAttribute('cy', h / 2); innerCircle.setAttribute('r', radius * 0.52);
+      innerCircle.setAttribute('fill', '#312e81'); innerCircle.setAttribute('stroke', '#e9d5ff'); innerCircle.setAttribute('stroke-width', '1.5');
       g.appendChild(innerCircle);
 
       const crossH = document.createElementNS('http://www.w3.org/2000/svg', 'line');
-      crossH.setAttribute('x1', w / 2 - radius * 0.35); crossH.setAttribute('y1', h / 2);
-      crossH.setAttribute('x2', w / 2 + radius * 0.35); crossH.setAttribute('y2', h / 2);
+      crossH.setAttribute('x1', w / 2 - radius * 0.32); crossH.setAttribute('y1', h / 2);
+      crossH.setAttribute('x2', w / 2 + radius * 0.32); crossH.setAttribute('y2', h / 2);
       crossH.setAttribute('stroke', '#e0e7ff'); crossH.setAttribute('stroke-width', '1.5');
       g.appendChild(crossH);
 
       const crossV = document.createElementNS('http://www.w3.org/2000/svg', 'line');
-      crossV.setAttribute('x1', w / 2); crossV.setAttribute('y1', h / 2 - radius * 0.35);
-      crossV.setAttribute('x2', w / 2); crossV.setAttribute('y2', h / 2 + radius * 0.35);
+      crossV.setAttribute('x1', w / 2); crossV.setAttribute('y1', h / 2 - radius * 0.32);
+      crossV.setAttribute('x2', w / 2); crossV.setAttribute('y2', h / 2 + radius * 0.32);
       crossV.setAttribute('stroke', '#e0e7ff'); crossV.setAttribute('stroke-width', '1.5');
       g.appendChild(crossV);
-    } else {
-      const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
-      rect.setAttribute('x', '0'); rect.setAttribute('y', '0'); rect.setAttribute('width', w); rect.setAttribute('height', h);
-      rect.setAttribute('rx', '6'); rect.setAttribute('fill', '#1e293b'); rect.setAttribute('stroke', '#475569'); rect.setAttribute('stroke-width', '2');
-      g.appendChild(rect);
     }
+
+    const catMeta = PROP_CATEGORY_META[propType] || PROP_CATEGORY_META.object;
+    const primaryTitle = (el.specificType && el.specificType.trim()) || (el.label && el.label.trim()) || catMeta.shortLabel;
 
     const text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
     text.setAttribute('x', w / 2); text.setAttribute('y', h + 15);
-    text.setAttribute('fill', '#e0e7ff'); text.setAttribute('font-size', '11'); text.setAttribute('font-weight', '600'); text.setAttribute('text-anchor', 'middle');
-    text.textContent = el.label || propType;
+    text.setAttribute('fill', '#e0e7ff'); text.setAttribute('font-size', '11'); text.setAttribute('font-weight', '700'); text.setAttribute('text-anchor', 'middle');
+    text.textContent = primaryTitle.length > 26 ? primaryTitle.substring(0, 24) + '…' : primaryTitle;
     g.appendChild(text);
 
+    const subParts = [];
+    if (primaryTitle.toLowerCase() !== catMeta.shortLabel.toLowerCase()) {
+      subParts.push(`[${catMeta.shortLabel}]`);
+    }
     if (el.description && el.description.trim()) {
+      subParts.push(el.description.trim());
+    }
+    let badgeY = h + 31;
+    if (subParts.length > 0) {
       const desc = document.createElementNS('http://www.w3.org/2000/svg', 'text');
       desc.setAttribute('x', w / 2); desc.setAttribute('y', h + 27);
       desc.setAttribute('fill', '#94a3b8'); desc.setAttribute('font-size', '9.5'); desc.setAttribute('font-style', 'italic'); desc.setAttribute('text-anchor', 'middle');
-      const maxLen = 22;
-      const descVal = el.description.trim();
-      desc.textContent = descVal.length > maxLen ? descVal.substring(0, maxLen) + '…' : descVal;
+      const descVal = subParts.join(' ');
+      desc.textContent = descVal.length > 28 ? descVal.substring(0, 26) + '…' : descVal;
       g.appendChild(desc);
+      badgeY = h + 42;
     }
+    appendCanvasDepthBadge(g, el, w / 2, badgeY);
   }
 
   function renderLight(g, el) {
@@ -5995,7 +6303,7 @@
     bbox.style.cursor = 'move';
     selG.appendChild(bbox);
 
-    // Floating Facing Pill Tag on top of character
+    // Floating Facing + Depth Pill Tag on top of character or prop
     if (el.type === 'character') {
       const facingLabel = {
         'front': '👁️ Front',
@@ -6005,17 +6313,20 @@
         'three_quarter_left': '↖️ 3/4 Left',
         'three_quarter_right': '↗️ 3/4 Right'
       }[el.facing || 'front'] || 'Front';
+      const planeMeta = DEPTH_PLANE_META[el.depthPlane || depthPlaneFromDistance(el.cameraDistance ?? 50)] || DEPTH_PLANE_META.midground;
+      const pillLabel = `${facingLabel} · ${planeMeta.short}`;
+      const pillW = Math.max(122, pillLabel.length * 6.0 + 18);
 
       const tagBg = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
-      tagBg.setAttribute('x', el.width / 2 - 55); tagBg.setAttribute('y', -44);
-      tagBg.setAttribute('width', '110'); tagBg.setAttribute('height', '18');
+      tagBg.setAttribute('x', el.width / 2 - pillW / 2); tagBg.setAttribute('y', -44);
+      tagBg.setAttribute('width', pillW); tagBg.setAttribute('height', '18');
       tagBg.setAttribute('rx', '9'); tagBg.setAttribute('fill', '#0284c7');
       selG.appendChild(tagBg);
 
       const tagTxt = document.createElementNS('http://www.w3.org/2000/svg', 'text');
       tagTxt.setAttribute('x', el.width / 2); tagTxt.setAttribute('y', -32);
       tagTxt.setAttribute('fill', '#fff'); tagTxt.setAttribute('font-size', '9.5'); tagTxt.setAttribute('font-weight', '700'); tagTxt.setAttribute('text-anchor', 'middle');
-      tagTxt.textContent = facingLabel;
+      tagTxt.textContent = pillLabel;
       selG.appendChild(tagTxt);
 
       // Dedicated Floating Move Handle Badge (100% reliable drag target)
@@ -6026,7 +6337,7 @@
 
       const moveBg = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
       moveBg.setAttribute('x', el.width / 2 - 45);
-      moveBg.setAttribute('y', el.height + 14);
+      moveBg.setAttribute('y', el.height + 52);
       moveBg.setAttribute('width', '90');
       moveBg.setAttribute('height', '22');
       moveBg.setAttribute('rx', '11');
@@ -6037,7 +6348,7 @@
 
       const moveTxt = document.createElementNS('http://www.w3.org/2000/svg', 'text');
       moveTxt.setAttribute('x', el.width / 2);
-      moveTxt.setAttribute('y', el.height + 29);
+      moveTxt.setAttribute('y', el.height + 67);
       moveTxt.setAttribute('fill', '#ffffff');
       moveTxt.setAttribute('font-size', '10.5');
       moveTxt.setAttribute('font-weight', '700');
@@ -6050,6 +6361,23 @@
       moveG.appendChild(moveTitle);
 
       selG.appendChild(moveG);
+    } else if (el.type === 'prop' && el.subtype !== 'marker' && el.markerRole !== 'character_feature') {
+      const planeMeta = DEPTH_PLANE_META[el.depthPlane || depthPlaneFromDistance(el.cameraDistance ?? 50)] || DEPTH_PLANE_META.midground;
+      const pillLabel = `${planeMeta.label} (${el.cameraDistance ?? planeMeta.dist})`;
+      const pillW = Math.max(96, pillLabel.length * 6.0 + 16);
+
+      const tagBg = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+      tagBg.setAttribute('x', el.width / 2 - pillW / 2); tagBg.setAttribute('y', -44);
+      tagBg.setAttribute('width', pillW); tagBg.setAttribute('height', '18');
+      tagBg.setAttribute('rx', '9'); tagBg.setAttribute('fill', '#0f172a');
+      tagBg.setAttribute('stroke', planeMeta.color); tagBg.setAttribute('stroke-width', '1.2');
+      selG.appendChild(tagBg);
+
+      const tagTxt = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+      tagTxt.setAttribute('x', el.width / 2); tagTxt.setAttribute('y', -32);
+      tagTxt.setAttribute('fill', planeMeta.color); tagTxt.setAttribute('font-size', '9.5'); tagTxt.setAttribute('font-weight', '700'); tagTxt.setAttribute('text-anchor', 'middle');
+      tagTxt.textContent = pillLabel;
+      selG.appendChild(tagTxt);
     }
 
     // Rotation Handle at Top
@@ -6127,10 +6455,18 @@
             }
           }
         } else if (el.type === 'prop') {
-          const newLabel = prompt("Edit Prop / Object Label:", el.label || "");
-          if (newLabel !== null) {
-            el.label = newLabel;
+          const specInput = document.getElementById('propSpecificTypeInput');
+          if (specInput) {
+            state.selectedId = el.id;
             renderScene();
+            specInput.focus();
+            specInput.select();
+          } else {
+            const newSpec = prompt("Edit Prop Specific Type / Appearance:", el.specificType || el.label || "");
+            if (newSpec !== null) {
+              el.specificType = newSpec.trim();
+              renderScene();
+            }
           }
         }
       }
@@ -6372,92 +6708,72 @@
       width: initW,
       height: initH,
       scale: 1.0,
+      cameraDistance: 50,
+      depthPlane: 'midground',
       rotation: 0,
       flipH: false
     };
 
     if (type === 'character') {
-      const isQuad = subtype === 'dog' || subtype === 'horse' || subtype === 'cat' || subtype === 'quadruped';
+      const isQuad = subtype === 'quadruped' || subtype === 'dog' || subtype === 'horse' || subtype === 'cat';
       if (isQuad) {
+        const initSpecies = ['dog', 'horse', 'cat'].includes(subtype) ? subtype : 'dog';
+        const spPreset = SPECIES_PRESETS[initSpecies] || { cm: 90, aspect: 280 / 195 };
+        newEl.subtype = 'quadruped';
         newEl.skeletonType = 'quadruped';
+        newEl.species = initSpecies;
+        newEl.name = 'Quadruped';
         newEl.facing = 'right';
-        newEl.poseName = 'Quadruped: Standing Alert';
-        newEl.pose = JSON.parse(JSON.stringify(POSE_PRESETS["Quadruped: Standing Alert"]));
+        newEl.poseName = 'Quadruped: Standing Alert (Side)';
+        newEl.pose = JSON.parse(JSON.stringify(POSE_PRESETS["Quadruped: Standing Alert (Side)"] || POSE_PRESETS["Quadruped: Standing Alert"]));
         newEl.skin = "hybrid";
-        if (subtype === 'dog') {
-          newEl.name = "Dog (Canine)";
-          newEl.physicalHeight = "75 cm";
-          newEl.aspectRatio = 280 / 195;
-          newEl.height = Math.round(75 * PIXELS_PER_CM);
-          newEl.width = Math.round(newEl.height * newEl.aspectRatio);
-        } else if (subtype === 'horse') {
-          newEl.name = "Horse (Equine)";
-          newEl.physicalHeight = "230 cm";
-          newEl.aspectRatio = 340 / 250;
-          newEl.height = Math.round(230 * PIXELS_PER_CM);
-          newEl.width = Math.round(newEl.height * newEl.aspectRatio);
-        } else if (subtype === 'cat') {
-          newEl.name = "Cat (Feline)";
-          newEl.physicalHeight = "35 cm";
-          newEl.aspectRatio = 220 / 160;
-          newEl.height = Math.round(35 * PIXELS_PER_CM);
-          newEl.width = Math.round(newEl.height * newEl.aspectRatio);
-        } else {
-          newEl.name = "Quadruped Animal";
-          newEl.physicalHeight = "100 cm";
-          newEl.aspectRatio = 280 / 195;
-          newEl.height = Math.round(100 * PIXELS_PER_CM);
-          newEl.width = Math.round(newEl.height * newEl.aspectRatio);
-        }
+        newEl.physicalHeight = spPreset.cm + " cm";
+        newEl.aspectRatio = spPreset.aspect;
+        newEl.height = Math.round(spPreset.cm * PIXELS_PER_CM);
+        newEl.width = Math.round(newEl.height * newEl.aspectRatio);
       } else {
+        newEl.subtype = 'person';
         newEl.skeletonType = 'biped';
+        newEl.gender = (subtype === 'male' || subtype === 'female') ? subtype : 'androgynous';
+        newEl.stature = (subtype === 'child') ? 'child' : 'average';
+        newEl.name = 'Person';
         newEl.facing = "front";
         newEl.poseName = "Standing Idle";
         newEl.pose = JSON.parse(JSON.stringify(POSE_PRESETS["Standing Idle"]));
         newEl.skin = "hybrid";
-        if (subtype === 'female') {
-          newEl.name = "Female Figure";
-          newEl.physicalHeight = "165 cm";
-          newEl.aspectRatio = 225 / 405;
-          newEl.height = Math.round(165 * PIXELS_PER_CM);
-          newEl.width = Math.round(newEl.height * newEl.aspectRatio);
+        const defCm = getDefaultHeightCm(newEl);
+        const stPreset = STATURE_PRESETS[newEl.stature] || STATURE_PRESETS.average;
+        newEl.physicalHeight = defCm + " cm";
+        newEl.aspectRatio = stPreset.aspect;
+        newEl.height = Math.round(defCm * PIXELS_PER_CM);
+        newEl.width = Math.round(newEl.height * newEl.aspectRatio);
+        if (newEl.gender === 'female') {
           newEl.pose.r_shoulder.x = 42; newEl.pose.l_shoulder.x = 58;
           newEl.pose.r_hip.x = 42; newEl.pose.l_hip.x = 58;
-        } else if (subtype === 'child') {
-          newEl.name = "Child Figure";
-          newEl.physicalHeight = "120 cm";
-          newEl.aspectRatio = 180 / 300;
-          newEl.height = Math.round(120 * PIXELS_PER_CM);
-          newEl.width = Math.round(newEl.height * newEl.aspectRatio);
-        } else {
-          newEl.name = "Male Figure";
-          newEl.physicalHeight = "180 cm";
-          newEl.aspectRatio = 225 / 405;
-          newEl.height = 405;
-          newEl.width = 225;
+        } else if (newEl.gender === 'male') {
           newEl.pose.r_shoulder.x = 36; newEl.pose.l_shoulder.x = 64;
         }
       }
       newEl.x = Math.round(cx - newEl.width / 2 + (Math.random() * 60 - 30));
       newEl.y = Math.round(cy - newEl.height / 2 + (Math.random() * 60 - 30));
     } else if (type === 'prop') {
-      if (subtype === 'marker') {
-        newEl.width = 80; newEl.height = 80; newEl.label = "Body Feature"; newEl.description = "";
+      const normalizedSub = PROP_CATEGORY_META[subtype] ? subtype : ((LEGACY_PROP_MAP[subtype] && LEGACY_PROP_MAP[subtype].subtype) || 'object');
+      const catMeta = PROP_CATEGORY_META[normalizedSub] || PROP_CATEGORY_META.object;
+      newEl.subtype = normalizedSub;
+      newEl.width = catMeta.width;
+      newEl.height = catMeta.height;
+      newEl.specificType = (LEGACY_PROP_MAP[subtype] && LEGACY_PROP_MAP[subtype].specificType) || '';
+      newEl.label = '';
+      newEl.description = '';
+      if (normalizedSub === 'marker') {
+        newEl.label = "Body Feature";
         newEl.markerRole = "character_feature";
         newEl.targetBodyPart = "Left Arm";
-      } else if (subtype === 'circle' || subtype === 'generic') {
-        newEl.width = 130; newEl.height = 130; newEl.label = "Custom Object"; newEl.description = "";
+      } else {
         newEl.markerRole = "environment";
       }
-      else if (subtype === 'sofa') { newEl.width = 240; newEl.height = 130; newEl.label = "Leather Sofa"; }
-      else if (subtype === 'chair') { newEl.width = 90; newEl.height = 110; newEl.label = "Armchair"; }
-      else if (subtype === 'table') { newEl.width = 190; newEl.height = 100; newEl.label = "Dining Table"; }
-      else if (subtype === 'bed') { newEl.width = 250; newEl.height = 160; newEl.label = "Bed"; }
-      else if (subtype === 'car') { newEl.width = 290; newEl.height = 120; newEl.label = "Automobile"; }
-      else if (subtype === 'tree') { newEl.width = 160; newEl.height = 240; newEl.label = "Tree"; }
-      else if (subtype === 'streetlight') { newEl.width = 60; newEl.height = 260; newEl.label = "Streetlight"; }
-      else if (subtype === 'window') { newEl.width = 140; newEl.height = 180; newEl.label = "Window Frame"; }
-      else if (subtype === 'door') { newEl.width = 110; newEl.height = 230; newEl.label = "Doorway"; }
+      newEl.x = Math.round(cx - newEl.width / 2 + (Math.random() * 60 - 30));
+      newEl.y = Math.round(cy - newEl.height / 2 + (Math.random() * 60 - 30));
     } else if (type === 'light') {
       newEl.width = 150; newEl.height = 150;
       newEl.rotation = 45; newEl.color = '#fbbf24'; newEl.label = "Directional Key Light";
@@ -6473,11 +6789,39 @@
     renderScene();
   }
 
+  // Render dynamic clickable example chips for prop specificType
+  function renderPropExampleChips(propEl) {
+    const container = document.getElementById('propExampleChips');
+    const specInput = document.getElementById('propSpecificTypeInput');
+    if (!container) return;
+    const catMeta = PROP_CATEGORY_META[propEl.subtype] || PROP_CATEGORY_META.object;
+    if (specInput) {
+      specInput.placeholder = catMeta.placeholder || 'Specify what this prop actually is...';
+    }
+    container.innerHTML = '';
+    const currentSpec = (propEl.specificType || '').trim().toLowerCase();
+    (catMeta.examples || []).forEach(ex => {
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = 'director-chip-btn' + (currentSpec === ex.toLowerCase() ? ' active' : '');
+      chip.textContent = ex;
+      chip.title = `Set specific prop appearance to "${ex}"`;
+      chip.addEventListener('click', (e) => {
+        e.stopPropagation();
+        propEl.specificType = ex;
+        if (specInput) specInput.value = ex;
+        renderScene();
+      });
+      container.appendChild(chip);
+    });
+  }
+
   // --- Properties Bar Synchronization ---
   function updatePropertiesBar() {
     const selEl = state.elements.find(x => x.id === state.selectedId);
     const noMsg = document.getElementById('noSelectionMsg');
     const ctrl = document.getElementById('selectionControls');
+    const depthGrp = document.getElementById('depthControlGroup');
     const facingGrp = document.getElementById('facingControlGroup');
     const poseGrp = document.getElementById('poseControlGroup');
     const noteGrp = document.getElementById('noteControlGroup');
@@ -6486,17 +6830,40 @@
     const lookingAtGrp = document.getElementById('lookingAtControlGroup');
     const lookingAtSel = document.getElementById('charLookingAtSelect');
     const layerBadge = document.getElementById('layerBadge');
+    const randCharBtn = document.getElementById('btnRandomizeChar');
+    const selectedBadge = document.getElementById('charSelectedBadge');
 
     if (!selEl) {
       noMsg.style.display = 'block';
       ctrl.style.display = 'none';
       if (charPanel) charPanel.style.display = 'none';
       if (lookingAtGrp) lookingAtGrp.style.display = 'none';
+      if (randCharBtn) randCharBtn.style.display = 'none';
+      if (selectedBadge) selectedBadge.textContent = '';
       return;
     }
 
     noMsg.style.display = 'none';
     ctrl.style.display = 'flex';
+    if (randCharBtn) randCharBtn.style.display = (selEl.type === 'character') ? 'inline-flex' : 'none';
+
+    // Show Camera Distance & Depth controls for characters, environment props, and lights
+    const supportsDepth = selEl.type === 'character' ||
+      (selEl.type === 'prop' && selEl.subtype !== 'marker' && selEl.markerRole !== 'character_feature') ||
+      selEl.type === 'light';
+    if (depthGrp) depthGrp.style.display = supportsDepth ? 'flex' : 'none';
+
+    // Sync Camera Distance & Depth UI
+    const dist = typeof selEl.cameraDistance === 'number' ? selEl.cameraDistance : 50;
+    const plane = selEl.depthPlane || depthPlaneFromDistance(dist);
+    const depthSlider = document.getElementById('propDepthSlider');
+    const depthVal = document.getElementById('depthDistanceVal');
+    if (depthSlider) depthSlider.value = dist;
+    if (depthVal) depthVal.textContent = String(dist);
+    document.querySelectorAll('.depth-plane-btn').forEach(btn => {
+      btn.classList.toggle('active', btn.getAttribute('data-depth-plane') === plane);
+    });
+    updateFramingBadge(plane, dist);
 
     // Layer Badge
     const idx = state.elements.findIndex(x => x.id === selEl.id);
@@ -6522,12 +6889,12 @@
         lookingAtSel.innerHTML = '<option value="">-- Camera / Neutral --</option>';
         state.elements.forEach(other => {
           if (other.id !== selEl.id) {
-            let label = other.name || other.label || other.subtype || other.type;
+            let label = other.name || other.specificType || other.label || other.subtype || other.type;
             if (other.type === 'character') {
               label = `👤 ${label}`;
             } else if (other.type === 'prop') {
               const d = (other.description && other.description.trim()) ? ` (${other.description.trim()})` : '';
-              label = `🛋️ ${label}${d}`;
+              label = `📦 ${label}${d}`;
             } else if (other.type === 'light') {
               label = `💡 ${label}`;
             } else if (other.type === 'camera') {
@@ -6549,27 +6916,75 @@
 
       if (charPanel) {
         charPanel.style.display = 'flex';
-        const badge = document.getElementById('charSelectedBadge');
-        if (badge) badge.textContent = `[${selEl.subtype || 'Figure'}]`;
-        document.getElementById('charNameInput').value = selEl.name || '';
+        const isQuad = isQuadrupedElement(selEl);
+        const personIdGrp = document.getElementById('personIdentityGroup');
+        const quadSpecGrp = document.getElementById('quadrupedSpeciesGroup');
+        if (personIdGrp) personIdGrp.style.display = isQuad ? 'none' : 'flex';
+        if (quadSpecGrp) quadSpecGrp.style.display = isQuad ? 'flex' : 'none';
+
+        if (selectedBadge) {
+          if (isQuad) {
+            selectedBadge.textContent = selEl.species ? `[Quadruped · ${capitalizeWord(selEl.species)}]` : '[Quadruped]';
+          } else {
+            const parts = ['Person'];
+            if (selEl.gender) parts.push(capitalizeWord(selEl.gender));
+            if (selEl.stature && selEl.stature !== 'average') {
+              parts.push(STATURE_PRESETS[selEl.stature] ? STATURE_PRESETS[selEl.stature].label : selEl.stature);
+            }
+            selectedBadge.textContent = `[${parts.join(' · ')}]`;
+          }
+        }
+
+        // Sync Person gender & stature controls
+        if (!isQuad) {
+          const activeGender = (selEl.gender || 'androgynous').toLowerCase();
+          document.querySelectorAll('.char-gender-btn').forEach(btn => {
+            btn.classList.toggle('active', btn.getAttribute('data-gender') === activeGender);
+          });
+          const activeStature = (selEl.stature || 'average').toLowerCase();
+          document.querySelectorAll('.char-stature-btn').forEach(btn => {
+            btn.classList.toggle('active', btn.getAttribute('data-stature') === activeStature);
+          });
+          const stSummary = document.getElementById('charStatureSummary');
+          if (stSummary) {
+            const preset = STATURE_PRESETS[activeStature];
+            stSummary.textContent = preset ? `${preset.label} (${selEl.physicalHeight || preset.cm + ' cm'})` : (selEl.physicalHeight || 'Custom');
+          }
+        } else {
+          // Sync Quadruped species input & chips
+          const spInput = document.getElementById('charSpeciesInput');
+          if (spInput && document.activeElement !== spInput) {
+            spInput.value = selEl.species || '';
+          }
+          const curSp = (selEl.species || '').trim().toLowerCase();
+          document.querySelectorAll('.species-preset-btn').forEach(btn => {
+            btn.classList.toggle('active', btn.getAttribute('data-species') === curSp);
+          });
+        }
+
+        const charNameIn = document.getElementById('charNameInput');
+        if (charNameIn && document.activeElement !== charNameIn) charNameIn.value = selEl.name || '';
         const charAgeIn = document.getElementById('charAgeInput');
-        if (charAgeIn) charAgeIn.value = selEl.age || '';
+        if (charAgeIn && document.activeElement !== charAgeIn) charAgeIn.value = selEl.age || '';
         const charHeightIn = document.getElementById('charHeightInput');
-        if (charHeightIn) charHeightIn.value = selEl.physicalHeight || (getDefaultHeightCm(selEl.subtype) + ' cm');
+        if (charHeightIn && document.activeElement !== charHeightIn) charHeightIn.value = selEl.physicalHeight || (getDefaultHeightCm(selEl) + ' cm');
         const charPhysiqueIn = document.getElementById('charPhysiqueInput');
-        if (charPhysiqueIn) charPhysiqueIn.value = selEl.physique || '';
+        if (charPhysiqueIn && document.activeElement !== charPhysiqueIn) charPhysiqueIn.value = selEl.physique || '';
         const charPoseIn = document.getElementById('charPoseInput');
-        if (charPoseIn) charPoseIn.value = selEl.poseName || '';
+        if (charPoseIn && document.activeElement !== charPoseIn) charPoseIn.value = selEl.poseName || '';
         const charAnatIn = document.getElementById('charAnatomyInput');
-        if (charAnatIn) charAnatIn.value = selEl.anatomy || selEl.features || '';
+        if (charAnatIn && document.activeElement !== charAnatIn) charAnatIn.value = selEl.anatomy || selEl.features || '';
         const charExprIn = document.getElementById('charExpressionInput');
-        if (charExprIn) charExprIn.value = selEl.expression || '';
+        if (charExprIn && document.activeElement !== charExprIn) charExprIn.value = selEl.expression || '';
         if (document.getElementById('charFeaturesInput')) {
           document.getElementById('charFeaturesInput').value = selEl.anatomy || selEl.features || '';
         }
-        document.getElementById('charHairInput').value = selEl.hair || '';
-        document.getElementById('charClothingInput').value = selEl.clothing || '';
-        document.getElementById('charDetailsInput').value = selEl.details || '';
+        const charHairIn = document.getElementById('charHairInput');
+        if (charHairIn && document.activeElement !== charHairIn) charHairIn.value = selEl.hair || '';
+        const charClothIn = document.getElementById('charClothingInput');
+        if (charClothIn && document.activeElement !== charClothIn) charClothIn.value = selEl.clothing || '';
+        const charDetIn = document.getElementById('charDetailsInput');
+        if (charDetIn && document.activeElement !== charDetIn) charDetIn.value = selEl.details || '';
         if (document.getElementById('charAnatomySelect')) document.getElementById('charAnatomySelect').value = '';
         if (document.getElementById('charExpressionSelect')) document.getElementById('charExpressionSelect').value = '';
         if (document.getElementById('charFeaturesSelect')) document.getElementById('charFeaturesSelect').value = '';
@@ -6577,7 +6992,6 @@
         if (document.getElementById('charClothingSelect')) document.getElementById('charClothingSelect').value = '';
         if (document.getElementById('charDetailsSelect')) document.getElementById('charDetailsSelect').value = '';
 
-        const isQuad = selEl.skeletonType === 'quadruped' || ['dog', 'horse', 'cat', 'quadruped'].includes(selEl.subtype);
         showPoseShelfCategory(isQuad ? 'quadruped' : 'biped');
       }
 
@@ -6596,14 +7010,21 @@
       poseGrp.style.display = 'none';
       if (lookingAtGrp) lookingAtGrp.style.display = 'none';
       if (charPanel) charPanel.style.display = 'none';
+      if (selectedBadge) {
+        const catMeta = PROP_CATEGORY_META[selEl.subtype] || PROP_CATEGORY_META.object;
+        selectedBadge.textContent = `[Prop · ${catMeta.shortLabel}]`;
+      }
       if (propGrp) {
         propGrp.style.display = 'flex';
         const pSel = document.getElementById('propSubtypeSelect');
-        if (pSel) pSel.value = selEl.subtype || 'generic';
+        if (pSel) pSel.value = PROP_CATEGORY_META[selEl.subtype] ? selEl.subtype : 'object';
+        const pSpec = document.getElementById('propSpecificTypeInput');
+        if (pSpec && document.activeElement !== pSpec) pSpec.value = selEl.specificType || '';
+        renderPropExampleChips(selEl);
         const pLbl = document.getElementById('propLabelInput');
-        if (pLbl) pLbl.value = selEl.label || '';
+        if (pLbl && document.activeElement !== pLbl) pLbl.value = selEl.label || '';
         const pDesc = document.getElementById('propDescInput');
-        if (pDesc) pDesc.value = selEl.description || '';
+        if (pDesc && document.activeElement !== pDesc) pDesc.value = selEl.description || '';
 
         const roleSel = document.getElementById('propRoleSelect');
         const isFeature = selEl.markerRole === 'character_feature' || selEl.subtype === 'marker';
@@ -6614,11 +7035,11 @@
           featControls.style.display = isFeature ? 'flex' : 'none';
           const targetCharSel = document.getElementById('propTargetCharSelect');
           if (targetCharSel) {
-            targetCharSel.innerHTML = '<option value="">🎯 [Auto-detectar]</option>';
+            targetCharSel.innerHTML = '<option value="">🎯 [Auto-detect]</option>';
             state.elements.filter(x => x.type === 'character').forEach(ch => {
               const opt = document.createElement('option');
               opt.value = ch.id;
-              opt.textContent = `👤 ${ch.name || 'Character'}`;
+              opt.textContent = `👤 ${ch.name || 'Person'}`;
               if (ch.id === selEl.targetCharacterId) opt.selected = true;
               targetCharSel.appendChild(opt);
             });
@@ -6630,7 +7051,7 @@
             if (res) selEl.targetBodyPart = res.jointLabel;
           }
           const bpInput = document.getElementById('propBodyPartInput');
-          if (bpInput) bpInput.value = selEl.targetBodyPart || '';
+          if (bpInput && document.activeElement !== bpInput) bpInput.value = selEl.targetBodyPart || '';
         }
       }
     } else {
@@ -6639,6 +7060,7 @@
       if (lookingAtGrp) lookingAtGrp.style.display = 'none';
       if (charPanel) charPanel.style.display = 'none';
       if (propGrp) propGrp.style.display = 'none';
+      if (selectedBadge) selectedBadge.textContent = `[${capitalizeWord(selEl.type)}]`;
     }
 
     // Sliders
@@ -6646,7 +7068,6 @@
     const scaleVal = document.getElementById('propScaleVal');
     scaleSlider.value = selEl.scale || 1.0;
     scaleVal.textContent = (selEl.scale || 1.0).toFixed(2) + 'x';
-    updateFramingBadge(selEl.scale || 1.0);
 
     const rotSlider = document.getElementById('propRotateSlider');
     const rotVal = document.getElementById('propRotateVal');
@@ -6666,6 +7087,78 @@
       }
     }
   }
+
+  // Person Figure / Gender Buttons
+  document.querySelectorAll('.char-gender-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const selEl = state.elements.find(x => x.id === state.selectedId);
+      if (!selEl || selEl.type !== 'character' || isQuadrupedElement(selEl)) return;
+      const g = btn.getAttribute('data-gender') || 'androgynous';
+      selEl.gender = g;
+      if (selEl.pose && selEl.pose.r_shoulder && selEl.pose.l_shoulder && selEl.poseName === 'Standing Idle') {
+        if (g === 'female') {
+          selEl.pose.r_shoulder.x = 42; selEl.pose.l_shoulder.x = 58;
+          if (selEl.pose.r_hip && selEl.pose.l_hip) { selEl.pose.r_hip.x = 42; selEl.pose.l_hip.x = 58; }
+        } else if (g === 'male') {
+          selEl.pose.r_shoulder.x = 36; selEl.pose.l_shoulder.x = 64;
+          if (selEl.pose.r_hip && selEl.pose.l_hip) { selEl.pose.r_hip.x = 43; selEl.pose.l_hip.x = 57; }
+        } else {
+          selEl.pose.r_shoulder.x = 39; selEl.pose.l_shoulder.x = 61;
+          if (selEl.pose.r_hip && selEl.pose.l_hip) { selEl.pose.r_hip.x = 43; selEl.pose.l_hip.x = 57; }
+        }
+      }
+      renderScene();
+    });
+  });
+
+  // Person Height / Stature Preset Buttons (updates stature + physicalHeight + canvas proportions!)
+  document.querySelectorAll('.char-stature-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const selEl = state.elements.find(x => x.id === state.selectedId);
+      if (!selEl || selEl.type !== 'character' || isQuadrupedElement(selEl)) return;
+      const st = btn.getAttribute('data-stature') || 'average';
+      selEl.stature = st;
+      const preset = STATURE_PRESETS[st] || STATURE_PRESETS.average;
+      selEl.aspectRatio = preset.aspect;
+      const defCm = getDefaultHeightCm(selEl);
+      const heightStr = defCm + ' cm';
+      const charHeightIn = document.getElementById('charHeightInput');
+      if (charHeightIn) charHeightIn.value = heightStr;
+      applyCharacterPhysicalHeight(selEl, heightStr);
+    });
+  });
+
+  // Quadruped Species Free-Text Input & Quick Preset Chips
+  const charSpeciesInput = document.getElementById('charSpeciesInput');
+  if (charSpeciesInput) {
+    charSpeciesInput.addEventListener('input', (e) => {
+      const selEl = state.elements.find(x => x.id === state.selectedId);
+      if (selEl && selEl.type === 'character' && isQuadrupedElement(selEl)) {
+        selEl.species = e.target.value.trim();
+        renderScene();
+      }
+    });
+  }
+
+  document.querySelectorAll('.species-preset-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const selEl = state.elements.find(x => x.id === state.selectedId);
+      if (!selEl || selEl.type !== 'character' || !isQuadrupedElement(selEl)) return;
+      const sp = btn.getAttribute('data-species') || 'dog';
+      selEl.species = sp;
+      if (charSpeciesInput) charSpeciesInput.value = sp;
+      const preset = SPECIES_PRESETS[sp];
+      if (preset) {
+        selEl.aspectRatio = preset.aspect;
+        const heightStr = preset.cm + ' cm';
+        const charHeightIn = document.getElementById('charHeightInput');
+        if (charHeightIn) charHeightIn.value = heightStr;
+        applyCharacterPhysicalHeight(selEl, heightStr);
+      } else {
+        renderScene();
+      }
+    });
+  });
 
   // Character Customization Listeners
   const charNameInput = document.getElementById('charNameInput');
@@ -6710,7 +7203,7 @@
       e.stopPropagation();
       const selEl = state.elements.find(x => x.id === state.selectedId);
       if (!selEl || selEl.type !== 'character') return;
-      const defCm = getDefaultHeightCm(selEl.subtype);
+      const defCm = getDefaultHeightCm(selEl);
       let cm = parseHeightInCm(selEl.physicalHeight, defCm);
       cm = Math.max(20, cm - 5);
       const newStr = cm + ' cm';
@@ -6725,7 +7218,7 @@
       e.stopPropagation();
       const selEl = state.elements.find(x => x.id === state.selectedId);
       if (!selEl || selEl.type !== 'character') return;
-      const defCm = getDefaultHeightCm(selEl.subtype);
+      const defCm = getDefaultHeightCm(selEl);
       let cm = parseHeightInCm(selEl.physicalHeight, defCm);
       cm = Math.min(500, cm + 5);
       const newStr = cm + ' cm';
@@ -6918,7 +7411,7 @@
         selEl.lookingAtId = e.target.value || null;
         if (selEl.lookingAtId) {
           const target = state.elements.find(x => x.id === selEl.lookingAtId);
-          selEl.lookingAtName = target ? (target.name || target.label || target.subtype || '') : '';
+          selEl.lookingAtName = target ? (target.name || target.specificType || target.label || target.subtype || '') : '';
         } else {
           selEl.lookingAtName = '';
         }
@@ -6960,33 +7453,84 @@
     });
   });
 
-  // Dynamic Camera Distance Framing Badge
-  function updateFramingBadge(scale) {
+  // Dynamic Camera Distance / Depth Plane Badge
+  function updateFramingBadge(planeOrScale, distOpt) {
     const badge = document.getElementById('propFramingBadge');
     if (!badge) return;
-    if (scale > 1.25) {
-      badge.textContent = 'Foreground (Close-Up)';
-      badge.style.color = '#38bdf8';
-      badge.style.borderColor = '#0284c7';
-    } else if (scale < 0.75) {
-      badge.textContent = 'Background (Distant)';
-      badge.style.color = '#94a3b8';
-      badge.style.borderColor = '#475569';
-    } else {
-      badge.textContent = 'Midground (Medium)';
-      badge.style.color = '#a78bfa';
-      badge.style.borderColor = '#7c3aed';
+    let plane = 'midground';
+    if (typeof planeOrScale === 'string' && DEPTH_PLANE_META[planeOrScale]) {
+      plane = planeOrScale;
+    } else if (typeof distOpt === 'number') {
+      plane = depthPlaneFromDistance(distOpt);
+    } else if (typeof planeOrScale === 'number') {
+      plane = depthPlaneFromDistance(inferDistanceFromLegacyScale(planeOrScale));
     }
+    const meta = DEPTH_PLANE_META[plane] || DEPTH_PLANE_META.midground;
+    badge.textContent = meta.label;
+    badge.style.color = meta.color;
+    badge.style.borderColor = meta.border;
   }
 
-  // Scale / Camera Distance Slider & Buttons
+  // Apply Camera Distance (0 = closest, 100 = farthest), update depthPlane, and optionally couple perspective scale
+  function applyCameraDistance(newDist) {
+    const selEl = state.elements.find(x => x.id === state.selectedId);
+    if (!selEl) return;
+    const clamped = Math.max(0, Math.min(100, Math.round(Number(newDist))));
+    selEl.cameraDistance = clamped;
+    selEl.depthPlane = depthPlaneFromDistance(clamped);
+
+    const autoCouple = document.getElementById('chkAutoPerspectiveScale');
+    if (autoCouple && autoCouple.checked) {
+      selEl.scale = perspectiveScaleForDistance(clamped);
+    }
+
+    const depthSlider = document.getElementById('propDepthSlider');
+    const depthVal = document.getElementById('depthDistanceVal');
+    if (depthSlider) depthSlider.value = clamped;
+    if (depthVal) depthVal.textContent = String(clamped);
+    updateFramingBadge(selEl.depthPlane, clamped);
+    renderScene();
+  }
+
+  document.querySelectorAll('.depth-plane-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const plane = btn.getAttribute('data-depth-plane');
+      if (plane && DEPTH_PLANE_META[plane]) {
+        applyCameraDistance(DEPTH_PLANE_META[plane].dist);
+      }
+    });
+  });
+
+  const propDepthSlider = document.getElementById('propDepthSlider');
+  if (propDepthSlider) {
+    propDepthSlider.addEventListener('input', (e) => {
+      applyCameraDistance(parseInt(e.target.value, 10));
+    });
+  }
+
+  const btnDepthCloser = document.getElementById('btnDepthCloser');
+  if (btnDepthCloser) {
+    btnDepthCloser.addEventListener('click', () => {
+      const selEl = state.elements.find(x => x.id === state.selectedId);
+      if (selEl) applyCameraDistance((typeof selEl.cameraDistance === 'number' ? selEl.cameraDistance : 50) - 10);
+    });
+  }
+
+  const btnDepthFarther = document.getElementById('btnDepthFarther');
+  if (btnDepthFarther) {
+    btnDepthFarther.addEventListener('click', () => {
+      const selEl = state.elements.find(x => x.id === state.selectedId);
+      if (selEl) applyCameraDistance((typeof selEl.cameraDistance === 'number' ? selEl.cameraDistance : 50) + 10);
+    });
+  }
+
+  // Scale Slider & Buttons (independent visual scale fine-tuning)
   function applyScale(newScale) {
     const selEl = state.elements.find(x => x.id === state.selectedId);
     if (selEl) {
       selEl.scale = Math.max(0.2, Math.min(6.0, Math.round(newScale * 100) / 100));
       document.getElementById('propScaleSlider').value = selEl.scale;
       document.getElementById('propScaleVal').textContent = selEl.scale.toFixed(2) + 'x';
-      updateFramingBadge(selEl.scale);
       renderScene();
       updateSpatialManifest();
       updatePropertiesBar();
@@ -7314,25 +7858,31 @@
       const selEl = state.elements.find(x => x.id === state.selectedId);
       if (selEl && selEl.type === 'prop') {
         selEl.subtype = e.target.value;
-        const labels = {
-          marker: "Body Feature", circle: "Custom Object", bed: "Studio Bed", sofa: "Leather Sofa", chair: "Armchair",
-          table: "Dining Table", car: "Automobile", tree: "Tree",
-          ladder: "Ladder", stairs: "Stairs", window: "Window Frame", door: "Doorway"
-        };
-        selEl.label = labels[selEl.subtype] || selEl.subtype;
+        const catMeta = PROP_CATEGORY_META[selEl.subtype] || PROP_CATEGORY_META.object;
+        selEl.width = catMeta.width;
+        selEl.height = catMeta.height;
         if (selEl.subtype === 'marker') {
           selEl.markerRole = 'character_feature';
           if (!selEl.targetBodyPart) {
             const res = resolveCharacterJointForMarker(selEl);
             if (res) selEl.targetBodyPart = res.jointLabel;
           }
+        } else if (selEl.markerRole === 'character_feature') {
+          selEl.markerRole = 'environment';
         }
-        const pLbl = document.getElementById('propLabelInput');
-        if (pLbl) pLbl.value = selEl.label;
-        updatePropertiesBar();
+        renderPropExampleChips(selEl);
         renderScene();
-        updateSpatialManifest();
-        updatePropertiesBar();
+      }
+    });
+  }
+
+  const propSpecificTypeInput = document.getElementById('propSpecificTypeInput');
+  if (propSpecificTypeInput) {
+    propSpecificTypeInput.addEventListener('input', (e) => {
+      const selEl = state.elements.find(x => x.id === state.selectedId);
+      if (selEl && selEl.type === 'prop') {
+        selEl.specificType = e.target.value.trim();
+        renderScene();
       }
     });
   }
@@ -7394,10 +7944,8 @@
     propLabelInput.addEventListener('input', (e) => {
       const selEl = state.elements.find(x => x.id === state.selectedId);
       if (selEl && selEl.type === 'prop') {
-        selEl.label = e.target.value.trim() || selEl.subtype;
+        selEl.label = e.target.value.trim();
         renderScene();
-        updateSpatialManifest();
-        updatePropertiesBar();
       }
     });
   }
@@ -7975,7 +8523,7 @@
           appendBtn.type = 'button';
           appendBtn.className = 'popover-item-append';
           appendBtn.textContent = '+ Add';
-          appendBtn.title = 'Añadir al texto existente';
+          appendBtn.title = 'Append to existing text';
           appendBtn.addEventListener('click', (ev) => {
             ev.stopPropagation();
             applyPresetValue(config, item.value, true);
@@ -7998,7 +8546,7 @@
       emptyMsg.style.textAlign = 'center';
       emptyMsg.style.color = '#64748b';
       emptyMsg.style.fontSize = '11px';
-      emptyMsg.textContent = `No se encontraron presets para "${filterQuery}"`;
+      emptyMsg.textContent = `No presets found for "${filterQuery}"`;
       popoverBody.appendChild(emptyMsg);
     }
   }
@@ -8555,28 +9103,31 @@
     if (!el) return 'male_adult';
     const sub = (el.subtype || '').toLowerCase();
     const name = (el.name || '').toLowerCase();
+    const gender = (el.gender || '').toLowerCase();
+    const stature = (el.stature || '').toLowerCase();
+    const species = (el.species || '').toLowerCase();
 
     // Quadruped Animals
-    if (el.skeletonType === 'quadruped' || ['dog', 'cat', 'horse', 'quadruped'].includes(sub)) {
-      if (sub === 'dog' || name.includes('dog') || name.includes('perro') || name.includes('canine')) return 'dog';
-      if (sub === 'horse' || name.includes('horse') || name.includes('caballo') || name.includes('equine')) return 'horse';
-      if (sub === 'cat' || name.includes('cat') || name.includes('gato') || name.includes('feline')) return 'cat';
+    if (isQuadrupedElement(el)) {
+      if (species.includes('dog') || species.includes('canine') || species.includes('wolf') || sub === 'dog' || name.includes('dog')) return 'dog';
+      if (species.includes('horse') || species.includes('equine') || species.includes('pony') || sub === 'horse' || name.includes('horse')) return 'horse';
+      if (species.includes('cat') || species.includes('feline') || species.includes('lion') || species.includes('tiger') || sub === 'cat' || name.includes('cat')) return 'cat';
       return 'quadruped';
     }
 
-    // Children (differentiate boy vs girl)
-    if (sub === 'child' || name.includes('child') || name.includes('niño') || name.includes('niña') || name.includes('kid')) {
-      if (name.includes('girl') || name.includes('niña') || name.includes('daughter') || name.includes('hija')) {
+    // Children (differentiate boy vs girl via gender or name)
+    if (stature === 'child' || sub === 'child' || name.includes('child') || name.includes('kid')) {
+      if (gender === 'female' || name.includes('girl') || name.includes('daughter')) {
         return 'child_girl';
       }
-      if (name.includes('boy') || name.includes('niño') || name.includes('son') || name.includes('hijo')) {
+      if (gender === 'male' || name.includes('boy') || name.includes('son')) {
         return 'child_boy';
       }
       return Math.random() < 0.5 ? 'child_boy' : 'child_girl';
     }
 
     // Female Adults
-    if (sub === 'female' || name.includes('female') || name.includes('woman') || name.includes('mujer') || name.includes('girl') || name.includes('chica') || name.includes('lady')) {
+    if (gender === 'female' || sub === 'female' || name.includes('female') || name.includes('woman') || name.includes('lady')) {
       return 'female_adult';
     }
 
@@ -8621,7 +9172,8 @@
     selEl.clothing = chosenOutfit;
     selEl.details = chosenAcc;
 
-    if (tax.heights && tax.heights.length > 0) {
+    const preserveCustomStature = !isQuadrupedElement(selEl) && selEl.stature && selEl.stature !== 'average';
+    if (!preserveCustomStature && tax.heights && tax.heights.length > 0) {
       const chosenHeight = randPick(tax.heights);
       if (chosenHeight) {
         applyCharacterPhysicalHeight(selEl, chosenHeight);
@@ -8797,7 +9349,7 @@
 
     updateSpatialManifest();
     updateEnvironmentHUD();
-    showToast("🎲 Entorno y atmósfera generados!", "success");
+    showToast("🎲 Random environment and atmosphere generated!", "success");
   }
 
   const btnRandEnv = document.getElementById('btnRandomizeEnvironment');
@@ -8858,7 +9410,7 @@
       if (inEl) inEl.value = val;
       updateSpatialManifest();
       updateEnvironmentHUD();
-      showToast("🎲 Entorno aleatorio: " + val.slice(0, 35) + "...", "success");
+      showToast("🎲 Random location: " + val.slice(0, 35) + "...", "success");
       return;
     }
 
@@ -8879,19 +9431,19 @@
       if (inEl) inEl.value = val;
       updateSpatialManifest();
       updateEnvironmentHUD();
-      showToast("🎲 Momento del día aleatorio: " + val.slice(0, 35) + "...", "success");
+      showToast("🎲 Random time of day: " + val.slice(0, 35) + "...", "success");
       return;
     }
 
     // For character fields, verify selection
     if (!selEl || selEl.type !== 'character') {
-      showToast("Selecciona un personaje en el canvas primero", "info");
+      showToast("Select a character on the canvas first", "info");
       return;
     }
 
     const archKey = resolveCharacterArchetype(selEl);
     const tax = CHARACTER_TAXONOMIES[archKey] || CHARACTER_TAXONOMIES['male_adult'];
-    const isQuad = selEl.skeletonType === 'quadruped' || ['dog', 'horse', 'cat', 'quadruped'].includes(selEl.subtype);
+    const isQuad = isQuadrupedElement(selEl);
 
     if (target === 'pose') {
       let poses = [];
@@ -8962,7 +9514,7 @@
       applyPoseByName(val);
       const poseIn = document.getElementById('charPoseInput');
       if (poseIn) poseIn.value = val;
-      showToast("🎲 Pose aleatoria: " + val, "success");
+      showToast("🎲 Random pose: " + val, "success");
       return;
     }
 
@@ -8982,7 +9534,7 @@
       renderScene();
       updateSpatialManifest();
       updatePropertiesBar();
-      showToast("🎲 Facciones / Raza acorde a " + (selEl.name || "personaje"), "success");
+      showToast("🎲 Random anatomy applied to " + (selEl.name || "character"), "success");
       return;
     }
 
@@ -8994,7 +9546,7 @@
       renderScene();
       updateSpatialManifest();
       updatePropertiesBar();
-      showToast("🎲 Expresión aleatoria: " + val.slice(0, 30) + "...", "success");
+      showToast("🎲 Random expression: " + val.slice(0, 30) + "...", "success");
       return;
     }
 
@@ -9011,7 +9563,7 @@
       renderScene();
       updateSpatialManifest();
       updatePropertiesBar();
-      showToast("🎲 Peinado / Pelaje acorde a " + (selEl.name || "personaje"), "success");
+      showToast("🎲 Random hair / coat applied to " + (selEl.name || "character"), "success");
       return;
     }
 
@@ -9023,7 +9575,7 @@
       renderScene();
       updateSpatialManifest();
       updatePropertiesBar();
-      showToast("🎲 Vestimenta / Arneses acordes: " + (val ? val.slice(0, 30) + "..." : "(sin accesorios)"), "success");
+      showToast("🎲 Random outfit: " + (val ? val.slice(0, 30) + "..." : "(none)"), "success");
       return;
     }
 
@@ -9035,7 +9587,7 @@
       renderScene();
       updateSpatialManifest();
       updatePropertiesBar();
-      showToast(val ? "🎲 Accesorio aleatorio acorde: " + val.slice(0, 30) + "..." : "🎲 Sin accesorios (look limpio)", "success");
+      showToast(val ? "🎲 Random accessory: " + val.slice(0, 30) + "..." : "🎲 No accessories (clean look)", "success");
       return;
     }
   }
@@ -9102,6 +9654,7 @@
       state.width = 1024; state.height = 768;
     }
     svg.setAttribute('viewBox', `0 0 ${state.width} ${state.height}`);
+    updateCanvasGuides();
     renderScene();
     updateSpatialManifest();
   }
@@ -9150,17 +9703,24 @@
       }
     });
 
-    state.elements.forEach(el => {
-      const hNorm = el.x / state.width;
+    // Sort spatial elements front-to-back (closest to camera first) for clear photographic ordering
+    const sortedForManifest = [...state.elements].sort((a, b) => {
+      const da = typeof a.cameraDistance === 'number' ? a.cameraDistance : 50;
+      const db = typeof b.cameraDistance === 'number' ? b.cameraDistance : 50;
+      if (da !== db) return da - db;
+      return (b.layer || 0) - (a.layer || 0);
+    });
+
+    sortedForManifest.forEach(el => {
+      const hNorm = (el.x + (el.width || 0) / 2) / state.width;
       let hPos = "Center";
       if (hNorm < 0.35) hPos = "Left";
       else if (hNorm > 0.65) hPos = "Right";
 
-      const vNorm = el.y / state.height;
-      let vPos = "Midground";
-      if (vNorm > 0.60 || (el.scale || 1.0) > 1.35) vPos = "Foreground (Close to Camera)";
-      else if (vNorm < 0.35 || (el.scale && el.scale < 0.75)) vPos = "Background";
-      const loc = `${vPos}-${hPos}`;
+      const dist = typeof el.cameraDistance === 'number' ? el.cameraDistance : 50;
+      const planeKey = el.depthPlane || depthPlaneFromDistance(dist);
+      const planeMeta = DEPTH_PLANE_META[planeKey] || DEPTH_PLANE_META.midground;
+      const loc = `${planeMeta.label}-${hPos}`;
 
       if (el.type === 'character') {
         let facingDesc = "FACING CAMERA (Direct frontal gaze looking at viewer)";
@@ -9171,14 +9731,24 @@
         else if (el.facing === 'three_quarter_right') facingDesc = "THREE-QUARTER VIEW FACING RIGHT (Angled perspective looking slightly right)";
 
         const poseStr = el.poseName ? ` in ${el.poseName} stance` : '';
-        const scaleStr = (el.scale && el.scale > 1.25)
-          ? ` [Camera Distance: Foreground / Close-Up Framing (${el.scale.toFixed(2)}x)]`
-          : (el.scale && el.scale < 0.75)
-            ? ` [Camera Distance: Distant Background Framing (${el.scale.toFixed(2)}x)]`
-            : ` [Camera Distance: Midground Framing (${(el.scale || 1.0).toFixed(2)}x)]`;
+        const depthStr = ` [Camera Distance: ${planeMeta.fullLabel}, distance=${dist}/100, scale=${(el.scale || 1.0).toFixed(2)}x]`;
         const mirrorStr = el.flipH ? ` (mirrored pose)` : '';
+        const isQuad = isQuadrupedElement(el);
 
         let charSpecs = [];
+        if (isQuad) {
+          if (el.species && el.species.trim()) {
+            charSpecs.push(`Species / Creature: ${el.species.trim()}`);
+          }
+        } else {
+          if (el.gender && el.gender.trim()) {
+            charSpecs.push(`Figure / Gender: ${el.gender.trim()}`);
+          }
+          if (el.stature && el.stature.trim()) {
+            const stLabel = STATURE_PRESETS[el.stature] ? STATURE_PRESETS[el.stature].label : el.stature.trim();
+            charSpecs.push(`Stature: ${stLabel}`);
+          }
+        }
         if (el.age && el.age.trim()) {
           charSpecs.push(`Age: ${el.age.trim()}`);
         }
@@ -9207,29 +9777,30 @@
         if (el.lookingAtId) {
           const targetEl = state.elements.find(x => x.id === el.lookingAtId);
           if (targetEl) {
-            const targetName = targetEl.name || targetEl.label || targetEl.subtype || 'target';
-            const targetNormX = targetEl.x / state.width;
+            const targetName = targetEl.name || targetEl.specificType || targetEl.label || targetEl.subtype || 'target';
+            const targetNormX = (targetEl.x + (targetEl.width || 0) / 2) / state.width;
             let targetHPos = "Center";
             if (targetNormX < 0.35) targetHPos = "Left";
             else if (targetNormX > 0.65) targetHPos = "Right";
-            const targetNormY = targetEl.y / state.height;
-            let targetVPos = "Midground";
-            if (targetNormY > 0.60) targetVPos = "Foreground";
-            else if (targetNormY < 0.35) targetVPos = "Background";
-            charSpecs.push(`Eye Contact / Gaze: Gazing directly at [${targetName}] in ${targetVPos}-${targetHPos}`);
+            const targetPlane = DEPTH_PLANE_META[targetEl.depthPlane || depthPlaneFromDistance(targetEl.cameraDistance ?? 50)] || DEPTH_PLANE_META.midground;
+            charSpecs.push(`Eye Contact / Gaze: Gazing directly at [${targetName}] in ${targetPlane.label}-${targetHPos}`);
           }
         }
 
+        const roleTag = isQuad ? `quadruped${el.species ? ': ' + el.species : ''}` : `person${el.gender ? ': ' + el.gender : ''}`;
         const specIndent = charSpecs.length > 0 ? `\n    ${charSpecs.join('\n    ')}` : '';
-        subjects.push(`- [${el.name || 'Character'}] (${el.subtype || 'figure'}) positioned in ${loc}:\n    ${facingDesc}${poseStr}${scaleStr}${mirrorStr}${specIndent}`);
+        subjects.push(`- [${el.name || (isQuad ? 'Quadruped' : 'Person')}] (${roleTag}) positioned in ${loc}:\n    ${facingDesc}${poseStr}${depthStr}${mirrorStr}${specIndent}`);
       } else if (el.type === 'prop') {
         const isFeature = el.markerRole === 'character_feature' || el.subtype === 'marker' || (el.markerRole !== 'environment' && el.targetBodyPart);
         if (isFeature) {
           // Handled as character targeted body feature, skip environment prop
           return;
         }
+        const catMeta = PROP_CATEGORY_META[el.subtype] || PROP_CATEGORY_META.object;
+        const primaryProp = (el.specificType && el.specificType.trim()) || (el.label && el.label.trim()) || catMeta.shortLabel;
+        const catSuffix = primaryProp.toLowerCase() !== catMeta.shortLabel.toLowerCase() ? ` [${catMeta.shortLabel}]` : '';
         const descSuffix = (el.description && el.description.trim()) ? ` (${el.description.trim()})` : '';
-        props.push(`- [${el.label || el.subtype}${descSuffix}] placed in ${loc}`);
+        props.push(`- [${primaryProp}${catSuffix}${descSuffix}] placed in ${loc} [Camera Distance: ${planeMeta.label}, distance=${dist}/100]`);
       } else if (el.type === 'light') {
         lights.push(`- ${el.label || 'Light'} shining from ${loc} at ${el.rotation || 0}° angle`);
       } else if (el.type === 'note' && el.text) {
@@ -9251,9 +9822,12 @@
       }
     }
     manifest += `\n`;
-    if (subjects.length) manifest += `Subjects & Characters:\n${subjects.join('\n')}\n\n`;
+    if (state.elements.length === 0) {
+      manifest += `Staged Elements: Empty scene (0 elements staged). Add a Person, Quadruped, or Prop to compose your shot.\n\n`;
+    }
+    if (subjects.length) manifest += `Subjects & Characters (Front-to-Back):\n${subjects.join('\n')}\n\n`;
     if (featureLines.length) manifest += `Character Targeted Features & Body Modifications:\n${featureLines.join('\n')}\n\n`;
-    if (props.length) manifest += `Props & Environment:\n${props.join('\n')}\n\n`;
+    if (props.length) manifest += `Props & Environment (Front-to-Back):\n${props.join('\n')}\n\n`;
     if (lights.length) manifest += `Lighting Vectors:\n${lights.join('\n')}\n\n`;
     if (notes.length) manifest += `Directives & Notes:\n${notes.join('\n')}\n\n`;
     const directorHint = document.getElementById('directorUserHint') ? document.getElementById('directorUserHint').value.trim() : '';
@@ -9269,6 +9843,8 @@
     const svgClone = svg.cloneNode(true);
     const ov = svgClone.getElementById('selectionOverlayGroup');
     if (ov) ov.remove();
+    const emptyHint = svgClone.getElementById('emptyCanvasHint');
+    if (emptyHint) emptyHint.remove();
 
     const svgData = new XMLSerializer().serializeToString(svgClone);
     const svgBlob = new Blob([svgData], { type: 'image/svg+xml;charset=utf-8' });
@@ -9414,7 +9990,7 @@
 
   // --- Apply Scene Data to State and UI ---
   function applySceneData(loadedScene) {
-    if (!loadedScene || !loadedScene.elements) return;
+    if (!loadedScene || typeof loadedScene !== 'object') return;
 
     if (loadedScene.aspectRatio) {
       setAspectRatio(loadedScene.aspectRatio);
@@ -9450,34 +10026,17 @@
       const todInput = document.getElementById('sceneTimeOfDayInput');
       if (todInput) todInput.value = loadedScene.timeOfDay;
     }
+    if (loadedScene.directorNote) {
+      const hintEl = document.getElementById('directorUserHint');
+      if (hintEl) hintEl.value = loadedScene.directorNote;
+    }
 
-    // Ensure elements have IDs, valid poses, dimensions and defaults
-    loadedScene.elements.forEach((el, idx) => {
-      if (!el.id) el.id = "el_" + Date.now() + "_" + idx;
-      if (el.type === 'character') {
-        if (!el.pose && el.poseName && POSE_PRESETS[el.poseName]) {
-          el.pose = JSON.parse(JSON.stringify(POSE_PRESETS[el.poseName]));
-        } else if (!el.pose) {
-          el.poseName = el.poseName || "Standing Idle";
-          el.pose = JSON.parse(JSON.stringify(POSE_PRESETS["Standing Idle"]));
-        }
-        if (!el.width) el.width = 150;
-        if (!el.height) el.height = 270;
-        if (!el.scale) el.scale = 1.0;
-        if (!el.facing) el.facing = "front";
-        if (!el.skin) el.skin = "hybrid";
-      } else if (el.type === 'prop') {
-        if (!el.width) el.width = 130;
-        if (!el.height) el.height = 130;
-        if (!el.scale) el.scale = 1.0;
-      } else if (el.type === 'light') {
-        if (!el.width) el.width = 150;
-        if (!el.height) el.height = 150;
-        if (!el.color) el.color = '#fbbf24';
-      }
-    });
+    // Normalize elements for backward compatibility (legacy subtypes, unified person/quadruped, functional props, depth)
+    const normalized = Array.isArray(loadedScene.elements)
+      ? loadedScene.elements.map((el, idx) => normalizeSceneElement(el, idx))
+      : [];
 
-    state.elements = loadedScene.elements;
+    state.elements = normalized;
     state.selectedId = state.elements.length > 0 ? state.elements[0].id : null;
     syncZOrder();
     renderScene();
@@ -9993,23 +10552,39 @@
     }
   });
 
-  // Initial render
-  if (document.getElementById('sceneEnvironmentInput')) {
-    document.getElementById('sceneEnvironmentInput').value = state.environment || '';
-  }
-  if (document.getElementById('sceneTimeOfDayInput')) {
-    document.getElementById('sceneTimeOfDayInput').value = state.timeOfDay || '';
-  }
-  document.querySelectorAll('.env-type-btn').forEach(btn => {
-    btn.classList.toggle('active', btn.getAttribute('data-env-type') === (state.environmentType || 'any'));
-    if (btn.classList.contains('active')) {
-      btn.style.background = 'var(--bg-elevated)'; btn.style.color = 'var(--text-main)';
-    } else {
-      btn.style.background = 'transparent'; btn.style.color = 'var(--text-muted)';
+  // Initial load of saved composition (runs after all let/const bindings are initialized to avoid TDZ errors)
+  let initialCompositionLoaded = false;
+  {{if .SelectedComposition}}
+    try {
+      const loadedScene = JSON.parse({{.SelectedComposition.SceneJSON}});
+      if (loadedScene && typeof loadedScene === 'object') {
+        applySceneData(loadedScene);
+        initialCompositionLoaded = true;
+      }
+    } catch (e) {
+      console.warn("Failed to parse initial composition:", e);
     }
-  });
+  {{end}}
+
+  // Initial render (when no saved composition was applied above)
+  if (!initialCompositionLoaded) {
+    if (document.getElementById('sceneEnvironmentInput')) {
+      document.getElementById('sceneEnvironmentInput').value = state.environment || '';
+    }
+    if (document.getElementById('sceneTimeOfDayInput')) {
+      document.getElementById('sceneTimeOfDayInput').value = state.timeOfDay || '';
+    }
+    document.querySelectorAll('.env-type-btn').forEach(btn => {
+      btn.classList.toggle('active', btn.getAttribute('data-env-type') === (state.environmentType || 'any'));
+      if (btn.classList.contains('active')) {
+        btn.style.background = 'var(--bg-elevated)'; btn.style.color = 'var(--text-main)';
+      } else {
+        btn.style.background = 'transparent'; btn.style.color = 'var(--text-muted)';
+      }
+    });
+    renderScene();
+  }
   updateDirectorActiveIndicator();
-  renderScene();
 })();
 </script>
 
