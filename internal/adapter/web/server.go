@@ -220,6 +220,45 @@ func paginationList(current, total int) []PaginationItem {
 }
 
 // NewServer constructs the HTTP adapter with embedded HTML templates and CSS.
+func safeImageDataURL(raw string) template.URL {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return ""
+	}
+	lower := strings.ToLower(trimmed)
+	var payload string
+	for _, prefix := range []string{
+		"data:image/png;base64,",
+		"data:image/jpeg;base64,",
+		"data:image/jpg;base64,",
+		"data:image/webp;base64,",
+		"data:image/gif;base64,",
+	} {
+		if strings.HasPrefix(lower, prefix) {
+			payload = trimmed[len(prefix):]
+			break
+		}
+	}
+	if payload == "" {
+		return ""
+	}
+	hasData := false
+	for i := 0; i < len(payload); i++ {
+		c := payload[i]
+		switch {
+		case (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '+' || c == '/' || c == '=':
+			hasData = true
+		case c == '\r' || c == '\n' || c == ' ' || c == '\t':
+		default:
+			return ""
+		}
+	}
+	if !hasData {
+		return ""
+	}
+	return template.URL(trimmed)
+}
+
 func NewServer(
 	mediaDir, cacheDir, visionEngineName string,
 	catalog *usecase.CatalogService,
@@ -227,7 +266,8 @@ func NewServer(
 	auth *usecase.AuthService,
 ) (*Server, error) {
 	funcs := template.FuncMap{
-		"estimateTokens": domain.EstimateTokens,
+		"estimateTokens":   domain.EstimateTokens,
+		"safeImageDataURL": safeImageDataURL,
 		"inInt64Slice": func(slice []int64, target int64) bool {
 			for _, v := range slice {
 				if v == target {
@@ -2628,7 +2668,11 @@ func (s *Server) handleListCompositions(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	if comps == nil {
+		comps = []domain.StudioComposition{}
+	}
 	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
 	_ = json.NewEncoder(w).Encode(comps)
 }
 

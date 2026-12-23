@@ -1555,7 +1555,7 @@
             <button type="button" id="btnToggleTheater" class="btn-ghost" style="padding:5px 10px;font-size:11.5px;" title="Expand canvas to full available screen width">&#x26F6; Theater Mode</button>
             <button type="button" id="btnNewScene" class="btn-ghost" style="padding:5px 10px;font-size:11.5px;" title="Reset canvas to start a new composition">&#x2715; New</button>
             <button type="button" id="btnImageToScene" class="btn-ghost" style="padding:5px 10px;font-size:11.5px;" title="Convert image/photo into a 2D Scene Director staging layout using Vision AI">&#128444;&#65039; Image to Scene</button>
-            <button type="button" id="btnOpenScenesModal" class="btn-ghost" style="padding:5px 10px;font-size:11.5px;" title="Open saved scene compositions">&#128194; Open Scenes ({{len .StudioCompositions}})</button>
+            <button type="button" id="btnOpenScenesModal" class="btn-ghost" style="padding:5px 10px;font-size:11.5px;" title="Open saved scene compositions">&#128194; Open Scenes (<span id="savedScenesCount">{{len .StudioCompositions}}</span>)</button>
             <button type="button" id="btnSaveComposition" class="btn-primary" style="padding:5px 12px;font-size:11.5px;font-weight:600;" title="Save current scene to SQLite">&#128190; Save Scene</button>
             <button type="button" id="btnExportPng" class="btn-ghost" style="padding:5px 10px;font-size:11.5px;" title="Download rendered composition as PNG image">&#128247; Export PNG</button>
             <button type="button" id="btnCopyImg" class="btn-ghost" style="padding:5px 10px;font-size:11.5px;" title="Copy composition image to clipboard">&#128203; Copy Image</button>
@@ -2718,13 +2718,14 @@
             </div>
             <button type="button" class="btn-ghost close-modal" style="padding:4px 10px;">&#x2715;</button>
           </div>
-          <div style="padding:16px 20px;overflow-y:auto;display:grid;grid-template-columns:repeat(auto-fill, minmax(240px, 1fr));gap:14px;">
+          <div id="scenesModalList" style="padding:16px 20px;overflow-y:auto;display:grid;grid-template-columns:repeat(auto-fill, minmax(240px, 1fr));gap:14px;">
             {{if .StudioCompositions}}
               {{range .StudioCompositions}}
-                <div class="composition-card" style="background:var(--bg-card);border:1px solid var(--border-navy);border-radius:8px;overflow:hidden;display:flex;flex-direction:column;">
+                <div class="composition-card" data-id="{{.ID}}" style="background:var(--bg-card);border:1px solid var(--border-navy);border-radius:8px;overflow:hidden;display:flex;flex-direction:column;">
                   <div style="height:130px;background:var(--bg-deep);display:flex;align-items:center;justify-content:center;overflow:hidden;border-bottom:1px solid var(--border-navy);">
-                    {{if .ThumbnailData}}
-                      <img src="{{.ThumbnailData}}" alt="{{.Name}}" style="width:100%;height:100%;object-fit:contain;" />
+                    {{$thumbURL := safeImageDataURL .ThumbnailData}}
+                    {{if $thumbURL}}
+                      <img src="{{$thumbURL}}" alt="{{.Name}}" style="width:100%;height:100%;object-fit:contain;" />
                     {{else}}
                       <span style="color:var(--text-dim);font-size:12px;">&#127916; Scene Snapshot</span>
                     {{end}}
@@ -9845,6 +9846,9 @@
     if (ov) ov.remove();
     const emptyHint = svgClone.getElementById('emptyCanvasHint');
     if (emptyHint) emptyHint.remove();
+    svgClone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+    svgClone.setAttribute('width', String(state.width));
+    svgClone.setAttribute('height', String(state.height));
 
     const svgData = new XMLSerializer().serializeToString(svgClone);
     const svgBlob = new Blob([svgData], { type: 'image/svg+xml;charset=utf-8' });
@@ -9860,6 +9864,10 @@
       ctx.drawImage(img, 0, 0);
       URL.revokeObjectURL(blobURL);
       callback(canvas.toDataURL('image/png'));
+    };
+    img.onerror = function() {
+      URL.revokeObjectURL(blobURL);
+      callback('');
     };
     img.src = blobURL;
   }
@@ -9933,6 +9941,7 @@
         if (data.status === 'ok') {
           state.compositionId = data.id;
           document.getElementById('sceneIdBadge').textContent = '#' + data.id;
+          await refreshSavedCompositions();
           showToast("Scene composition '" + name + "' saved to SQLite!", "success");
         } else {
           showToast("Error saving scene: " + (data.error || "unknown error"), "error");
@@ -9973,10 +9982,165 @@
     }
   });
 
+  function isSafeImageDataURL(value) {
+    if (typeof value !== 'string') return false;
+    const trimmed = value.trim();
+    return /^data:image\/(?:png|jpeg|jpg|webp|gif);base64,(?=.*[A-Za-z0-9+/=])[A-Za-z0-9+/=\s]+$/i.test(trimmed);
+  }
+
+  function formatCompositionUpdatedAt(isoStr) {
+    if (!isoStr) return '';
+    const d = new Date(isoStr);
+    if (Number.isNaN(d.getTime())) return '';
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`;
+  }
+
+  function renderSavedCompositions(compositions) {
+    const list = Array.isArray(compositions) ? compositions : [];
+    const countEl = document.getElementById('savedScenesCount');
+    if (countEl) countEl.textContent = String(list.length);
+
+    const listEl = document.getElementById('scenesModalList');
+    if (!listEl) return;
+    listEl.replaceChildren();
+
+    if (list.length === 0) {
+      const empty = document.createElement('div');
+      empty.style.gridColumn = '1 / -1';
+      empty.style.textAlign = 'center';
+      empty.style.padding = '40px 20px';
+      empty.style.color = 'var(--text-muted)';
+
+      const icon = document.createElement('div');
+      icon.style.fontSize = '32px';
+      icon.style.marginBottom = '8px';
+      icon.textContent = '\uD83C\uDFAC';
+
+      const msg = document.createElement('p');
+      msg.appendChild(document.createTextNode('No saved scene compositions found yet.'));
+      msg.appendChild(document.createElement('br'));
+      msg.appendChild(document.createTextNode('Create a staging layout and click '));
+      const strong = document.createElement('strong');
+      strong.textContent = 'Save Scene';
+      msg.appendChild(strong);
+      msg.appendChild(document.createTextNode('.'));
+
+      empty.appendChild(icon);
+      empty.appendChild(msg);
+      listEl.appendChild(empty);
+      return;
+    }
+
+    list.forEach(comp => {
+      const card = document.createElement('div');
+      card.className = 'composition-card';
+      card.setAttribute('data-id', String(comp.id));
+      card.style.background = 'var(--bg-card)';
+      card.style.border = '1px solid var(--border-navy)';
+      card.style.borderRadius = '8px';
+      card.style.overflow = 'hidden';
+      card.style.display = 'flex';
+      card.style.flexDirection = 'column';
+
+      const preview = document.createElement('div');
+      preview.style.height = '130px';
+      preview.style.background = 'var(--bg-deep)';
+      preview.style.display = 'flex';
+      preview.style.alignItems = 'center';
+      preview.style.justifyContent = 'center';
+      preview.style.overflow = 'hidden';
+      preview.style.borderBottom = '1px solid var(--border-navy)';
+
+      if (isSafeImageDataURL(comp.thumbnail_data)) {
+        const img = document.createElement('img');
+        img.src = comp.thumbnail_data.trim();
+        img.alt = comp.name || 'Untitled Scene';
+        img.style.width = '100%';
+        img.style.height = '100%';
+        img.style.objectFit = 'contain';
+        preview.appendChild(img);
+      } else {
+        const fallback = document.createElement('span');
+        fallback.style.color = 'var(--text-dim)';
+        fallback.style.fontSize = '12px';
+        fallback.textContent = '\uD83C\uDFAC Scene Snapshot';
+        preview.appendChild(fallback);
+      }
+
+      const body = document.createElement('div');
+      body.style.padding = '10px 12px';
+      body.style.flex = '1';
+      body.style.display = 'flex';
+      body.style.flexDirection = 'column';
+      body.style.justifyContent = 'space-between';
+
+      const meta = document.createElement('div');
+      const title = document.createElement('div');
+      title.style.fontWeight = '600';
+      title.style.color = 'var(--text-main)';
+      title.style.fontSize = '13px';
+      title.style.marginBottom = '2px';
+      title.textContent = comp.name || 'Untitled Scene';
+
+      const updated = document.createElement('div');
+      updated.style.fontSize = '11px';
+      updated.style.color = 'var(--text-muted)';
+      updated.style.marginBottom = '8px';
+      const formattedDate = formatCompositionUpdatedAt(comp.updated_at);
+      updated.textContent = formattedDate ? `Updated ${formattedDate}` : 'Updated';
+
+      meta.appendChild(title);
+      meta.appendChild(updated);
+
+      const actions = document.createElement('div');
+      actions.style.display = 'flex';
+      actions.style.justifyContent = 'space-between';
+      actions.style.alignItems = 'center';
+      actions.style.marginTop = '8px';
+
+      const loadLink = document.createElement('a');
+      loadLink.href = `/?tab=director&composition_id=${encodeURIComponent(comp.id)}`;
+      loadLink.className = 'btn-primary';
+      loadLink.style.padding = '4px 10px';
+      loadLink.style.fontSize = '11px';
+      loadLink.textContent = 'Load Scene';
+
+      const deleteBtn = document.createElement('button');
+      deleteBtn.type = 'button';
+      deleteBtn.className = 'btn-danger btn-delete-comp';
+      deleteBtn.setAttribute('data-id', String(comp.id));
+      deleteBtn.style.padding = '4px 8px';
+      deleteBtn.style.fontSize = '11px';
+      deleteBtn.textContent = 'Delete';
+
+      actions.appendChild(loadLink);
+      actions.appendChild(deleteBtn);
+
+      body.appendChild(meta);
+      body.appendChild(actions);
+      card.appendChild(preview);
+      card.appendChild(body);
+      listEl.appendChild(card);
+    });
+  }
+
+  async function refreshSavedCompositions() {
+    try {
+      const resp = await fetch('/api/compositions', { cache: 'no-store' });
+      if (!resp.ok) return;
+      const data = await resp.json();
+      renderSavedCompositions(data);
+    } catch (err) {
+      console.warn('Failed to refresh saved compositions:', err);
+    }
+  }
+
   // Open Scenes Modal
   const scenesModal = document.getElementById('scenesModal');
   document.getElementById('btnOpenScenesModal').addEventListener('click', () => {
     scenesModal.style.display = 'flex';
+    refreshSavedCompositions();
   });
   document.querySelectorAll('.close-modal').forEach(b => {
     b.addEventListener('click', () => {
@@ -10353,23 +10517,31 @@
     }
   }
 
-  document.querySelectorAll('.btn-delete-comp').forEach(btn => {
-    btn.addEventListener('click', async (e) => {
+  const scenesModalListEl = document.getElementById('scenesModalList');
+  if (scenesModalListEl) {
+    scenesModalListEl.addEventListener('click', async (e) => {
+      const btn = e.target.closest('.btn-delete-comp');
+      if (!btn) return;
       e.stopPropagation();
-      const id = btn.getAttribute('data-id');
+      const id = parseInt(btn.getAttribute('data-id'), 10);
+      if (!id) return;
       if (confirm(`Delete composition #${id}?`)) {
         const resp = await fetch('/admin/compositions/delete', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ id: parseInt(id) })
+          body: JSON.stringify({ id: id })
         });
         if (resp.ok) {
-          const card = btn.closest('.composition-card');
-          if (card) card.remove();
+          if (state.compositionId === id) {
+            state.compositionId = 0;
+            const badge = document.getElementById('sceneIdBadge');
+            if (badge) badge.textContent = 'Unsaved Scene';
+          }
+          await refreshSavedCompositions();
         }
       }
     });
-  });
+  }
 
   // --- AI Prompt Synthesis ---
   let currentDirectorAbortController = null;

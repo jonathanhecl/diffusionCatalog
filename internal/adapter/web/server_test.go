@@ -466,6 +466,232 @@ func TestDirectorSavedLegacyCompositionRendering(t *testing.T) {
 	}
 }
 
+func TestSafeImageDataURL(t *testing.T) {
+	tests := []struct {
+		name string
+		raw  string
+		want string
+	}{
+		{
+			name: "valid png data url",
+			raw:  "data:image/png;base64,iVBORw0KGgo=",
+			want: "data:image/png;base64,iVBORw0KGgo=",
+		},
+		{
+			name: "valid jpeg data url",
+			raw:  "data:image/jpeg;base64,/9j/4AAQSkZJRg==",
+			want: "data:image/jpeg;base64,/9j/4AAQSkZJRg==",
+		},
+		{
+			name: "valid jpg data url",
+			raw:  "data:image/jpg;base64,AAAA",
+			want: "data:image/jpg;base64,AAAA",
+		},
+		{
+			name: "valid webp data url",
+			raw:  "data:image/webp;base64,UklGRh4=",
+			want: "data:image/webp;base64,UklGRh4=",
+		},
+		{
+			name: "valid gif data url",
+			raw:  "data:image/gif;base64,R0lGODlh",
+			want: "data:image/gif;base64,R0lGODlh",
+		},
+		{
+			name: "mixed case prefix and surrounding whitespace",
+			raw:  "  DATA:IMAGE/PNG;BASE64,iVBORw0KGgo=\n",
+			want: "DATA:IMAGE/PNG;BASE64,iVBORw0KGgo=",
+		},
+		{
+			name: "empty string",
+			raw:  "",
+			want: "",
+		},
+		{
+			name: "reject svg data url",
+			raw:  "data:image/svg+xml;base64,PHN2Zy8+",
+			want: "",
+		},
+		{
+			name: "reject javascript url",
+			raw:  "javascript:alert(1)",
+			want: "",
+		},
+		{
+			name: "reject external https url",
+			raw:  "https://example.com/a.png",
+			want: "",
+		},
+		{
+			name: "reject empty base64 payload",
+			raw:  "data:image/png;base64,",
+			want: "",
+		},
+		{
+			name: "reject whitespace-only base64 payload",
+			raw:  "data:image/png;base64,   \n\t",
+			want: "",
+		},
+		{
+			name: "reject invalid characters and attribute injection",
+			raw:  `data:image/png;base64,abc"onerror=alert(1)`,
+			want: "",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := string(safeImageDataURL(tt.raw))
+			if got != tt.want {
+				t.Errorf("safeImageDataURL(%q) = %q, want %q", tt.raw, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestDirectorSavedCompositionsPreviewAndListAPI(t *testing.T) {
+	ctx := context.Background()
+	tmpDir := t.TempDir()
+	dbPath := filepath.Join(tmpDir, "test.db")
+	mediaDir := filepath.Join(tmpDir, "media")
+	cacheDir := filepath.Join(tmpDir, "cache")
+	_ = os.MkdirAll(mediaDir, 0o755)
+	_ = os.MkdirAll(cacheDir, 0o755)
+
+	db, err := sqlite.Open(ctx, dbPath)
+	if err != nil {
+		t.Fatalf("failed to open sqlite db: %v", err)
+	}
+	defer db.Close()
+
+	repo := sqlite.NewRepository(db)
+	authSvc, err := usecase.NewAuthService(ctx, repo, "admin", "admin123")
+	if err != nil {
+		t.Fatalf("failed to init auth service: %v", err)
+	}
+	extractor := metadata.NewExtractor()
+	scannerSvc := usecase.NewScannerService(mediaDir, cacheDir, repo, extractor, vision.NewNoopEngine())
+	catalogSvc := usecase.NewCatalogService(mediaDir, repo, nil)
+
+	srv, err := NewServer(mediaDir, cacheDir, "NoopVision", catalogSvc, scannerSvc, authSvc)
+	if err != nil {
+		t.Fatalf("failed to construct web server: %v", err)
+	}
+
+	// Empty list returns JSON [] (not null) with Cache-Control: no-store.
+	reqEmpty := httptest.NewRequest("GET", "/api/compositions", nil)
+	recEmpty := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(recEmpty, reqEmpty)
+	if recEmpty.Code != http.StatusOK {
+		t.Fatalf("expected 200 for empty /api/compositions, got %d", recEmpty.Code)
+	}
+	if gotCC := recEmpty.Header().Get("Cache-Control"); gotCC != "no-store" {
+		t.Errorf("expected Cache-Control=no-store, got %q", gotCC)
+	}
+	if gotBody := strings.TrimSpace(recEmpty.Body.String()); gotBody != "[]" {
+		t.Errorf("expected empty JSON array [], got %q", gotBody)
+	}
+
+	validThumb := "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+	saveComp := func(name, thumb string) int64 {
+		t.Helper()
+		payload, _ := json.Marshal(map[string]any{
+			"name":           name,
+			"description":    "test scene",
+			"scene_json":     `{"aspectRatio":"4:3","canvasWidth":1024,"canvasHeight":768,"elements":[]}`,
+			"thumbnail_data": thumb,
+			"prompt_output":  "prompt",
+		})
+		req := httptest.NewRequest("POST", "/admin/compositions/save", bytes.NewReader(payload))
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("save composition %q failed with %d: %s", name, rec.Code, rec.Body.String())
+		}
+		var resp struct {
+			ID int64 `json:"id"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil || resp.ID <= 0 {
+			t.Fatalf("invalid save response for %q: %s (err=%v)", name, rec.Body.String(), err)
+		}
+		return resp.ID
+	}
+
+	pngID := saveComp("PNG Preview Scene", validThumb)
+
+	reqDir := httptest.NewRequest("GET", "/?tab=director", nil)
+	recDir := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(recDir, reqDir)
+	if recDir.Code != http.StatusOK {
+		t.Fatalf("expected 200 on director tab, got %d", recDir.Code)
+	}
+	body := recDir.Body.String()
+	if strings.Contains(body, "#ZgotmplZ") {
+		t.Errorf("director HTML contains sanitized #ZgotmplZ placeholder")
+	}
+	wantImgSrc := `src="` + validThumb + `"`
+	if !strings.Contains(body, wantImgSrc) {
+		t.Errorf("expected director HTML to contain %s", wantImgSrc)
+	}
+	for _, token := range []string{
+		`id="savedScenesCount">1<`,
+		`id="scenesModalList"`,
+		`refreshSavedCompositions`,
+	} {
+		if !strings.Contains(body, token) {
+			t.Errorf("expected director HTML to contain %q", token)
+		}
+	}
+
+	unsafeSVG := "data:image/svg+xml;base64,PHN2Zy8+"
+	svgID := saveComp("Unsafe SVG Scene", unsafeSVG)
+
+	reqDir2 := httptest.NewRequest("GET", "/?tab=director", nil)
+	recDir2 := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(recDir2, reqDir2)
+	body2 := recDir2.Body.String()
+	if strings.Contains(body2, "#ZgotmplZ") {
+		t.Errorf("director HTML contains #ZgotmplZ after saving unsafe SVG thumbnail")
+	}
+	if strings.Contains(body2, `src="`+unsafeSVG+`"`) {
+		t.Errorf("director HTML must not render unsafe SVG data URL in img src")
+	}
+
+	// Verify /api/compositions lists both saved compositions with thumbnail_data.
+	reqList := httptest.NewRequest("GET", "/api/compositions", nil)
+	recList := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(recList, reqList)
+	var comps []domain.StudioComposition
+	if err := json.Unmarshal(recList.Body.Bytes(), &comps); err != nil {
+		t.Fatalf("decode /api/compositions: %v", err)
+	}
+	if len(comps) != 2 {
+		t.Fatalf("expected 2 compositions from API, got %d", len(comps))
+	}
+
+	// Delete one composition and confirm /api/compositions reflects removal immediately.
+	delPayload, _ := json.Marshal(map[string]any{"id": svgID})
+	reqDel := httptest.NewRequest("POST", "/admin/compositions/delete", bytes.NewReader(delPayload))
+	reqDel.Header.Set("Content-Type", "application/json")
+	recDel := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(recDel, reqDel)
+	if recDel.Code != http.StatusOK {
+		t.Fatalf("delete composition failed with %d: %s", recDel.Code, recDel.Body.String())
+	}
+
+	reqListAfter := httptest.NewRequest("GET", "/api/compositions", nil)
+	recListAfter := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(recListAfter, reqListAfter)
+	var compsAfter []domain.StudioComposition
+	if err := json.Unmarshal(recListAfter.Body.Bytes(), &compsAfter); err != nil {
+		t.Fatalf("decode /api/compositions after delete: %v", err)
+	}
+	if len(compsAfter) != 1 || compsAfter[0].ID != pngID {
+		t.Fatalf("expected only composition %d after delete, got %+v", pngID, compsAfter)
+	}
+}
+
 func TestDeleteAssetEndpoint(t *testing.T) {
 	ctx := context.Background()
 	tmpDir := t.TempDir()
