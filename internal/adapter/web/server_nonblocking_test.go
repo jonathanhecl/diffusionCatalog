@@ -300,3 +300,186 @@ func TestWebCatalogRemainsResponsiveDuringMediaAnalysis(t *testing.T) {
 		}
 	}
 }
+
+type blockingPass1Extractor struct {
+	startedOnce sync.Once
+	startedCh   chan struct{}
+	releaseCh   chan struct{}
+}
+
+func (b *blockingPass1Extractor) Extract(ctx context.Context, absPath string, mediaType domain.MediaType) (domain.GenerationParams, int, int, error) {
+	b.startedOnce.Do(func() {
+		close(b.startedCh)
+	})
+	select {
+	case <-b.releaseCh:
+	case <-ctx.Done():
+		return domain.GenerationParams{}, 0, 0, ctx.Err()
+	}
+	return domain.GenerationParams{Engine: domain.EngineUnknown}, 16, 16, nil
+}
+
+func TestWebCatalogRemainsResponsiveDuringPass1IndexingAndHidesAutoScanBanner(t *testing.T) {
+	ctx := context.Background()
+	tmpDir := t.TempDir()
+	mediaDir := filepath.Join(tmpDir, "media")
+	cacheDir := filepath.Join(tmpDir, "cache")
+	dbPath := filepath.Join(tmpDir, "pass1_nonblocking.db")
+	_ = os.MkdirAll(mediaDir, 0755)
+	_ = os.MkdirAll(cacheDir, 0755)
+
+	writeTestPNG(t, filepath.Join(mediaDir, "existing.png"))
+	writeTestPNG(t, filepath.Join(mediaDir, "incoming.png"))
+
+	db, err := sqlite.Open(ctx, dbPath)
+	if err != nil {
+		t.Fatalf("sqlite.Open error: %v", err)
+	}
+	defer db.Close()
+
+	repo := sqlite.NewRepository(db, dbPath)
+	defer repo.Close()
+
+	rootID, err := repo.UpsertMediaRoot(ctx, &domain.MediaRoot{
+		Path:    mediaDir,
+		Label:   "media",
+		Enabled: true,
+	})
+	if err != nil {
+		t.Fatalf("UpsertMediaRoot error: %v", err)
+	}
+	if _, err := repo.UpsertAsset(ctx, &domain.MediaAsset{
+		RootID:    rootID,
+		RelPath:   "existing.png",
+		FileName:  "existing.png",
+		MediaType: domain.MediaTypeImage,
+		Metadata:  domain.GenerationParams{Engine: domain.EngineUnknown},
+	}); err != nil {
+		t.Fatalf("UpsertAsset error: %v", err)
+	}
+
+	releaseCh := make(chan struct{})
+	var releaseOnce sync.Once
+	releaseAll := func() {
+		releaseOnce.Do(func() { close(releaseCh) })
+	}
+	t.Cleanup(releaseAll)
+
+	ext := &blockingPass1Extractor{
+		startedCh: make(chan struct{}),
+		releaseCh: releaseCh,
+	}
+	scannerSvc := usecase.NewScannerService(mediaDir, cacheDir, repo, ext, nil)
+	scannerSvc.SetWebQuietWindow(0)
+	catalogSvc := usecase.NewCatalogService(mediaDir, repo, nil)
+	authSvc, err := usecase.NewAuthService(ctx, repo, "admin", "admin123")
+	if err != nil {
+		t.Fatalf("NewAuthService error: %v", err)
+	}
+	srv, err := NewServer(mediaDir, cacheDir, "noop", catalogSvc, scannerSvc, authSvc)
+	if err != nil {
+		t.Fatalf("NewServer error: %v", err)
+	}
+	handler := srv.Handler()
+
+	// Run a background (non-manual) scan that pauses in Pass 1 extraction.
+	scanDone := make(chan struct{})
+	go func() {
+		defer close(scanDone)
+		_, _ = scannerSvc.Scan(context.Background())
+	}()
+
+	select {
+	case <-ext.startedCh:
+	case <-time.After(3 * time.Second):
+		t.Fatalf("timed out waiting for scanner to enter Pass 1 extraction")
+	}
+
+	assertFastGet := func(path string) *httptest.ResponseRecorder {
+		t.Helper()
+		type respResult struct {
+			rec *httptest.ResponseRecorder
+			dur time.Duration
+		}
+		ch := make(chan respResult, 1)
+		go func() {
+			start := time.Now()
+			req := httptest.NewRequest(http.MethodGet, path, nil)
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+			ch <- respResult{rec: rec, dur: time.Since(start)}
+		}()
+		select {
+		case res := <-ch:
+			if res.rec.Code != http.StatusOK {
+				t.Fatalf("GET %s returned status %d, expected 200", path, res.rec.Code)
+			}
+			if res.dur >= 1*time.Second {
+				t.Fatalf("GET %s took %v during Pass 1 indexing; expected < 1s", path, res.dur)
+			}
+			return res.rec
+		case <-time.After(1 * time.Second):
+			t.Fatalf("GET %s blocked for >= 1s during Pass 1 indexing", path)
+			return nil
+		}
+	}
+
+	homeRec := assertFastGet("/")
+	homeBody := homeRec.Body.String()
+	if !strings.Contains(homeBody, "existing.png") {
+		t.Errorf("expected GET / during Pass 1 to render existing.png")
+	}
+	if !strings.Contains(homeBody, `id="scan-progress-banner" class="scan-progress-banner" style="display:none;"`) {
+		t.Errorf("expected #scan-progress-banner to stay hidden during background auto-scan")
+	}
+
+	_ = assertFastGet("/api/v1/catalog")
+	_ = assertFastGet("/thumb/existing.png")
+
+	releaseAll()
+	select {
+	case <-scanDone:
+	case <-time.After(3 * time.Second):
+		t.Fatalf("background scan did not finish after releasing Pass 1 gate")
+	}
+
+	// Verify banner IS shown when a manual scan is active.
+	releaseManual := make(chan struct{})
+	var releaseManualOnce sync.Once
+	releaseManualFn := func() { releaseManualOnce.Do(func() { close(releaseManual) }) }
+	t.Cleanup(releaseManualFn)
+
+	writeTestPNG(t, filepath.Join(mediaDir, "manual.png"))
+	manualExt := &blockingPass1Extractor{
+		startedCh: make(chan struct{}),
+		releaseCh: releaseManual,
+	}
+	manualScanner := usecase.NewScannerService(mediaDir, cacheDir, repo, manualExt, nil)
+	manualScanner.SetWebQuietWindow(0)
+	manualSrv, err := NewServer(mediaDir, cacheDir, "noop", catalogSvc, manualScanner, authSvc)
+	if err != nil {
+		t.Fatalf("NewServer manual error: %v", err)
+	}
+	if !manualScanner.StartScanAsync() {
+		t.Fatalf("expected StartScanAsync to start manual scan")
+	}
+	select {
+	case <-manualExt.startedCh:
+	case <-time.After(3 * time.Second):
+		t.Fatalf("timed out waiting for manual scan Pass 1 extraction")
+	}
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	rec := httptest.NewRecorder()
+	manualSrv.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET / manual scan status = %d", rec.Code)
+	}
+	if strings.Contains(rec.Body.String(), `id="scan-progress-banner" class="scan-progress-banner" style="display:none;"`) {
+		t.Errorf("expected #scan-progress-banner to be visible during manual scan")
+	}
+	releaseManualFn()
+	deadline := time.Now().Add(3 * time.Second)
+	for manualScanner.IsScanning() && time.Now().Before(deadline) {
+		time.Sleep(15 * time.Millisecond)
+	}
+}

@@ -533,6 +533,10 @@ func (rw *statusResponseWriter) WriteHeader(code int) {
 
 func (s *Server) loggingMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if s.scanner != nil && r.URL.Path != "/api/scan/status" && !strings.HasPrefix(r.URL.Path, "/static/") {
+			done := s.scanner.BeginWebRequest()
+			defer done()
+		}
 		start := time.Now()
 		rw := &statusResponseWriter{ResponseWriter: w, statusCode: http.StatusOK}
 		next.ServeHTTP(rw, r)
@@ -741,20 +745,7 @@ func generateThumbnail(srcPath, dstPath string) error {
 		dh = 1
 	}
 
-	out := image.NewRGBA(image.Rect(0, 0, dw, dh))
-	// Composite transparent images over the UI's dark thumbnail background.
-	for i := 0; i < len(out.Pix); i += 4 {
-		out.Pix[i] = 13
-		out.Pix[i+1] = 13
-		out.Pix[i+2] = 15
-		out.Pix[i+3] = 255
-	}
-	if dw == sw && dh == sh {
-		drawImageOver(out, img)
-	} else {
-		scaled := resizeBilinear(img, dw, dh)
-		drawImageOver(out, scaled)
-	}
+	out := resizeAndCompositeOverDark(img, dw, dh)
 
 	tmp, err := os.CreateTemp(filepath.Dir(dstPath), "thumb-*.jpg")
 	if err != nil {
@@ -778,47 +769,96 @@ func generateThumbnail(srcPath, dstPath string) error {
 	return nil
 }
 
-func drawImageOver(dst *image.RGBA, src image.Image) {
-	b := dst.Bounds()
-	sb := src.Bounds()
-	for y := b.Min.Y; y < b.Max.Y; y++ {
-		for x := b.Min.X; x < b.Max.X; x++ {
-			r, g, bl, a := src.At(sb.Min.X+x, sb.Min.Y+y).RGBA()
-			if a == 0 {
-				continue
-			}
-			// Alpha-composite premultiplied source over opaque dark background.
-			inv := 0xffff - a
-			dst.SetRGBA(x, y, color.RGBA{
-				R: uint8((r + 13*uint32(inv)/0xff) >> 8),
-				G: uint8((g + 13*uint32(inv)/0xff) >> 8),
-				B: uint8((bl + 15*uint32(inv)/0xff) >> 8),
-				A: 255,
-			})
-		}
-	}
-}
-
-func resizeBilinear(src image.Image, dstW, dstH int) *image.NRGBA {
+// resizeAndCompositeOverDark scales src to dstW x dstH and alpha-composites over
+// the UI's dark thumbnail background (RGB 13,13,15) in a single pass with fast
+// paths for common decoded image types.
+func resizeAndCompositeOverDark(src image.Image, dstW, dstH int) *image.RGBA {
+	const (
+		bgR = 13.0
+		bgG = 13.0
+		bgB = 15.0
+	)
 	sb := src.Bounds()
 	sw, sh := sb.Dx(), sb.Dy()
-	dst := image.NewNRGBA(image.Rect(0, 0, dstW, dstH))
+	dst := image.NewRGBA(image.Rect(0, 0, dstW, dstH))
+
+	clampByte := func(v float64) uint8 {
+		if v <= 0 {
+			return 0
+		}
+		if v >= 255 {
+			return 255
+		}
+		return uint8(v)
+	}
+
+	var sample func(x, y int) (r, g, b, a float64)
+	switch im := src.(type) {
+	case *image.RGBA:
+		sample = func(x, y int) (float64, float64, float64, float64) {
+			off := (sb.Min.Y+y-im.Rect.Min.Y)*im.Stride + (sb.Min.X+x-im.Rect.Min.X)*4
+			return float64(im.Pix[off]), float64(im.Pix[off+1]), float64(im.Pix[off+2]), float64(im.Pix[off+3]) / 255.0
+		}
+	case *image.NRGBA:
+		sample = func(x, y int) (float64, float64, float64, float64) {
+			off := (sb.Min.Y+y-im.Rect.Min.Y)*im.Stride + (sb.Min.X+x-im.Rect.Min.X)*4
+			a := float64(im.Pix[off+3]) / 255.0
+			return float64(im.Pix[off]) * a, float64(im.Pix[off+1]) * a, float64(im.Pix[off+2]) * a, a
+		}
+	case *image.YCbCr:
+		sample = func(x, y int) (float64, float64, float64, float64) {
+			sx, sy := sb.Min.X+x, sb.Min.Y+y
+			yi := im.YOffset(sx, sy)
+			ci := im.COffset(sx, sy)
+			r, g, b := color.YCbCrToRGB(im.Y[yi], im.Cb[ci], im.Cr[ci])
+			return float64(r), float64(g), float64(b), 1.0
+		}
+	default:
+		sample = func(x, y int) (float64, float64, float64, float64) {
+			r, g, b, a := src.At(sb.Min.X+x, sb.Min.Y+y).RGBA()
+			return float64(r) / 257.0, float64(g) / 257.0, float64(b) / 257.0, float64(a) / 65535.0
+		}
+	}
+
+	if dstW == sw && dstH == sh {
+		for y := 0; y < dstH; y++ {
+			row := y * dst.Stride
+			for x := 0; x < dstW; x++ {
+				r, g, b, a := sample(x, y)
+				inv := 1.0 - a
+				idx := row + x*4
+				dst.Pix[idx] = clampByte(r + bgR*inv)
+				dst.Pix[idx+1] = clampByte(g + bgG*inv)
+				dst.Pix[idx+2] = clampByte(b + bgB*inv)
+				dst.Pix[idx+3] = 255
+			}
+		}
+		return dst
+	}
 
 	xRatio := float64(sw) / float64(dstW)
 	yRatio := float64(sh) / float64(dstH)
-	at := func(x, y int) (float64, float64, float64, float64) {
-		if x < 0 {
-			x = 0
-		} else if x >= sw {
-			x = sw - 1
+	x0s := make([]int, dstW)
+	x1s := make([]int, dstW)
+	fxs := make([]float64, dstW)
+	for x := 0; x < dstW; x++ {
+		sx := (float64(x)+0.5)*xRatio - 0.5
+		x0 := int(math.Floor(sx))
+		fx := sx - float64(x0)
+		x1 := x0 + 1
+		if x0 < 0 {
+			x0 = 0
+		} else if x0 >= sw {
+			x0 = sw - 1
 		}
-		if y < 0 {
-			y = 0
-		} else if y >= sh {
-			y = sh - 1
+		if x1 < 0 {
+			x1 = 0
+		} else if x1 >= sw {
+			x1 = sw - 1
 		}
-		c := color.NRGBAModel.Convert(src.At(sb.Min.X+x, sb.Min.Y+y)).(color.NRGBA)
-		return float64(c.R), float64(c.G), float64(c.B), float64(c.A)
+		x0s[x] = x0
+		x1s[x] = x1
+		fxs[x] = fx
 	}
 
 	for y := 0; y < dstH; y++ {
@@ -826,27 +866,42 @@ func resizeBilinear(src image.Image, dstW, dstH int) *image.NRGBA {
 		y0 := int(math.Floor(sy))
 		fy := sy - float64(y0)
 		y1 := y0 + 1
+		if y0 < 0 {
+			y0 = 0
+		} else if y0 >= sh {
+			y0 = sh - 1
+		}
+		if y1 < 0 {
+			y1 = 0
+		} else if y1 >= sh {
+			y1 = sh - 1
+		}
+		row := y * dst.Stride
 		for x := 0; x < dstW; x++ {
-			sx := (float64(x)+0.5)*xRatio - 0.5
-			x0 := int(math.Floor(sx))
-			fx := sx - float64(x0)
-			x1 := x0 + 1
-
-			r00, g00, b00, a00 := at(x0, y0)
-			r10, g10, b10, a10 := at(x1, y0)
-			r01, g01, b01, a01 := at(x0, y1)
-			r11, g11, b11, a11 := at(x1, y1)
+			x0 := x0s[x]
+			x1 := x1s[x]
+			fx := fxs[x]
+			r00, g00, b00, a00 := sample(x0, y0)
+			r10, g10, b10, a10 := sample(x1, y0)
+			r01, g01, b01, a01 := sample(x0, y1)
+			r11, g11, b11, a11 := sample(x1, y1)
 
 			w00 := (1 - fx) * (1 - fy)
 			w10 := fx * (1 - fy)
 			w01 := (1 - fx) * fy
 			w11 := fx * fy
 
-			idx := y*dst.Stride + x*4
-			dst.Pix[idx] = uint8(r00*w00 + r10*w10 + r01*w01 + r11*w11)
-			dst.Pix[idx+1] = uint8(g00*w00 + g10*w10 + g01*w01 + g11*w11)
-			dst.Pix[idx+2] = uint8(b00*w00 + b10*w10 + b01*w01 + b11*w11)
-			dst.Pix[idx+3] = uint8(a00*w00 + a10*w10 + a01*w01 + a11*w11)
+			r := r00*w00 + r10*w10 + r01*w01 + r11*w11
+			g := g00*w00 + g10*w10 + g01*w01 + g11*w11
+			b := b00*w00 + b10*w10 + b01*w01 + b11*w11
+			a := a00*w00 + a10*w10 + a01*w01 + a11*w11
+			inv := 1.0 - a
+
+			idx := row + x*4
+			dst.Pix[idx] = clampByte(r + bgR*inv)
+			dst.Pix[idx+1] = clampByte(g + bgG*inv)
+			dst.Pix[idx+2] = clampByte(b + bgB*inv)
+			dst.Pix[idx+3] = 255
 		}
 	}
 	return dst

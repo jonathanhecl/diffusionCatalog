@@ -381,7 +381,7 @@
 </head>
 <body>
   <!-- Global Scan Progress Banner (tracks async directory indexing in real-time with %, items, speed & ETA) -->
-  <div id="scan-progress-banner" class="scan-progress-banner" style="{{if not .ScanStatus.IsScanning}}display:none;{{end}}">
+  <div id="scan-progress-banner" class="scan-progress-banner" style="{{if not (and .ScanStatus.IsScanning .ScanStatus.IsManual)}}display:none;{{end}}">
     <div class="scan-progress-inner">
       <div class="scan-progress-pct-badge">
         <span class="scan-pulse-dot"></span>
@@ -392,21 +392,21 @@
       </div>
       <div class="scan-progress-stats">
         <span id="scan-progress-files" class="scan-stat-pill">
-          {{if and .ScanStatus.IsScanning (gt .ScanStatus.TotalFiles 0)}}
+          {{if and .ScanStatus.IsScanning .ScanStatus.IsManual (gt .ScanStatus.TotalFiles 0)}}
             {{.ScanStatus.ScannedFiles}} / {{.ScanStatus.TotalFiles}} archivos
-          {{else if .ScanStatus.IsScanning}}
+          {{else if and .ScanStatus.IsScanning .ScanStatus.IsManual}}
             Descubriendo archivos...
           {{end}}
         </span>
-        <span id="scan-progress-eta" class="scan-stat-pill scan-pill-eta" style="{{if or (not .ScanStatus.IsScanning) (le .ScanStatus.EtaSeconds 0)}}display:none;{{end}}">
+        <span id="scan-progress-eta" class="scan-stat-pill scan-pill-eta" style="{{if or (not (and .ScanStatus.IsScanning .ScanStatus.IsManual)) (le .ScanStatus.EtaSeconds 0)}}display:none;{{end}}">
           ETA: {{.ScanStatus.EtaFormatted}}
         </span>
-        <span id="scan-progress-speed" class="scan-stat-pill scan-pill-speed" style="{{if or (not .ScanStatus.IsScanning) (le .ScanStatus.Speed 0.0)}}display:none;{{end}}">
+        <span id="scan-progress-speed" class="scan-stat-pill scan-pill-speed" style="{{if or (not (and .ScanStatus.IsScanning .ScanStatus.IsManual)) (le .ScanStatus.Speed 0.0)}}display:none;{{end}}">
           {{printf "%.0f" .ScanStatus.Speed}} arch/s
         </span>
       </div>
       <div id="scan-status-text" class="scan-progress-text" title="{{.ScanStatus.CurrentFile}}">
-        {{if .ScanStatus.IsScanning}}
+        {{if and .ScanStatus.IsScanning .ScanStatus.IsManual}}
           {{if eq .ScanStatus.Phase "discovering"}}
             Explorando carpetas...
           {{else if .ScanStatus.CurrentFile}}
@@ -13310,7 +13310,7 @@
     }
 
     var lastGridRefreshTime = 0;
-    var lastScannedCount = 0;
+    var lastChangeCount = 0;
     var isRefreshingGrid = false;
 
     function refreshCatalogGridLive(onDone) {
@@ -13390,6 +13390,9 @@
 
           // Progress banner: only show for manual scans (e.g. user clicked Rescan button)
           if (data && data.is_scanning && data.is_manual) {
+            if (!scanPollTimer) {
+              scanPollTimer = setInterval(pollScanStatus, 500);
+            }
             if (banner) banner.style.display = 'block';
 
             var pct = typeof data.progress_pct === 'number' ? data.progress_pct : 0;
@@ -13473,10 +13476,11 @@
               }
             }
 
-            // Live progressive load: if new files were indexed, refresh the grid periodically
+            // Live progressive load: only refresh the grid when assets are actually added/updated/deleted
             var now = Date.now();
-            if (data.scanned_files !== lastScannedCount && (now - lastGridRefreshTime >= 1000)) {
-              lastScannedCount = data.scanned_files;
+            var changeCount = (data.indexed_files || 0) + (data.deleted_files || 0);
+            if (changeCount > 0 && changeCount !== lastChangeCount && (now - lastGridRefreshTime >= 2500)) {
+              lastChangeCount = changeCount;
               lastGridRefreshTime = now;
               refreshCatalogGridLive();
             }
@@ -13498,12 +13502,23 @@
                 scanPollTimer = null;
               }
 
-              // Final progressive grid refresh and hide banner smoothly
-              refreshCatalogGridLive(function() {
+              var hadChanges = lastChangeCount > 0 || (data && (
+                (data.indexed_files || 0) > 0 ||
+                (data.deleted_files || 0) > 0 ||
+                (data.last_report && ((data.last_report.scanned_files || 0) > 0 || (data.last_report.deleted_files || 0) > 0))
+              ));
+              lastChangeCount = 0;
+
+              var hideBannerLater = function() {
                 setTimeout(function() {
                   if (banner) banner.style.display = 'none';
                 }, 1000);
-              });
+              };
+              if (hadChanges) {
+                refreshCatalogGridLive(hideBannerLater);
+              } else {
+                hideBannerLater();
+              }
             }
           }
 

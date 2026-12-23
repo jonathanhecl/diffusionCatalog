@@ -138,7 +138,10 @@ func main() {
 				log.Printf("[SCAN] Background media folder auto-sync active (interval: %v)", cfg.AutoScanInterval)
 			}
 
-			// Initial scan on startup
+			// Initial scan on startup (defer while the user is actively loading the web UI)
+			if err := scannerService.WaitForWebIdle(ctx); err != nil {
+				return
+			}
 			scanStart := time.Now()
 			if _, err := scannerService.Scan(ctx); err != nil && !errors.Is(err, context.Canceled) {
 				log.Printf("warning: initial background scan error: %v", err)
@@ -165,6 +168,9 @@ func main() {
 				case <-timer.C:
 				}
 				if !scannerService.IsScanning() {
+					if err := scannerService.WaitForWebIdle(ctx); err != nil {
+						return
+					}
 					scanStart = time.Now()
 					if _, err := scannerService.Scan(ctx); err != nil && !errors.Is(err, context.Canceled) {
 						log.Printf("warning: periodic background scan error: %v", err)

@@ -16,6 +16,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jonathanhecl/diffusionCatalog/internal/domain"
@@ -43,6 +44,7 @@ type ScanStatus struct {
 	ProgressPct    int        `json:"progress_pct"`
 	TotalFiles     int        `json:"total_files"`
 	ScannedFiles   int        `json:"scanned_files"`
+	IndexedFiles   int        `json:"indexed_files"`
 	UnchangedFiles int        `json:"unchanged_files"`
 	DeletedFiles   int        `json:"deleted_files"`
 	CurrentFile    string     `json:"current_file"`
@@ -88,8 +90,16 @@ type ScannerService struct {
 
 	mu                  sync.Mutex
 	status              ScanStatus
+	scanRunning         bool
 	ffmpegMissingLogged bool
+
+	webActive           atomic.Int32
+	webQuietUntil       atomic.Int64
+	webManualQuietUntil atomic.Int64
+	webQuietWindow      atomic.Int64
 }
+
+const defaultWebQuietWindow = 1500 * time.Millisecond
 
 // NewScannerService creates a new folder scanner service.
 func NewScannerService(
@@ -98,13 +108,142 @@ func NewScannerService(
 	extractor domain.MetadataExtractor,
 	vision domain.VisionEngine,
 ) *ScannerService {
-	return &ScannerService{
+	s := &ScannerService{
 		mediaDir:       mediaDir,
 		cacheDir:       cacheDir,
 		repo:           repo,
 		extractor:      extractor,
 		vision:         vision,
 		frameExtractor: extractVideoFirstFrame,
+	}
+	s.webQuietWindow.Store(int64(defaultWebQuietWindow))
+	return s
+}
+
+// SetWebQuietWindow configures how long background scans stay paused after web requests finish.
+func (s *ScannerService) SetWebQuietWindow(d time.Duration) {
+	if s == nil {
+		return
+	}
+	if d < 0 {
+		d = 0
+	}
+	s.webQuietWindow.Store(int64(d))
+}
+
+func extendUnixNanoMax(target *atomic.Int64, candidate int64) {
+	for {
+		cur := target.Load()
+		if candidate <= cur {
+			return
+		}
+		if target.CompareAndSwap(cur, candidate) {
+			return
+		}
+	}
+}
+
+func (s *ScannerService) extendWebQuiet(now time.Time) {
+	window := time.Duration(s.webQuietWindow.Load())
+	if window <= 0 {
+		return
+	}
+	extendUnixNanoMax(&s.webQuietUntil, now.Add(window).UnixNano())
+	manualWindow := window
+	if manualWindow > 150*time.Millisecond {
+		manualWindow = 150 * time.Millisecond
+	}
+	extendUnixNanoMax(&s.webManualQuietUntil, now.Add(manualWindow).UnixNano())
+}
+
+// BeginWebRequest signals that an HTTP request is active so scans yield disk and SQLite I/O.
+// The returned function must be called when the request finishes.
+func (s *ScannerService) BeginWebRequest() func() {
+	if s == nil {
+		return func() {}
+	}
+	s.webActive.Add(1)
+	s.extendWebQuiet(time.Now())
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			s.webActive.Add(-1)
+			s.extendWebQuiet(time.Now())
+		})
+	}
+}
+
+// WaitForWebIdle blocks until active web requests finish and the quiet window expires.
+func (s *ScannerService) WaitForWebIdle(ctx context.Context) error {
+	if s == nil {
+		return nil
+	}
+	for {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		var sleepFor time.Duration
+		if s.webActive.Load() > 0 {
+			sleepFor = 25 * time.Millisecond
+		} else {
+			rem := time.Duration(s.webQuietUntil.Load() - time.Now().UnixNano())
+			if rem <= 0 {
+				return nil
+			}
+			sleepFor = rem
+			if sleepFor > 50*time.Millisecond {
+				sleepFor = 50 * time.Millisecond
+			}
+		}
+		timer := time.NewTimer(sleepFor)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return ctx.Err()
+		case <-timer.C:
+		}
+	}
+}
+
+func (s *ScannerService) yieldForWeb(ctx context.Context, isManual bool) error {
+	if s == nil {
+		return nil
+	}
+	if !isManual {
+		return s.WaitForWebIdle(ctx)
+	}
+	const maxManualPause = 2 * time.Second
+	deadline := time.Now().Add(maxManualPause)
+	for {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if time.Now().After(deadline) {
+			return nil
+		}
+		var sleepFor time.Duration
+		if s.webActive.Load() > 0 {
+			sleepFor = 20 * time.Millisecond
+		} else {
+			if s.webQuietWindow.Load() <= 0 {
+				return nil
+			}
+			rem := time.Duration(s.webManualQuietUntil.Load() - time.Now().UnixNano())
+			if rem <= 0 {
+				return nil
+			}
+			sleepFor = rem
+			if sleepFor > 50*time.Millisecond {
+				sleepFor = 50 * time.Millisecond
+			}
+		}
+		timer := time.NewTimer(sleepFor)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return ctx.Err()
+		case <-timer.C:
+		}
 	}
 }
 
@@ -150,6 +289,8 @@ func (s *ScannerService) recordProgress(fileName, rootLabel string, isUnchanged 
 	s.status.ScannedFiles++
 	if isUnchanged {
 		s.status.UnchangedFiles++
+	} else if s.status.Phase == "indexing" {
+		s.status.IndexedFiles++
 	}
 	s.status.CurrentFile = fileName
 	s.status.CurrentRoot = rootLabel
@@ -181,15 +322,17 @@ func (s *ScannerService) recordProgress(fileName, rootLabel string, isUnchanged 
 // StartScanAsync starts the directory scan in a background goroutine if one is not already running.
 func (s *ScannerService) StartScanAsync() bool {
 	s.mu.Lock()
-	if s.status.IsScanning {
+	if s.scanRunning {
 		s.mu.Unlock()
 		return false
 	}
+	s.scanRunning = true
 	s.status.IsScanning = true
 	s.status.IsManual = true
 	s.status.Phase = "starting"
 	s.status.ProgressPct = 0
 	s.status.ScannedFiles = 0
+	s.status.IndexedFiles = 0
 	s.status.UnchangedFiles = 0
 	s.status.DeletedFiles = 0
 	s.status.TotalFiles = 0
@@ -204,7 +347,7 @@ func (s *ScannerService) StartScanAsync() bool {
 
 	log.Printf("[SCAN] Manual folder scan started")
 	go func() {
-		_, err := s.Scan(context.Background())
+		_, err := s.scan(context.Background(), true)
 		if err != nil {
 			log.Printf("[SCAN] Manual folder scan error: %v", err)
 			s.mu.Lock()
@@ -219,12 +362,39 @@ func (s *ScannerService) StartScanAsync() bool {
 
 // Scan walks all registered and accessible media root folders and indexes all supported image and video files up to accessible subdirectories.
 func (s *ScannerService) Scan(ctx context.Context) (ScanReport, error) {
+	return s.scan(ctx, false)
+}
+
+func (s *ScannerService) scan(ctx context.Context, preClaimed bool) (ScanReport, error) {
+	if !preClaimed {
+		if err := s.WaitForWebIdle(ctx); err != nil {
+			return ScanReport{}, err
+		}
+		s.mu.Lock()
+		if s.scanRunning {
+			last := s.status.LastReport
+			s.mu.Unlock()
+			return last, nil
+		}
+		s.scanRunning = true
+		s.status.IsScanning = true
+		s.status.IsManual = false
+		s.mu.Unlock()
+	}
+
+	defer func() {
+		s.mu.Lock()
+		s.scanRunning = false
+		s.mu.Unlock()
+	}()
+
 	s.mu.Lock()
 	s.status.IsScanning = true
 	s.status.Phase = "discovering"
 	s.status.StartedAt = time.Now()
 	s.status.ProgressPct = 0
 	s.status.ScannedFiles = 0
+	s.status.IndexedFiles = 0
 	s.status.UnchangedFiles = 0
 	s.status.DeletedFiles = 0
 	s.status.TotalFiles = 0
@@ -287,22 +457,58 @@ func (s *ScannerService) Scan(ctx context.Context) (ScanReport, error) {
 		_, _ = s.repo.UpsertTag(ctx, cat.Name, facet, cat.Color)
 	}
 
-	// Phase 1: Rapid discovery count of candidate files across enabled roots to calculate %
+	type discoveredMedia struct {
+		absPath       string
+		relToRoot     string
+		storedRelPath string
+		fileName      string
+		mediaType     domain.MediaType
+		entry         fs.DirEntry
+	}
+	type rootScanBatch struct {
+		root  domain.MediaRoot
+		files []discoveredMedia
+	}
+
+	// Phase 1: Single-pass discovery of candidate files across enabled roots
+	// so each directory is only walked once.
 	totalCandidateFiles := 0
+	batches := make([]rootScanBatch, 0, len(roots))
+	walkedEntries := 0
 	for _, root := range roots {
+		if ctx.Err() != nil {
+			s.mu.Lock()
+			s.status.IsScanning = false
+			s.status.Phase = "completed"
+			s.mu.Unlock()
+			return report, ctx.Err()
+		}
 		if !root.Enabled {
 			continue
 		}
 		info, statErr := os.Stat(root.Path)
 		if statErr != nil || !info.IsDir() {
+			report.SkippedRoots++
 			continue
 		}
+
 		s.mu.Lock()
 		s.status.CurrentRoot = root.Label
 		s.mu.Unlock()
 
-		_ = filepath.WalkDir(root.Path, func(absPath string, d fs.DirEntry, walkErr error) error {
+		batch := rootScanBatch{root: root}
+		walkErr := filepath.WalkDir(root.Path, func(absPath string, d fs.DirEntry, walkErr error) error {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			walkedEntries++
+			if walkedEntries%16 == 0 {
+				if err := s.yieldForWeb(ctx, isManual); err != nil {
+					return err
+				}
+			}
 			if walkErr != nil {
+				// Gracefully skip directories or files where the OS user lacks read permission
 				if d != nil && d.IsDir() {
 					return filepath.SkipDir
 				}
@@ -314,16 +520,46 @@ func (s *ScannerService) Scan(ctx context.Context) (ScanReport, error) {
 				}
 				return nil
 			}
-			if _, ok := classifyMediaExtension(filepath.Ext(d.Name())); ok {
-				totalCandidateFiles++
-				if totalCandidateFiles%20 == 0 {
-					s.mu.Lock()
-					s.status.TotalFiles = totalCandidateFiles
-					s.mu.Unlock()
-				}
+			mediaType, ok := classifyMediaExtension(filepath.Ext(d.Name()))
+			if !ok {
+				return nil
+			}
+			relToRoot, err := filepath.Rel(root.Path, absPath)
+			if err != nil {
+				return nil
+			}
+			relToRoot = filepath.ToSlash(relToRoot)
+
+			// Preserve backward-compatible rel_path for root #1 (primary mediaDir); namespace secondary roots with @root_<id>/
+			storedRelPath := relToRoot
+			if root.ID > 1 && root.Path != s.mediaDir {
+				storedRelPath = "@root_" + itoa64(root.ID) + "/" + relToRoot
+			}
+
+			batch.files = append(batch.files, discoveredMedia{
+				absPath:       absPath,
+				relToRoot:     relToRoot,
+				storedRelPath: storedRelPath,
+				fileName:      d.Name(),
+				mediaType:     mediaType,
+				entry:         d,
+			})
+			totalCandidateFiles++
+			if totalCandidateFiles%20 == 0 {
+				s.mu.Lock()
+				s.status.TotalFiles = totalCandidateFiles
+				s.mu.Unlock()
 			}
 			return nil
 		})
+		if walkErr != nil && ctx.Err() != nil {
+			s.mu.Lock()
+			s.status.IsScanning = false
+			s.status.Phase = "completed"
+			s.mu.Unlock()
+			return report, ctx.Err()
+		}
+		batches = append(batches, batch)
 	}
 
 	indexStartTime := time.Now()
@@ -347,21 +583,14 @@ func (s *ScannerService) Scan(ctx context.Context) (ScanReport, error) {
 	}
 	var pendingEnrichment []enrichmentJob
 
-	for _, root := range roots {
+	for _, batch := range batches {
+		root := batch.root
 		if ctx.Err() != nil {
 			s.mu.Lock()
 			s.status.IsScanning = false
 			s.status.Phase = "completed"
 			s.mu.Unlock()
 			return report, ctx.Err()
-		}
-		if !root.Enabled {
-			continue
-		}
-		info, statErr := os.Stat(root.Path)
-		if statErr != nil || !info.IsDir() {
-			report.SkippedRoots++
-			continue
 		}
 
 		report.ScannedRoots++
@@ -372,50 +601,23 @@ func (s *ScannerService) Scan(ctx context.Context) (ScanReport, error) {
 			dbFingerprints = make(map[string]domain.MediaAsset)
 		}
 
-		seenRelToRoot := make(map[string]bool)
-		seenStoredRelPaths := make(map[string]bool)
+		seenStoredRelPaths := make(map[string]bool, len(batch.files))
+		unchangedStreak := 0
 
-		_ = filepath.WalkDir(root.Path, func(absPath string, d fs.DirEntry, walkErr error) error {
+		for _, item := range batch.files {
 			if ctx.Err() != nil {
-				return ctx.Err()
-			}
-			if walkErr != nil {
-				// Gracefully skip directories or files where the OS user lacks read permission
-				if d != nil && d.IsDir() {
-					return filepath.SkipDir
-				}
-				return nil
-			}
-			if d.IsDir() {
-				if absPath != root.Path && strings.HasPrefix(d.Name(), ".") {
-					return filepath.SkipDir
-				}
-				return nil
+				s.mu.Lock()
+				s.status.IsScanning = false
+				s.status.Phase = "completed"
+				s.mu.Unlock()
+				return report, ctx.Err()
 			}
 
-			mediaType, ok := classifyMediaExtension(filepath.Ext(d.Name()))
-			if !ok {
-				return nil
-			}
+			seenStoredRelPaths[item.storedRelPath] = true
 
-			relToRoot, err := filepath.Rel(root.Path, absPath)
+			fInfo, err := item.entry.Info()
 			if err != nil {
-				return nil
-			}
-			relToRoot = filepath.ToSlash(relToRoot)
-
-			// Preserve backward-compatible rel_path for root #1 (primary mediaDir); namespace secondary roots with @root_<id>/
-			storedRelPath := relToRoot
-			if root.ID > 1 && root.Path != s.mediaDir {
-				storedRelPath = "@root_" + itoa64(root.ID) + "/" + relToRoot
-			}
-
-			seenRelToRoot[relToRoot] = true
-			seenStoredRelPaths[storedRelPath] = true
-
-			fInfo, err := d.Info()
-			if err != nil {
-				return nil
+				continue
 			}
 
 			fileSize := fInfo.Size()
@@ -425,11 +627,21 @@ func (s *ScannerService) Scan(ctx context.Context) (ScanReport, error) {
 			// FAST PATH: Differential check against SQLite database
 			// If file already exists in SQLite with identical size and modification time,
 			// it is already indexed. We skip disk extraction, hashing, and database upserts completely.
-			existing, inDB := dbFingerprints[storedRelPath]
+			existing, inDB := dbFingerprints[item.storedRelPath]
 			if inDB {
 				if existing.FileSize == fileSize && (existing.FileMTime.Unix() == mtimeUnix || existing.FileMTime.Equal(fileMTime)) {
+					unchangedStreak++
+					if unchangedStreak%16 == 0 {
+						if err := s.yieldForWeb(ctx, isManual); err != nil {
+							s.mu.Lock()
+							s.status.IsScanning = false
+							s.status.Phase = "completed"
+							s.mu.Unlock()
+							return report, err
+						}
+					}
 					report.UnchangedFiles++
-					s.recordProgress(d.Name(), root.Label, true, indexStartTime)
+					s.recordProgress(item.fileName, root.Label, true, indexStartTime)
 					if embeddingActive {
 						has := false
 						if embeddingIndexLoaded {
@@ -440,27 +652,36 @@ func (s *ScannerService) Scan(ctx context.Context) (ScanReport, error) {
 						if !has {
 							pendingEnrichment = append(pendingEnrichment, enrichmentJob{
 								assetID:        existing.ID,
-								absPath:        absPath,
-								fileName:       d.Name(),
+								absPath:        item.absPath,
+								fileName:       item.fileName,
 								rootLabel:      root.Label,
-								mediaType:      mediaType,
+								mediaType:      item.mediaType,
 								needsEmbedding: true,
 							})
 						}
 					}
-					return nil
+					continue
 				}
 			}
 
-			// File is new or changed: extract hash and metadata
-			hash, hErr := hashFilePrefix(absPath, fileSize)
-			if hErr != nil {
-				return nil
+			unchangedStreak = 0
+			if err := s.yieldForWeb(ctx, isManual); err != nil {
+				s.mu.Lock()
+				s.status.IsScanning = false
+				s.status.Phase = "completed"
+				s.mu.Unlock()
+				return report, err
 			}
-			meta, width, height, _ := s.extractor.Extract(ctx, absPath, mediaType)
+
+			// File is new or changed: extract hash and metadata
+			hash, hErr := hashFilePrefix(item.absPath, fileSize)
+			if hErr != nil {
+				continue
+			}
+			meta, width, height, _ := s.extractor.Extract(ctx, item.absPath, item.mediaType)
 
 			// Default category from top-level subfolder if not already classified in database
-			dirRel := filepath.Dir(relToRoot)
+			dirRel := filepath.Dir(item.relToRoot)
 			subFolder := ""
 			if dirRel != "." && dirRel != "/" {
 				parts := strings.Split(filepath.ToSlash(dirRel), "/")
@@ -483,10 +704,10 @@ func (s *ScannerService) Scan(ctx context.Context) (ScanReport, error) {
 				RootID:      root.ID,
 				RootPath:    root.Path,
 				RootLabel:   root.Label,
-				RelPath:     storedRelPath,
-				FileName:    d.Name(),
+				RelPath:     item.storedRelPath,
+				FileName:    item.fileName,
 				FileHash:    hash,
-				MediaType:   mediaType,
+				MediaType:   item.mediaType,
 				Width:       width,
 				Height:      height,
 				FileSize:    fileSize,
@@ -500,19 +721,19 @@ func (s *ScannerService) Scan(ctx context.Context) (ScanReport, error) {
 
 			assetID, err := s.repo.UpsertAsset(ctx, asset)
 			if err != nil {
-				return nil
+				continue
 			}
 
 			report.ScannedFiles++
-			if mediaType == domain.MediaTypeImage {
+			if item.mediaType == domain.MediaTypeImage {
 				report.ImagesFound++
 			} else {
 				report.VideosFound++
 			}
 
-			scannedCount, totalCount, pct := s.recordProgress(d.Name(), root.Label, false, indexStartTime)
+			scannedCount, totalCount, pct := s.recordProgress(item.fileName, root.Label, false, indexStartTime)
 
-			log.Printf("[SCAN] [%d/%d] (%d%%) Indexed %s (%s)", scannedCount, totalCount, pct, d.Name(), root.Label)
+			log.Printf("[SCAN] [%d/%d] (%d%%) Indexed %s (%s)", scannedCount, totalCount, pct, item.fileName, root.Label)
 
 			// Auto-attach subfolder name as an agnostic Group if nested inside root.Path
 			if subFolder != "" {
@@ -532,21 +753,19 @@ func (s *ScannerService) Scan(ctx context.Context) (ScanReport, error) {
 				}
 			}
 
-			needsFaces := mediaType == domain.MediaTypeImage && s.vision != nil
+			needsFaces := item.mediaType == domain.MediaTypeImage && s.vision != nil
 			if needsFaces || embeddingActive {
 				pendingEnrichment = append(pendingEnrichment, enrichmentJob{
 					assetID:        assetID,
-					absPath:        absPath,
-					fileName:       d.Name(),
+					absPath:        item.absPath,
+					fileName:       item.fileName,
 					rootLabel:      root.Label,
-					mediaType:      mediaType,
+					mediaType:      item.mediaType,
 					needsFaces:     needsFaces,
 					needsEmbedding: embeddingActive,
 				})
 			}
-
-			return nil
-		})
+		}
 
 		if ctx.Err() != nil {
 			s.mu.Lock()
@@ -598,6 +817,13 @@ func (s *ScannerService) Scan(ctx context.Context) (ScanReport, error) {
 		s.mu.Unlock()
 
 		for _, item := range pendingEnrichment {
+			if err := s.yieldForWeb(ctx, isManual); err != nil {
+				s.mu.Lock()
+				s.status.IsScanning = false
+				s.status.Phase = "completed"
+				s.mu.Unlock()
+				return report, err
+			}
 			if ctx.Err() != nil {
 				s.mu.Lock()
 				s.status.IsScanning = false
@@ -787,15 +1013,17 @@ func (s *ScannerService) StartReextractAllMetadataAsync() bool {
 
 func (s *ScannerService) startReextractMetadataAsync(force bool) bool {
 	s.mu.Lock()
-	if s.status.IsScanning {
+	if s.scanRunning {
 		s.mu.Unlock()
 		return false
 	}
+	s.scanRunning = true
 	s.status.IsScanning = true
 	s.status.IsManual = true
 	s.status.Phase = "reextracting"
 	s.status.ProgressPct = 0
 	s.status.ScannedFiles = 0
+	s.status.IndexedFiles = 0
 	s.status.UnchangedFiles = 0
 	s.status.DeletedFiles = 0
 	s.status.TotalFiles = 0
@@ -810,6 +1038,11 @@ func (s *ScannerService) startReextractMetadataAsync(force bool) bool {
 
 	log.Printf("[METADATA_RESCAN] Re-extracting metadata started (force=%v)", force)
 	go func() {
+		defer func() {
+			s.mu.Lock()
+			s.scanRunning = false
+			s.mu.Unlock()
+		}()
 		ctx := context.Background()
 		roots, _ := s.repo.ListMediaRoots(ctx)
 		var pending []domain.MediaAsset
@@ -836,6 +1069,7 @@ func (s *ScannerService) startReextractMetadataAsync(force bool) bool {
 		updatedCount := 0
 
 		for _, asset := range pending {
+			_ = s.yieldForWeb(ctx, true)
 			absPath := resolveAssetAbsolutePath(asset, roots)
 			if absPath == "" {
 				s.recordProgress(asset.FileName, asset.RootLabel, true, startTime)
@@ -875,15 +1109,17 @@ func (s *ScannerService) startReextractMetadataAsync(force bool) bool {
 // StartFaceScanAsync scans image assets to detect faces and compute 128-d embeddings, then clusters them.
 func (s *ScannerService) StartFaceScanAsync() bool {
 	s.mu.Lock()
-	if s.status.IsScanning {
+	if s.scanRunning {
 		s.mu.Unlock()
 		return false
 	}
+	s.scanRunning = true
 	s.status.IsScanning = true
 	s.status.IsManual = true
 	s.status.Phase = "scanning_faces"
 	s.status.ProgressPct = 0
 	s.status.ScannedFiles = 0
+	s.status.IndexedFiles = 0
 	s.status.UnchangedFiles = 0
 	s.status.DeletedFiles = 0
 	s.status.TotalFiles = 0
@@ -898,6 +1134,11 @@ func (s *ScannerService) StartFaceScanAsync() bool {
 
 	log.Printf("[FACE_SCAN] Face extraction scan started")
 	go func() {
+		defer func() {
+			s.mu.Lock()
+			s.scanRunning = false
+			s.mu.Unlock()
+		}()
 		ctx := context.Background()
 		roots, _ := s.repo.ListMediaRoots(ctx)
 		images, err := s.repo.ListImageAssetsMissingFaces(ctx)
@@ -918,6 +1159,7 @@ func (s *ScannerService) StartFaceScanAsync() bool {
 		facesFound := 0
 
 		for _, img := range images {
+			_ = s.yieldForWeb(ctx, true)
 			absPath := resolveAssetAbsolutePath(img, roots)
 			if absPath == "" || s.vision == nil {
 				s.recordProgress(img.FileName, img.RootLabel, true, startTime)

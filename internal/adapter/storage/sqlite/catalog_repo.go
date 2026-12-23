@@ -17,12 +17,24 @@ import (
 	"github.com/jonathanhecl/diffusionCatalog/internal/domain"
 )
 
+type cachedRootStat struct {
+	accessible bool
+	checkedAt  time.Time
+}
+
+const (
+	rootStatCacheTTL = 10 * time.Second
+	rootStatTimeout  = 150 * time.Millisecond
+)
+
 // Repository implements domain.CatalogRepository using SQLite and FTS5.
 type Repository struct {
-	mu     sync.RWMutex
-	db     *sql.DB
-	readDB *sql.DB
-	dbPath string
+	mu            sync.RWMutex
+	db            *sql.DB
+	readDB        *sql.DB
+	dbPath        string
+	rootStatMu    sync.RWMutex
+	rootStatCache map[string]cachedRootStat
 }
 
 // NewRepository creates a SQLite-backed CatalogRepository.
@@ -32,9 +44,51 @@ func NewRepository(db *sql.DB, dbPath ...string) *Repository {
 		p = strings.TrimSpace(dbPath[0])
 	}
 	return &Repository{
-		db:     db,
-		readDB: openReadPool(context.Background(), db),
-		dbPath: p,
+		db:            db,
+		readDB:        openReadPool(context.Background(), db),
+		dbPath:        p,
+		rootStatCache: make(map[string]cachedRootStat),
+	}
+}
+
+func (r *Repository) clearRootStatCache() {
+	r.rootStatMu.Lock()
+	clear(r.rootStatCache)
+	r.rootStatMu.Unlock()
+}
+
+func (r *Repository) isRootAccessible(path string) bool {
+	p := strings.TrimSpace(path)
+	if p == "" {
+		return false
+	}
+	r.rootStatMu.RLock()
+	cached, ok := r.rootStatCache[p]
+	r.rootStatMu.RUnlock()
+	if ok && time.Since(cached.checkedAt) < rootStatCacheTTL {
+		return cached.accessible
+	}
+
+	resCh := make(chan bool, 1)
+	go func() {
+		info, err := os.Stat(p)
+		accessible := err == nil && info.IsDir()
+		r.rootStatMu.Lock()
+		r.rootStatCache[p] = cachedRootStat{accessible: accessible, checkedAt: time.Now()}
+		r.rootStatMu.Unlock()
+		resCh <- accessible
+	}()
+
+	timer := time.NewTimer(rootStatTimeout)
+	defer timer.Stop()
+	select {
+	case accessible := <-resCh:
+		return accessible
+	case <-timer.C:
+		if ok {
+			return cached.accessible
+		}
+		return false
 	}
 }
 
@@ -97,6 +151,7 @@ func (r *Repository) SwitchDB(ctx context.Context, newDBPath string) error {
 	r.readDB = newReadDB
 	r.dbPath = newDBPath
 	r.mu.Unlock()
+	r.clearRootStatCache()
 
 	if oldReadDB != nil {
 		_ = oldReadDB.Close()
@@ -169,6 +224,7 @@ func (r *Repository) UpsertMediaRoot(ctx context.Context, root *domain.MediaRoot
 	root.ID = id
 	root.Path = cleanPath
 	root.Label = label
+	r.clearRootStatCache()
 	return id, nil
 }
 
@@ -178,6 +234,7 @@ func (r *Repository) DeleteMediaRoot(ctx context.Context, id int64) error {
 	_, _ = db.ExecContext(ctx, `DELETE FROM assets WHERE root_id = ?`, id)
 	_, err := db.ExecContext(ctx, `DELETE FROM media_roots WHERE id = ?`, id)
 	_ = r.PruneOrphanedTags(ctx)
+	r.clearRootStatCache()
 	return err
 }
 
@@ -197,9 +254,7 @@ func (r *Repository) GetMediaRootByID(ctx context.Context, id int64) (*domain.Me
 		return nil, err
 	}
 	mr.Enabled = enabled == 1
-	if info, statErr := os.Stat(mr.Path); statErr == nil && info.IsDir() {
-		mr.Accessible = true
-	}
+	mr.Accessible = r.isRootAccessible(mr.Path)
 	return &mr, nil
 }
 
@@ -236,9 +291,7 @@ func (r *Repository) ListMediaRoots(ctx context.Context) ([]domain.MediaRoot, er
 			return nil, err
 		}
 		mr.Enabled = enabled == 1
-		if info, statErr := os.Stat(mr.Path); statErr == nil && info.IsDir() {
-			mr.Accessible = true
-		}
+		mr.Accessible = r.isRootAccessible(mr.Path)
 		out = append(out, mr)
 	}
 	return out, nil
@@ -1730,7 +1783,6 @@ func (r *Repository) QueryCatalog(ctx context.Context, filter domain.CatalogFilt
 
 // UpsertTag creates or updates an agnostic tag under a specified facet.
 func (r *Repository) UpsertTag(ctx context.Context, name, facet, color string) (*domain.Tag, error) {
-	db := r.conn()
 	name = strings.TrimSpace(name)
 	if facet == "" {
 		facet = "general"
@@ -1738,6 +1790,15 @@ func (r *Repository) UpsertTag(ctx context.Context, name, facet, color string) (
 	if color == "" {
 		color = "#2563eb"
 	}
+	var existing domain.Tag
+	readErr := r.readConn().QueryRowContext(ctx, `
+		SELECT id, name, facet, color FROM tags WHERE name = ?`,
+		name,
+	).Scan(&existing.ID, &existing.Name, &existing.Facet, &existing.Color)
+	if readErr == nil && existing.Facet == facet {
+		return &existing, nil
+	}
+	db := r.conn()
 	var t domain.Tag
 	err := db.QueryRowContext(ctx, `
 		INSERT INTO tags (name, facet, color) VALUES (?, ?, ?)
@@ -2434,8 +2495,13 @@ func (r *Repository) InvalidateEmbeddingsExcept(ctx context.Context, currentMode
 	if currentModel == "" {
 		return nil
 	}
+	var exists int
+	err := r.readConn().QueryRowContext(ctx, `SELECT 1 FROM asset_embeddings WHERE model != ? LIMIT 1`, currentModel).Scan(&exists)
+	if err == sql.ErrNoRows {
+		return nil
+	}
 	db := r.conn()
-	_, err := db.ExecContext(ctx, `DELETE FROM asset_embeddings WHERE model != ?`, currentModel)
+	_, err = db.ExecContext(ctx, `DELETE FROM asset_embeddings WHERE model != ?`, currentModel)
 	return err
 }
 

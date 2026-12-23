@@ -223,10 +223,18 @@ func (s *CatalogService) Query(ctx context.Context, filter domain.CatalogFilter)
 	return page, nil
 }
 
-// GetAsset fetches an asset by ID and increments its view count.
+// GetAsset fetches an asset by ID and increments its view count asynchronously
+// so opening detail views never blocks on a background SQLite write lock.
 func (s *CatalogService) GetAsset(ctx context.Context, id int64) (*domain.MediaAsset, error) {
-	_ = s.repo.IncrementAssetView(ctx, id)
-	return s.repo.GetAssetByID(ctx, id)
+	asset, err := s.repo.GetAssetByID(ctx, id)
+	if err == nil && asset != nil {
+		go func() {
+			bgCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			defer cancel()
+			_ = s.repo.IncrementAssetView(bgCtx, id)
+		}()
+	}
+	return asset, err
 }
 
 // GetAssetWorkflow localizes the full workflow or generation JSON for an asset,
