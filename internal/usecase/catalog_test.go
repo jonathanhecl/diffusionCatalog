@@ -1839,13 +1839,14 @@ func TestCompileSceneDirectorManifestInteractions(t *testing.T) {
 		"canvasWidth": 1280,
 		"canvasHeight": 720,
 		"elements": [
-			{"id": "a", "type": "character", "subtype": "person", "skeletonType": "biped", "name": "Person A", "gender": "male"},
-			{"id": "b", "type": "character", "subtype": "person", "skeletonType": "biped", "name": "Person B", "gender": "female"},
+			{"id": "a", "type": "character", "subtype": "person", "skeletonType": "biped", "name": "Person A", "gender": "male", "posePolicy": "adaptive"},
+			{"id": "b", "type": "character", "subtype": "person", "skeletonType": "biped", "name": "Person B", "gender": "female", "posePolicy": "fixed"},
 			{"id": "h", "type": "character", "subtype": "quadruped", "skeletonType": "quadruped", "name": "Quadruped A", "species": "horse"}
 		],
 		"interactions": [
-			{"id": "i1", "sourceId": "a", "sourcePart": "r_hand", "targetId": "b", "targetPart": "head", "targetSpot": "nose", "kind": "limb", "actionLabel": "booping"},
-			{"id": "i2", "sourceId": "b", "sourcePart": "hips", "targetId": "h", "targetPart": "back", "targetSpot": "saddle", "kind": "mount"}
+			{"id": "i1", "sourceId": "a", "sourcePart": "r_hand", "targetId": "b", "targetPart": "head", "targetSpot": "nose", "kind": "limb", "actionLabel": "booping", "adaptation": "source_adapted", "adaptedPose": "Kneeling (One Knee)"},
+			{"id": "i2", "sourceId": "b", "sourcePart": "hips", "targetId": "h", "targetPart": "back", "targetSpot": "saddle", "kind": "mount"},
+			{"id": "i3", "sourceId": "b", "sourcePart": "l_hand", "targetId": "a", "targetPart": "head", "targetSpot": "top", "kind": "limb", "status": "elevated", "adaptation": "elevated", "adaptedPose": "Elevated"}
 		]
 	}`
 
@@ -1855,8 +1856,9 @@ func TestCompileSceneDirectorManifestInteractions(t *testing.T) {
 	}
 	for _, want := range []string{
 		"Entity Interactions & Physical Attachments:",
-		"[Person A]'s right hand booping [Person B]'s head (nose).",
+		"[Person A]'s right hand booping [Person B]'s head (nose) (adapted to Kneeling (One Knee) to reach).",
 		"[Person B] riding/seated on [Quadruped A]'s back (saddle).",
+		"[Person B]'s left hand touching/attached to [Person A]'s head (top) (elevated in air to reach).",
 	} {
 		if !strings.Contains(manifest, want) {
 			t.Errorf("expected manifest to contain %q, got:\n%s", want, manifest)

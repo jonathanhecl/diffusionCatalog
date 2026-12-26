@@ -45,6 +45,7 @@ export function normalizeLegacyElement(el, idx = 0, canvasW = 1024) {
     if (!out.color) out.color = getGenderDefaultColor(out);
     if (!out.gazeMode) out.gazeMode = 'eyes_only';
     if (!out.lookingAtPart) out.lookingAtPart = 'head';
+    if (out.posePolicy !== 'fixed' && out.posePolicy !== 'adaptive') out.posePolicy = 'adaptive';
     if (!out.pose3d) {
       const preset = resolvePose3DByName(out.poseName, out.skeletonType === 'quadruped');
       out.pose3d = posePresetToPose3D(preset);
@@ -52,6 +53,7 @@ export function normalizeLegacyElement(el, idx = 0, canvasW = 1024) {
         out.poseName = out.skeletonType === 'quadruped' ? 'Quadruped: Standing Alert' : 'Standing Idle';
       }
     }
+    if (!out.basePoseName && out.poseName) out.basePoseName = out.poseName;
   } else if (out.type === 'prop') {
     const sub = (out.subtype || 'object').toLowerCase();
     const valid = ['vehicle', 'architecture', 'furniture', 'nature', 'object', 'marker'];

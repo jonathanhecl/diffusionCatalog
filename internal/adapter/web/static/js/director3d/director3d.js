@@ -250,6 +250,10 @@ function initDirector3D() {
 
     el.poseName = poseName;
     el.pose3d = pose3d;
+    el.basePoseName = poseName;
+    el.basePose3d = JSON.parse(JSON.stringify(pose3d));
+    el._wasAdapted = false;
+    el._wasElevated = false;
     const node = engine.nodeMap.get(el.id);
     if (node) {
       node.applyPose3D(pose3d);
@@ -261,7 +265,7 @@ function initDirector3D() {
     if (poseInput) poseInput.value = poseName;
     const sel = document.getElementById('posePresetSelect');
     if (sel) sel.value = poseName;
-    engine.updateAllGazeTargets();
+    engine.runInteractions({ allowPostureAdapt: true });
     syncJointSlidersFromRig();
     syncHeadEyeSlidersFromRig();
     updateManifestPreview();
@@ -390,7 +394,10 @@ function initDirector3D() {
           physicalHeight: '75 cm',
           color: GENDER_COLORS.quadruped,
           poseName: 'Quadruped: Standing Alert',
+          posePolicy: 'adaptive',
+          basePoseName: 'Quadruped: Standing Alert',
           pose3d: posePresetToPose3D(QUADRUPED_POSES_3D['Quadruped: Standing Alert']),
+          basePose3d: posePresetToPose3D(QUADRUPED_POSES_3D['Quadruped: Standing Alert']),
           gazeMode: 'eyes_only',
           lookingAtPart: 'head',
           eyeGaze: { x: 0, y: 0, z: 0 },
@@ -413,7 +420,10 @@ function initDirector3D() {
           physicalHeight: '170 cm',
           color: getGenderDefaultColor({ gender }),
           poseName: 'Standing Idle',
+          posePolicy: 'adaptive',
+          basePoseName: 'Standing Idle',
           pose3d: posePresetToPose3D(BIPED_POSES_3D['Standing Idle']),
+          basePose3d: posePresetToPose3D(BIPED_POSES_3D['Standing Idle']),
           gazeMode: 'eyes_only',
           lookingAtPart: 'head',
           eyeGaze: { x: 0, y: 0, z: 0 },
@@ -462,11 +472,25 @@ function initDirector3D() {
     const deletedId = state.selectedId;
     const idx = state.elements.findIndex((e) => e.id === deletedId);
     if (idx === -1) return;
+    const affectedIds = new Set();
+    state.interactions.forEach((a) => {
+      if (a.sourceId === deletedId) affectedIds.add(a.targetId);
+      if (a.targetId === deletedId) affectedIds.add(a.sourceId);
+    });
     state.elements.splice(idx, 1);
     state.interactions = state.interactions.filter((a) => a.sourceId !== deletedId && a.targetId !== deletedId);
     state.selectedId = null;
     engine.setInteractions(state.interactions);
     engine.syncElements(state.elements);
+    affectedIds.forEach((entityId) => {
+      const stillLinked = state.interactions.some((a) => a.sourceId === entityId || a.targetId === entityId);
+      if (!stillLinked) {
+        const ent = state.elements.find((x) => x.id === entityId);
+        if (ent && ent.type === 'character' && (ent._wasAdapted || ent._wasElevated)) {
+          engine.restoreCharacterBasePosture(ent);
+        }
+      }
+    });
     updateEmptyHint();
     updateInspector();
     updateManifestPreview();
@@ -708,6 +732,9 @@ function initDirector3D() {
       }
       document.querySelectorAll('.gaze-mode-btn').forEach((b) => {
         b.classList.toggle('active', b.getAttribute('data-gaze-mode') === (el.gazeMode || 'eyes_only'));
+      });
+      document.querySelectorAll('.pose-policy-btn').forEach((b) => {
+        b.classList.toggle('active', b.getAttribute('data-pose-policy') === (el.posePolicy || 'adaptive'));
       });
       updateLookAtPartVisibility(el);
       populateAttachControls(el);
@@ -1388,9 +1415,18 @@ function initDirector3D() {
       row.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:4px;background:var(--bg-surface);border:1px solid var(--border-navy);border-radius:4px;padding:4px 6px;font-size:9.5px;';
       const desc = document.createElement('div');
       desc.style.cssText = 'flex:1;min-width:0;line-height:1.25;color:var(--text-main);';
-      const statusBadge = att.status === 'stretched' ? '⚠ ' : '✓ ';
+      let statusBadge = '✓ ';
+      if (att.status === 'stretched') {
+        statusBadge = '⚠ ';
+        desc.style.color = '#fbbf24';
+      } else if (att.adaptation === 'elevated' || att.status === 'elevated') {
+        statusBadge = '⬆ ';
+        desc.style.color = '#38bdf8';
+      } else if (att.adaptation === 'source_adapted' || att.adaptation === 'target_adapted') {
+        statusBadge = '⚡ ';
+        desc.style.color = '#34d399';
+      }
       desc.textContent = statusBadge + formatInteractionDescription(att, state.elements);
-      if (att.status === 'stretched') desc.style.color = '#fbbf24';
       row.appendChild(desc);
 
       const btnPin = document.createElement('button');
@@ -1420,6 +1456,15 @@ function initDirector3D() {
       btnDetach.addEventListener('click', () => {
         state.interactions = state.interactions.filter((a) => a.id !== att.id);
         engine.setInteractions(state.interactions);
+        [att.sourceId, att.targetId].forEach((entityId) => {
+          const stillLinked = state.interactions.some((a) => a.sourceId === entityId || a.targetId === entityId);
+          if (!stillLinked) {
+            const ent = state.elements.find((x) => x.id === entityId);
+            if (ent && ent.type === 'character' && (ent._wasAdapted || ent._wasElevated)) {
+              engine.restoreCharacterBasePosture(ent);
+            }
+          }
+        });
         renderActiveAttachments();
         updateManifestPreview();
         notify('Detached', 'info');
@@ -1429,6 +1474,19 @@ function initDirector3D() {
       listEl.appendChild(row);
     });
   }
+
+  document.querySelectorAll('.pose-policy-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const el = getSelectedElement();
+      if (!el || el.type !== 'character') return;
+      const policy = btn.getAttribute('data-pose-policy') === 'fixed' ? 'fixed' : 'adaptive';
+      el.posePolicy = policy;
+      document.querySelectorAll('.pose-policy-btn').forEach((b) => b.classList.toggle('active', b === btn));
+      engine.runInteractions({ allowPostureAdapt: true });
+      renderActiveAttachments();
+      updateManifestPreview();
+    });
+  });
 
   document.getElementById('attachTargetSelect')?.addEventListener('change', populateAttachTargetParts);
   document.getElementById('attachTargetPartSelect')?.addEventListener('change', populateAttachSpots);

@@ -1307,6 +1307,7 @@ type SceneElementDTO struct {
 	FlipH             bool                   `json:"flipH,omitempty"`
 	Facing            string                 `json:"facing,omitempty"`
 	PoseName          string                 `json:"poseName,omitempty"`
+	PosePolicy        string                 `json:"posePolicy,omitempty"` // "adaptive" or "fixed"
 	Pose              map[string]interface{} `json:"pose,omitempty"`
 	Gender            string                 `json:"gender,omitempty"`  // e.g. "male", "female", "androgynous", or custom text
 	Stature           string                 `json:"stature,omitempty"` // e.g. "dwarf", "child", "short", "average", "tall", "giant", or custom text
@@ -1348,7 +1349,9 @@ type SceneInteractionDTO struct {
 	LocalOffset *Vec3DTO `json:"localOffset,omitempty"`
 	Kind        string   `json:"kind,omitempty"` // "mount" or "limb"
 	ActionLabel string   `json:"actionLabel,omitempty"`
-	Status      string   `json:"status,omitempty"` // "ok" or "stretched"
+	Status      string   `json:"status,omitempty"`      // "ok", "elevated", or "stretched"
+	Adaptation  string   `json:"adaptation,omitempty"`  // "source_adapted", "target_adapted", or "elevated"
+	AdaptedPose string   `json:"adaptedPose,omitempty"` // e.g. "Kneeling (One Knee)", "Elevated"
 }
 
 type SceneDirectorDTO struct {
@@ -2288,6 +2291,19 @@ func (s *CatalogService) CompileSceneDirectorManifest(ctx context.Context, scene
 					spotSuffix = fmt.Sprintf(" (%s)", strings.ReplaceAll(sp, "_", " "))
 				}
 			}
+			adaptSuffix := ""
+			switch att.Adaptation {
+			case "elevated":
+				adaptSuffix = " (elevated in air to reach)"
+			case "source_adapted", "target_adapted":
+				if p := strings.TrimSpace(att.AdaptedPose); p != "" {
+					if att.Adaptation == "target_adapted" {
+						adaptSuffix = fmt.Sprintf(" (%s adapted to %s to reach)", dstName, p)
+					} else {
+						adaptSuffix = fmt.Sprintf(" (adapted to %s to reach)", p)
+					}
+				}
+			}
 			action := strings.TrimSpace(att.ActionLabel)
 			if att.Kind == "mount" || att.SourcePart == "hips" || att.SourcePart == "torso" || att.SourcePart == "body" {
 				if action == "" {
@@ -2297,13 +2313,13 @@ func (s *CatalogService) CompileSceneDirectorManifest(ctx context.Context, scene
 						action = "seated/mounted on"
 					}
 				}
-				intLines = append(intLines, fmt.Sprintf("- [%s] %s [%s]'s %s%s.", srcName, action, dstName, dstPart, spotSuffix))
+				intLines = append(intLines, fmt.Sprintf("- [%s] %s [%s]'s %s%s%s.", srcName, action, dstName, dstPart, spotSuffix, adaptSuffix))
 			} else {
 				if action == "" {
 					action = "touching/attached to"
 				}
 				srcPart := formatAttachmentPart(att.SourcePart)
-				intLines = append(intLines, fmt.Sprintf("- [%s]'s %s %s [%s]'s %s%s.", srcName, srcPart, action, dstName, dstPart, spotSuffix))
+				intLines = append(intLines, fmt.Sprintf("- [%s]'s %s %s [%s]'s %s%s%s.", srcName, srcPart, action, dstName, dstPart, spotSuffix, adaptSuffix))
 			}
 		}
 		if len(intLines) > 0 {

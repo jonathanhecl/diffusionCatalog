@@ -1,5 +1,22 @@
 import * as THREE from 'three';
-import { solveTwoBoneIK } from './poses3d.js';
+import { solveTwoBoneIK, resolvePose3DByName, posePresetToPose3D } from './poses3d.js';
+
+export const BIPED_ADAPT_LADDER = [
+  { name: null, torsoLean: 0, label: 'Base' },
+  { name: null, torsoLean: 0.42, label: 'Leaning Forward' },
+  { name: 'Crouching Action', torsoLean: 0.15, label: 'Crouching Action' },
+  { name: 'Kneeling (One Knee)', torsoLean: 0.25, label: 'Kneeling (One Knee)' },
+  { name: 'Kneeling (Both Knees)', torsoLean: 0.55, label: 'Kneeling (Both Knees)' },
+  { name: 'Crawling / All Fours', torsoLean: 0.10, label: 'Crawling / All Fours' },
+  { name: 'Lying Down', torsoLean: 0, label: 'Lying Down' },
+];
+
+export const QUADRUPED_ADAPT_LADDER = [
+  { name: null, label: 'Base' },
+  { name: 'Quadruped: Sitting', label: 'Quadruped: Sitting' },
+  { name: 'Quadruped: Stalking / Pouncing', label: 'Quadruped: Stalking / Pouncing' },
+  { name: 'Quadruped: Lying Down / Resting', label: 'Quadruped: Lying Down / Resting' },
+];
 
 export const SOURCE_PARTS_BIPED = [
   { value: 'r_hand', label: 'Right Hand (IK)' },
@@ -227,11 +244,94 @@ export function captureExactLocalOffset(sourceNode, sourcePart, targetNode, targ
   };
 }
 
-export function solveInteractions(interactions, nodeMap, elementRefs) {
+function ensureBasePoseSnapshot(rig, el) {
+  if (!el) return;
+  if (!el.basePose3d) {
+    const cur = rig?.getPose3D ? rig.getPose3D() : el.pose3d;
+    if (cur) {
+      el.basePose3d = JSON.parse(JSON.stringify(cur));
+    }
+  }
+  if (!el.basePoseName && el.poseName) {
+    el.basePoseName = el.poseName;
+  }
+}
+
+export function applyCandidatePosture(rig, el, candidate, isMounted = false) {
+  if (!rig) return;
+  const isQuad = el?.skeletonType === 'quadruped' || rig.skeletonType === 'quadruped';
+  const savedHeadRot = rig.joints?.head
+    ? { x: rig.joints.head.rotation.x, y: rig.joints.head.rotation.y, z: rig.joints.head.rotation.z }
+    : null;
+  const savedEyes = rig.getEyeGaze ? rig.getEyeGaze() : null;
+
+  let pose3d = null;
+  if (candidate?.name) {
+    const preset = resolvePose3DByName(candidate.name, isQuad);
+    pose3d = posePresetToPose3D(preset);
+  } else if (el?.basePose3d) {
+    pose3d = el.basePose3d;
+  } else {
+    const fallbackName = el?.basePoseName || el?.poseName || (isQuad ? 'Quadruped: Standing Alert' : 'Standing Idle');
+    pose3d = posePresetToPose3D(resolvePose3DByName(fallbackName, isQuad));
+  }
+
+  rig.applyPose3D?.(pose3d);
+
+  if (candidate?.torsoLean && rig.joints?.torso) {
+    rig.joints.torso.rotation.x = THREE.MathUtils.clamp(candidate.torsoLean, -0.8, 1.35);
+  }
+
+  if (savedHeadRot && rig.joints?.head) {
+    rig.joints.head.rotation.set(savedHeadRot.x, savedHeadRot.y, savedHeadRot.z);
+  }
+  if (savedEyes && rig.setEyeGaze) {
+    rig.setEyeGaze(savedEyes.yaw, savedEyes.pitch);
+  }
+
+  if (!isMounted) {
+    rig.root.position.y = 0;
+    rig.snapToFloor?.();
+  }
+  rig.root.updateMatrixWorld(true);
+}
+
+export function getLimbReachEnvelope(rig, limbPart, out = new THREE.Vector3()) {
+  const cfg = rig?.ikChains?.[limbPart];
+  if (!cfg || !rig) return null;
+  rig.root.updateMatrixWorld(true);
+  cfg.rootJoint.getWorldPosition(out);
+  const scaleY = (rig.scaleGroup?.scale?.y || 1) * (rig.root?.scale?.y || 1);
+  const maxReach = (cfg.upperLen + cfg.lowerLen) * scaleY;
+  return { shoulderPos: out, maxReach };
+}
+
+export function approachHorizontallyXZ(actorNode, actorRig, targetWorld, desiredHorizDist, minBodyClearance) {
+  if (!actorNode || !targetWorld) return false;
+  const dx = targetWorld.x - actorNode.root.position.x;
+  const dz = targetWorld.z - actorNode.root.position.z;
+  const curDist = Math.hypot(dx, dz);
+  if (curDist < 1e-4) return false;
+  const stopDist = Math.max(minBodyClearance, desiredHorizDist);
+  if (curDist <= stopDist + 0.02) return false;
+
+  const moveDist = curDist - stopDist;
+  const inv = 1 / curDist;
+  actorNode.root.position.x += dx * inv * moveDist;
+  actorNode.root.position.z += dz * inv * moveDist;
+  actorNode.root.updateMatrixWorld(true);
+  actorRig?.syncIKHandles?.();
+  actorRig?.repositionBubble?.();
+  return true;
+}
+
+export function solveInteractions(interactions, nodeMap, elementRefs, opts = {}) {
   if (!Array.isArray(interactions) || interactions.length === 0) return;
 
+  const allowPostureAdapt = opts.allowPostureAdapt !== false;
   const tmpTarget = new THREE.Vector3();
   const tmpSource = new THREE.Vector3();
+  const tmpShoulder = new THREE.Vector3();
   const tmpDelta = new THREE.Vector3();
 
   const mounts = interactions.filter(
@@ -259,10 +359,172 @@ export function solveInteractions(interactions, nodeMap, elementRefs) {
       sourceNode.repositionBubble?.();
       att.status = 'ok';
       att.reachErrorM = 0;
+      att.adaptation = '';
+      att.adaptedPose = '';
     }
   }
 
-  // Pass 2: Iterative 2-bone IK relaxation for limb attachments (handles mutual A<->B and chains)
+  // Pass 2: Macro Posture Adaptation (FIXED vs ADAPTIVE ladder + XZ approach + elevation fallback)
+  if (allowPostureAdapt && limbs.length > 0) {
+    const adaptedIds = new Set();
+
+    // Reset previously adapted/elevated unmounted limb-attached characters back to floor & base pose
+    // so growing back into reach restores upright standing cleanly.
+    const limbActorIds = new Set();
+    for (const att of limbs) {
+      limbActorIds.add(att.sourceId);
+      limbActorIds.add(att.targetId);
+    }
+    limbActorIds.forEach((id) => {
+      const el = elementRefs?.get(id);
+      const node = nodeMap.get(id);
+      if (!el || !node || el.type !== 'character') return;
+      if (!el._wasAdapted && !el._wasElevated) return;
+      if (isMountedSource(id, interactions)) return;
+      applyCandidatePosture(node, el, { name: null, torsoLean: 0 }, false);
+      node.syncIKHandles?.();
+      node.repositionBubble?.();
+      el._wasAdapted = false;
+      el._wasElevated = false;
+    });
+
+    for (const att of limbs) {
+      att.adaptation = '';
+      att.adaptedPose = '';
+
+      const srcEl = elementRefs?.get(att.sourceId);
+      const dstEl = elementRefs?.get(att.targetId);
+      const srcNode = nodeMap.get(att.sourceId);
+      const dstNode = nodeMap.get(att.targetId);
+      if (!srcEl || !dstEl || !srcNode || !dstNode || srcNode === dstNode) continue;
+      if (!srcNode.ikChains?.[att.sourcePart]) continue;
+
+      const tPos = computeTargetWorldPos(att, nodeMap, tmpTarget);
+      const env = getLimbReachEnvelope(srcNode, att.sourcePart, tmpShoulder);
+      if (!tPos || !env) continue;
+
+      const baseDist = env.shoulderPos.distanceTo(tPos);
+      if (baseDist <= env.maxReach * 0.96) continue;
+
+      const srcMounted = isMountedSource(srcEl.id, interactions);
+      const dstMounted = dstEl.type === 'character' && isMountedSource(dstEl.id, interactions);
+      const srcPolicy = srcEl.posePolicy === 'fixed' ? 'fixed' : 'adaptive';
+      const dstPolicy = dstEl.posePolicy === 'fixed' ? 'fixed' : 'adaptive';
+      const minClearance = Math.max(0.28, (srcNode.heightM || 1.7) * 0.22);
+
+      let reached = false;
+      const baseVertGap = Math.abs(env.shoulderPos.y - tPos.y);
+
+      // Case A: Source is adaptive (e.g. tall person reaching gnome)
+      if (srcPolicy === 'adaptive' && !adaptedIds.has(srcEl.id) && !srcMounted && srcEl.skeletonType !== 'quadruped') {
+        ensureBasePoseSnapshot(srcNode, srcEl);
+        let bestCand = null;
+        let bestGap = baseVertGap;
+        let foundWithinReach = false;
+
+        for (const cand of BIPED_ADAPT_LADDER) {
+          applyCandidatePosture(srcNode, srcEl, cand, false);
+          const candEnv = getLimbReachEnvelope(srcNode, att.sourcePart, tmpShoulder);
+          if (!candEnv) continue;
+          const vGap = Math.abs(candEnv.shoulderPos.y - tPos.y);
+          if (vGap <= candEnv.maxReach * 0.88) {
+            bestCand = cand;
+            bestGap = vGap;
+            foundWithinReach = true;
+            break;
+          }
+          if (vGap < bestGap - 0.03) {
+            bestGap = vGap;
+            bestCand = cand;
+          }
+        }
+
+        // Only commit a non-Base adaptation if it actually improved reach or met the vertical envelope
+        if (bestCand && bestCand.label !== 'Base') {
+          applyCandidatePosture(srcNode, srcEl, bestCand, false);
+          approachHorizontallyXZ(srcNode, srcNode, tPos, env.maxReach * 0.65, minClearance);
+          adaptedIds.add(srcEl.id);
+          srcEl._wasAdapted = true;
+          att.adaptation = 'source_adapted';
+          att.adaptedPose = bestCand.label;
+          reached = foundWithinReach;
+        } else {
+          // Restore Base before checking Case B / Case C (e.g. gnome reaching tall person)
+          applyCandidatePosture(srcNode, srcEl, BIPED_ADAPT_LADDER[0], false);
+        }
+      }
+
+      // Case B: Target is adaptive character and source couldn't adapt to reach it
+      if (!reached && dstEl.type === 'character' && dstPolicy === 'adaptive' && !adaptedIds.has(dstEl.id) && !dstMounted) {
+        const curSrcEnv = getLimbReachEnvelope(srcNode, att.sourcePart, tmpShoulder);
+        const curTPos = computeTargetWorldPos(att, nodeMap, tmpTarget);
+        if (curSrcEnv && curTPos) {
+          const curGap = Math.abs(curSrcEnv.shoulderPos.y - curTPos.y);
+          if (curGap > curSrcEnv.maxReach * 0.88 || srcPolicy === 'fixed') {
+            ensureBasePoseSnapshot(dstNode, dstEl);
+            const ladder = dstEl.skeletonType === 'quadruped' ? QUADRUPED_ADAPT_LADDER : BIPED_ADAPT_LADDER;
+            let bestCand = null;
+            let bestGap = curGap;
+            let foundWithinReach = false;
+
+            for (const cand of ladder) {
+              applyCandidatePosture(dstNode, dstEl, cand, false);
+              const nextTPos = computeTargetWorldPos(att, nodeMap, tmpTarget);
+              if (!nextTPos) continue;
+              const vGap = Math.abs(curSrcEnv.shoulderPos.y - nextTPos.y);
+              if (vGap <= curSrcEnv.maxReach * 0.88) {
+                bestCand = cand;
+                bestGap = vGap;
+                foundWithinReach = true;
+                break;
+              }
+              if (vGap < bestGap - 0.03) {
+                bestGap = vGap;
+                bestCand = cand;
+              }
+            }
+
+            if (bestCand && bestCand.label !== 'Base') {
+              applyCandidatePosture(dstNode, dstEl, bestCand, false);
+              const finalTPos = computeTargetWorldPos(att, nodeMap, tmpTarget);
+              if (finalTPos && !srcMounted) {
+                approachHorizontallyXZ(srcNode, srcNode, finalTPos, curSrcEnv.maxReach * 0.65, minClearance);
+              }
+              adaptedIds.add(dstEl.id);
+              dstEl._wasAdapted = true;
+              att.adaptation = 'target_adapted';
+              att.adaptedPose = bestCand.label;
+              reached = foundWithinReach;
+            } else {
+              applyCandidatePosture(dstNode, dstEl, ladder[0], false);
+            }
+          }
+        }
+      }
+
+      // Case C: Elevation fallback when target is still vertically above reach (e.g. both FIXED)
+      if (!reached && !srcMounted) {
+        const curSrcEnv = getLimbReachEnvelope(srcNode, att.sourcePart, tmpShoulder);
+        const curTPos = computeTargetWorldPos(att, nodeMap, tmpTarget);
+        if (curSrcEnv && curTPos && curTPos.y > curSrcEnv.shoulderPos.y + curSrcEnv.maxReach * 0.72) {
+          ensureBasePoseSnapshot(srcNode, srcEl);
+          const liftY = Math.max(0, curTPos.y - (curSrcEnv.shoulderPos.y + curSrcEnv.maxReach * 0.45));
+          if (liftY > 0.01) {
+            srcNode.root.position.y += liftY;
+            srcNode.root.updateMatrixWorld(true);
+            approachHorizontallyXZ(srcNode, srcNode, curTPos, curSrcEnv.maxReach * 0.62, minClearance);
+            srcNode.syncIKHandles?.();
+            srcNode.repositionBubble?.();
+            srcEl._wasElevated = true;
+            att.adaptation = 'elevated';
+            att.adaptedPose = 'Elevated';
+          }
+        }
+      }
+    }
+  }
+
+  // Pass 3: Iterative 2-bone IK relaxation for limb attachments (handles mutual A<->B and chains)
   const MAX_ITERS = 4;
   for (let iter = 0; iter < MAX_ITERS; iter++) {
     for (const att of limbs) {
@@ -285,7 +547,7 @@ export function solveInteractions(interactions, nodeMap, elementRefs) {
         const effPos = getSourceAnchorWorldPos(sourceNode, att.sourcePart, tmpSource);
         const err = effPos ? effPos.distanceTo(tPos) : 99;
         att.reachErrorM = Number(err.toFixed(2));
-        att.status = err <= 0.10 ? 'ok' : 'stretched';
+        att.status = err <= 0.11 ? (att.adaptation === 'elevated' ? 'elevated' : 'ok') : 'stretched';
       }
     }
   }
@@ -305,10 +567,18 @@ export function formatInteractionDescription(att, elements) {
   const spotSuffix = spotLabel ? ` (${spotLabel})` : '';
   const customAction = (att.actionLabel || '').trim();
 
+  let adaptSuffix = '';
+  if (att.adaptation === 'elevated') {
+    adaptSuffix = ' [Elevated]';
+  } else if ((att.adaptation === 'source_adapted' || att.adaptation === 'target_adapted') && att.adaptedPose) {
+    const who = att.adaptation === 'target_adapted' ? dstName : srcName;
+    adaptSuffix = ` [${who}: ${att.adaptedPose}]`;
+  }
+
   if (kind === 'mount') {
     const verb = customAction || (dst?.skeletonType === 'quadruped' ? 'riding/seated on' : 'seated/mounted on');
-    return `[${srcName}] ${verb} [${dstName}]'s ${dstPart}${spotSuffix}`;
+    return `[${srcName}] ${verb} [${dstName}]'s ${dstPart}${spotSuffix}${adaptSuffix}`;
   }
   const verb = customAction || 'touching/attached to';
-  return `[${srcName}]'s ${srcPart} ${verb} [${dstName}]'s ${dstPart}${spotSuffix}`;
+  return `[${srcName}]'s ${srcPart} ${verb} [${dstName}]'s ${dstPart}${spotSuffix}${adaptSuffix}`;
 }

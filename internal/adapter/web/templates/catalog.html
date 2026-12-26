@@ -2149,6 +2149,13 @@
                   <span style="font-size:10.5px;font-weight:600;color:var(--text-secondary);">🔗 Attach &amp; Interactions</span>
                   <span id="attachCountBadge" class="badge-chip" style="font-size:9px;">0</span>
                 </div>
+                <div id="posePolicyGroup" style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+                  <span style="font-size:9.5px;color:var(--text-muted);font-weight:600;">Posture Rule:</span>
+                  <div style="display:flex;gap:3px;">
+                    <button type="button" class="director3d-tool-btn pose-policy-btn active" data-pose-policy="adaptive" style="padding:2px 7px;font-size:9.5px;" title="Allow automatic crouch, kneel, lean, or lie down to keep attachments reachable">Adaptive (Auto)</button>
+                    <button type="button" class="director3d-tool-btn pose-policy-btn" data-pose-policy="fixed" style="padding:2px 7px;font-size:9.5px;" title="Keep base posture locked; other entity adapts or this character elevates if unreachable">Fixed (Locked)</button>
+                  </div>
+                </div>
                 <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px;">
                   <select id="attachSourcePartSelect" class="director-select" style="font-size:10px;" title="Part of this character to attach"></select>
                   <select id="attachTargetSelect" class="director-select" style="font-size:10px;" title="Target entity to attach to"></select>

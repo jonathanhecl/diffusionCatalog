@@ -326,7 +326,7 @@ export class Director3DEngine {
         clampJointEuler(this.selectedJointName, joint.rotation);
         node.syncIKHandles?.();
       }
-      this.runInteractions();
+      this.runInteractions({ allowPostureAdapt: false });
       if (this.callbacks.onSceneMutated) this.callbacks.onSceneMutated(el.id);
       return;
     }
@@ -414,16 +414,43 @@ export class Director3DEngine {
 
   setInteractions(list) {
     this.interactions = Array.isArray(list) ? list : [];
-    this.runInteractions();
+    this.runInteractions({ allowPostureAdapt: true });
   }
 
-  runInteractions() {
-    solveInteractions(this.interactions, this.nodeMap, this.elementRefs);
+  runInteractions(opts = { allowPostureAdapt: true }) {
+    solveInteractions(this.interactions, this.nodeMap, this.elementRefs, opts);
     this._updateInteractionHelpers();
     this.updateAllGazeTargets();
     if (this.callbacks.onInteractionsSolved) {
       this.callbacks.onInteractionsSolved();
     }
+  }
+
+  restoreCharacterBasePosture(el) {
+    if (!el || el.type !== 'character') return;
+    const node = this.nodeMap.get(el.id);
+    if (!node) return;
+    const savedHeadRot = node.joints?.head
+      ? { x: node.joints.head.rotation.x, y: node.joints.head.rotation.y, z: node.joints.head.rotation.z }
+      : null;
+    const savedEyes = node.getEyeGaze ? node.getEyeGaze() : null;
+    if (el.basePose3d) {
+      node.applyPose3D?.(el.basePose3d);
+      el.pose3d = JSON.parse(JSON.stringify(el.basePose3d));
+    }
+    if (savedHeadRot && node.joints?.head) {
+      node.joints.head.rotation.set(savedHeadRot.x, savedHeadRot.y, savedHeadRot.z);
+    }
+    if (savedEyes && node.setEyeGaze) {
+      node.setEyeGaze(savedEyes.yaw, savedEyes.pitch);
+    }
+    node.root.position.y = 0;
+    node.snapToFloor?.();
+    node.syncIKHandles?.();
+    node.repositionBubble?.();
+    el._wasAdapted = false;
+    el._wasElevated = false;
+    this.updateAllGazeTargets();
   }
 
   _clearInteractionHelpers() {
@@ -445,7 +472,9 @@ export class Director3DEngine {
       if (!sNode || !tNode) continue;
       if (!computeTargetWorldPos(att, this.nodeMap, tPos)) continue;
       getSourceAnchorWorldPos(sNode, att.sourcePart, sPos);
-      const color = att.status === 'stretched' ? 0xf59e0b : 0x10b981;
+      const color = att.status === 'elevated'
+        ? 0x38bdf8
+        : (att.status === 'stretched' ? 0xf59e0b : 0x10b981);
 
       const pin = new THREE.Mesh(
         new THREE.SphereGeometry(0.032, 12, 10),
