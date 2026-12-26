@@ -847,6 +847,10 @@ function initDirector3D() {
     });
   });
 
+  document.getElementById('btnFocusCamera')?.addEventListener('click', () => {
+    engine.focusOnElement(state.selectedId);
+  });
+
   document.getElementById('camLensSelect')?.addEventListener('change', (e) => {
     engine.setFocalLength(Number(e.target.value));
   });
@@ -937,6 +941,9 @@ function initDirector3D() {
     } else if (k === 'p') {
       engine.setInteractionMode(engine.interactionMode === 'pose' ? 'object' : 'pose');
       syncModeButtons();
+    } else if (k === 'f') {
+      e.preventDefault();
+      engine.focusOnElement(state.selectedId);
     } else if ((e.key === 'Delete' || e.key === 'Backspace') && state.selectedId) {
       e.preventDefault();
       deleteSelectedElement();

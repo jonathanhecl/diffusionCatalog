@@ -130,7 +130,7 @@ export class Director3DEngine {
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.08;
     this.controls.target.set(0, 0.92, 0);
-    this.controls.minDistance = 0.8;
+    this.controls.minDistance = 0.25;
     this.controls.maxDistance = 24;
     this.controls.maxPolarAngle = Math.PI * 0.498;
     this.controls.update();
@@ -923,6 +923,74 @@ export class Director3DEngine {
     this.controls.update();
     this.updateAllGazeTargets();
     if (this.callbacks.onCameraChange) this.callbacks.onCameraChange(this.getCameraMeta());
+  }
+
+  _expandBoxExcludingHelpers(box, node) {
+    if (!node?.root) return;
+    const excluded = new Set();
+    if (node.bubbleStack?.sprite) excluded.add(node.bubbleStack.sprite);
+    if (node.selectionRing) excluded.add(node.selectionRing);
+    if (node.helperGroup) excluded.add(node.helperGroup);
+
+    const meshBox = new THREE.Box3();
+    node.root.updateMatrixWorld(true);
+    node.root.traverse((obj) => {
+      if (!obj.isMesh || !obj.visible) return;
+      if (obj.userData?.isHelper) return;
+      let p = obj;
+      while (p) {
+        if (excluded.has(p) || p.userData?.isHelper) return;
+        p = p.parent;
+      }
+      meshBox.setFromObject(obj);
+      if (!meshBox.isEmpty()) box.union(meshBox);
+    });
+  }
+
+  focusOnElement(elId = null) {
+    const targetId = elId || this.selectedId;
+    const targetNode = targetId ? this.nodeMap.get(targetId) : null;
+    const box = new THREE.Box3();
+
+    if (targetNode) {
+      this._expandBoxExcludingHelpers(box, targetNode);
+      if (box.isEmpty()) {
+        const p = targetNode.root.position;
+        box.setFromCenterAndSize(p.clone().add(new THREE.Vector3(0, 0.4, 0)), new THREE.Vector3(0.6, 0.8, 0.6));
+      }
+    } else if (this.nodeMap.size > 0) {
+      this.nodeMap.forEach((node) => this._expandBoxExcludingHelpers(box, node));
+      if (box.isEmpty()) {
+        this.controls.target.set(0, 0.92, 0);
+        this.camera.position.set(0, 1.45, 4.4);
+        this.controls.update();
+        this.updateAllGazeTargets();
+        this.callbacks.onCameraChange?.(this.getCameraMeta());
+        return;
+      }
+    } else {
+      this.controls.target.set(0, 0.92, 0);
+      this.camera.position.set(0, 1.45, 4.4);
+      this.controls.update();
+      this.updateAllGazeTargets();
+      this.callbacks.onCameraChange?.(this.getCameraMeta());
+      return;
+    }
+
+    const sphere = box.getBoundingSphere(new THREE.Sphere());
+    const center = sphere.center;
+    const radius = Math.max(0.2, sphere.radius);
+    const dir = new THREE.Vector3().subVectors(this.camera.position, this.controls.target);
+    if (dir.lengthSq() < 1e-4) dir.set(0, 0.28, 1);
+    dir.normalize();
+    const dist = THREE.MathUtils.clamp(radius * 3.0, 0.75, 10.0);
+
+    this.controls.target.copy(center);
+    this.camera.position.copy(center).addScaledVector(dir, dist);
+    this.camera.position.y = Math.max(0.15, this.camera.position.y);
+    this.controls.update();
+    this.updateAllGazeTargets();
+    this.callbacks.onCameraChange?.(this.getCameraMeta());
   }
 
   restoreCamera3D(camMeta) {
