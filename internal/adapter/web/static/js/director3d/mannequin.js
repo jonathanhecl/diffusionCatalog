@@ -2,10 +2,10 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 
 export const GENDER_COLORS = {
-  male: '#8fa89f',        // Sage green (reference)
-  female: '#d08f7c',      // Terracotta / coral (reference)
-  androgynous: '#b39bc4', // Soft lavender
-  quadruped: '#cbb07e',   // Warm ochre
+  male: '#4a90d9',        // Sky blue
+  female: '#e05a7a',      // Rose-red
+  androgynous: '#8b6cc1', // Clean violet
+  quadruped: '#2d6a4f',   // Dark green
 };
 
 export function getGenderDefaultColor(el) {
@@ -44,8 +44,8 @@ export function formatExpressionBubble(expressionStr) {
 
 function getReadableTextColor(hex) {
   const c = new THREE.Color(hex);
-  const lum = 0.299 * c.r + 0.587 * c.g + 0.114 * c.b;
-  return lum > 0.55 ? '#18181b' : '#fafafa';
+  const lum = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+  return lum > 0.45 ? '#111827' : '#ffffff';
 }
 
 function drawRoundedPill(ctx, cx, y, width, height, radius, fillStyle, strokeStyle) {
@@ -89,25 +89,26 @@ function createCharacterBubbleStack() {
     sprite,
     update(topLabel, subLabel, colorHex) {
       ctx.clearRect(0, 0, canvas.width, canvas.height);
-      const topText = `( ${String(topLabel || 'Person').trim()} )`;
-      const subText = `( ${String(subLabel || 'neutral').trim()} )`;
+      const topText = String(topLabel || 'Person').trim();
+      const subText = String(subLabel || 'NEUTRAL').trim().toUpperCase();
       const cx = canvas.width / 2;
+      const fillTop = colorHex || GENDER_COLORS.male;
 
-      // Top pill (gender/character color)
-      ctx.font = '700 38px system-ui, -apple-system, sans-serif';
-      const topW = Math.min(488, Math.max(180, ctx.measureText(topText).width + 62));
-      drawRoundedPill(ctx, cx, 14, topW, 66, 33, colorHex || '#8fa89f', 'rgba(20, 20, 24, 0.22)');
-      ctx.fillStyle = getReadableTextColor(colorHex || '#8fa89f');
+      // Top pill (gender/character color with high-contrast text)
+      ctx.font = '800 40px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+      const topW = Math.min(488, Math.max(180, ctx.measureText(topText).width + 64));
+      drawRoundedPill(ctx, cx, 14, topW, 68, 34, fillTop, 'rgba(15, 23, 42, 0.30)');
+      ctx.fillStyle = getReadableTextColor(fillTop);
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(topText, cx, 47);
+      ctx.fillText(topText, cx, 48);
 
-      // Bottom pill (soft off-white expression/species pill)
-      ctx.font = '600 30px system-ui, -apple-system, sans-serif';
-      const subW = Math.min(460, Math.max(138, ctx.measureText(subText).width + 54));
-      drawRoundedPill(ctx, cx, 94, subW, 56, 28, 'rgba(255, 255, 255, 0.94)', 'rgba(24, 24, 27, 0.16)');
-      ctx.fillStyle = '#27272a';
-      ctx.fillText(subText, cx, 122);
+      // Bottom pill (crisp solid white with uppercase dark bold text)
+      ctx.font = '800 32px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+      const subW = Math.min(460, Math.max(150, ctx.measureText(subText).width + 58));
+      drawRoundedPill(ctx, cx, 94, subW, 58, 29, '#ffffff', 'rgba(15, 23, 42, 0.28)');
+      ctx.fillStyle = '#111827';
+      ctx.fillText(subText, cx, 123);
 
       tex.needsUpdate = true;
     },
@@ -119,14 +120,14 @@ function createCharacterBubbleStack() {
 }
 
 export const PASTEL_PALETTE = [
-  '#8fa89f', // Sage green (reference 1)
-  '#d08f7c', // Terracotta / coral (reference 2)
-  '#8ca6c4', // Dusty sky blue
-  '#b39bc4', // Soft lavender
-  '#cbb07e', // Warm ochre
-  '#87b5b0', // Seafoam teal
-  '#c993a8', // Muted rose
-  '#a6b589', // Olive pastel
+  '#4a90d9', // Male blue
+  '#e05a7a', // Female rose-red
+  '#2d6a4f', // Animal dark green
+  '#8b6cc1', // Violet
+  '#d99b38', // Ochre
+  '#3b9c9c', // Teal
+  '#d96b43', // Coral orange
+  '#6b8e4e', // Olive green
 ];
 
 export const BIPED_JOINT_NAMES = [
