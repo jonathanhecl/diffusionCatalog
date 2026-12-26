@@ -2200,9 +2200,18 @@
                   <div>
                     <label style="display:block;font-size:10.5px;font-weight:600;color:var(--text-secondary);margin-bottom:3px;">Figure / Gender:</label>
                     <div class="director-pill-group" style="grid-template-columns:repeat(3, 1fr);" id="charGenderGroup">
-                      <button type="button" class="director-pill-btn char-gender-btn" data-gender="male" title="Male figure proportions">Male</button>
+                      <button type="button" class="director-pill-btn char-gender-btn active" data-gender="male" title="Male figure proportions">Male</button>
                       <button type="button" class="director-pill-btn char-gender-btn" data-gender="female" title="Female figure proportions">Female</button>
-                      <button type="button" class="director-pill-btn char-gender-btn active" data-gender="androgynous" title="Androgynous / neutral figure proportions">Androgynous</button>
+                      <button type="button" class="director-pill-btn char-gender-btn" data-gender="androgynous" title="Androgynous / neutral figure proportions">Androgynous</button>
+                    </div>
+                  </div>
+                  <div>
+                    <label style="display:block;font-size:10.5px;font-weight:600;color:var(--text-secondary);margin-bottom:3px;" title="Age bracket used for look, prompt description, and random outfit/hair selection (does not change physical height)">Age Range (Look &amp; Feel):</label>
+                    <div class="director-pill-group" style="grid-template-columns:repeat(4, 1fr);" id="charAgeGroup">
+                      <button type="button" class="director-pill-btn char-age-btn" data-age-group="kids" title="Kid look &amp; kid-appropriate random outfits">Kids</button>
+                      <button type="button" class="director-pill-btn char-age-btn" data-age-group="young" title="Young adult look &amp; style">Young</button>
+                      <button type="button" class="director-pill-btn char-age-btn active" data-age-group="adult" title="Adult look &amp; style">Adult</button>
+                      <button type="button" class="director-pill-btn char-age-btn" data-age-group="senior" title="Senior look &amp; classic outfits">Senior</button>
                     </div>
                   </div>
                   <div>
@@ -2238,26 +2247,11 @@
                   </div>
                 </div>
 
-                <!-- Demographics: Name & Age (2 Columns) -->
-                <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
-                  <div>
-                    <label style="display:block;font-size:10.5px;font-weight:600;color:var(--text-muted);margin-bottom:2px;">Name / Label:</label>
-                    <input type="text" id="charNameInput" placeholder="e.g. Protagonist" 
-                           style="width:100%;background:var(--bg-input);border:1px solid var(--border-navy);border-radius:5px;padding:4px 6px;color:var(--text-main);font-size:11px;font-weight:600;" />
-                  </div>
-                  <div>
-                    <label style="display:block;font-size:10.5px;font-weight:600;color:var(--text-muted);margin-bottom:2px;">Age:</label>
-                    <input type="text" id="charAgeInput" list="charAgeDatalist" placeholder="e.g. 28yo, 8yo..." 
-                           style="width:100%;background:var(--bg-input);border:1px solid var(--border-navy);border-radius:5px;padding:4px 6px;color:var(--text-main);font-size:11px;font-weight:500;" />
-                    <datalist id="charAgeDatalist">
-                      <option value="child (around 8yo)"></option>
-                      <option value="early teens (around 13yo)"></option>
-                      <option value="young adult (around 22yo)"></option>
-                      <option value="adult in prime (around 32yo)"></option>
-                      <option value="mature adult (around 48yo)"></option>
-                      <option value="elderly veteran (around 68yo)"></option>
-                    </datalist>
-                  </div>
+                <!-- Name / Label -->
+                <div>
+                  <label style="display:block;font-size:10.5px;font-weight:600;color:var(--text-muted);margin-bottom:2px;">Name / Label:</label>
+                  <input type="text" id="charNameInput" placeholder="e.g. Person A" 
+                         style="width:100%;background:var(--bg-input);border:1px solid var(--border-navy);border-radius:5px;padding:4px 6px;color:var(--text-main);font-size:11px;font-weight:600;" />
                 </div>
 
                 <!-- Stature & Build: Height & Structure (2 Columns) -->

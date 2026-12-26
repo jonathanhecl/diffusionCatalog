@@ -1,5 +1,123 @@
 import { BIPED_POSES_3D, QUADRUPED_POSES_3D } from './poses3d.js';
 
+export const AGE_GROUP_LABELS = {
+  kids: 'child',
+  young: 'young adult',
+  adult: 'adult',
+  senior: 'senior elderly',
+};
+
+export function inferAgeGroup(el) {
+  if (!el) return 'adult';
+  const g = String(el.ageGroup || '').toLowerCase().trim();
+  if (AGE_GROUP_LABELS[g]) return g;
+  const ageStr = String(el.age || '').toLowerCase();
+  if (ageStr.includes('kid') || ageStr.includes('child') || ageStr.includes('8yo') || ageStr.includes('10yo')) return 'kids';
+  if (ageStr.includes('teen') || ageStr.includes('young') || ageStr.includes('13yo') || ageStr.includes('20s') || ageStr.includes('22yo')) return 'young';
+  if (ageStr.includes('senior') || ageStr.includes('elder') || ageStr.includes('68yo') || ageStr.includes('70s') || ageStr.includes('old')) return 'senior';
+  return 'adult';
+}
+
+const KIDS_CLOTHING_POOL = [
+  'casual graphic t-shirt, denim jeans, and colorful sneakers',
+  'cozy knit sweater over denim overalls with canvas shoes',
+  'bright hooded sweatshirt, jogger pants, and playful sneakers',
+  'neat school uniform shirt, pleated shorts or skirt, and knee socks',
+  'yellow waterproof raincoat, rain boots, and striped tee',
+  'colorful summer t-shirt, denim shorts, and sporty sneakers',
+  'soft plaid flannel shirt over a white tee with cargo pants',
+  'whimsical fantasy adventurer tunic with leather satchel and boots',
+];
+
+const SENIOR_CLOTHING_POOL = [
+  'tweed blazer with elbow patches over a buttoned knit cardigan, collared shirt, and pressed corduroy trousers',
+  'heavy winter wool trench coat, knitted turtleneck, and leather boots',
+  'classic knitted cardigan over a crisp button-down shirt and tailored slacks',
+  'breezy summer linen button-down shirt, classic trousers, and loafers',
+  'timeless tailored three-piece suit with silk tie and polished oxfords',
+  'cozy cashmere shawl collar sweater, dark trousers, and walking shoes',
+];
+
+const SENIOR_HAIR_POOL = [
+  'silver gray neat side-parted hair',
+  'distinguished salt-and-pepper short textured hair',
+  'soft white silver hair pulled back in a tidy low bun',
+  'natural graying wavy shoulder-length hair',
+  'receding silver hair with warm gentle smile lines',
+];
+
+const KIDS_ANATOMY_POOL = [
+  'youthful bright eyes, rosy freckled cheeks, cheerful childlike features',
+  'East Asian heritage, bright expressive dark eyes, smooth youthful skin',
+  'African heritage, warm melanin complexion, lively bright smile',
+  'Hispanic Latino heritage, sun-kissed warm complexion, expressive dark eyes',
+  'fair skin with light freckles across nose, lively youthful energy',
+];
+
+const SENIOR_ANATOMY_POOL = [
+  'distinguished elderly features, warm laugh lines, silver stubble, gentle eyes',
+  'weathered wise senior face with graceful wrinkles and calm expression',
+  'mature silver-haired complexion with expressive kind eyes and poised bearing',
+];
+
+function filterByGenderAndAge(field, items, el) {
+  if (!el || el.type !== 'character' || el.skeletonType === 'quadruped') return items;
+  const ageGroup = inferAgeGroup(el);
+  const gender = String(el.gender || 'male').toLowerCase();
+
+  if (field === 'clothing') {
+    if (ageGroup === 'kids') return KIDS_CLOTHING_POOL;
+    if (ageGroup === 'senior') {
+      return gender === 'female'
+        ? [...SENIOR_CLOTHING_POOL, 'elegant modest wool coat over a midi dress and classic low-heel pumps', 'classic embroidered blouse, tailored skirt, and soft cardigan']
+        : SENIOR_CLOTHING_POOL;
+    }
+    const filtered = items.filter((val) => {
+      const l = val.toLowerCase();
+      if (gender === 'male') {
+        return !/sundress|gown|miniskirt|pencil skirt|tennis skirt|women's|blouse|fishnet|daisy dukes|crop top|crop baby/.test(l);
+      }
+      if (gender === 'female') {
+        return !/gentleman|three-piece bespoke executive suit/.test(l);
+      }
+      return true;
+    });
+    if (ageGroup === 'young') {
+      const youngBias = filtered.filter((val) => !/elderly|senior|tweed blazer|victorian/.test(val.toLowerCase()));
+      return youngBias.length ? youngBias : filtered;
+    }
+    return filtered.length ? filtered : items;
+  }
+
+  if (field === 'hair') {
+    if (ageGroup === 'senior') return SENIOR_HAIR_POOL;
+    const filtered = items.filter((val) => {
+      const l = val.toLowerCase();
+      if (ageGroup === 'kids' && /bald|gentleman|pompadour|slicked back/.test(l)) return false;
+      if (gender === 'male' && /pigtails|ballerina|double ponytail|double afro puffs|space buns|pixie/.test(l)) return false;
+      if (gender === 'female' && /gentleman|military high and tight/.test(l)) return false;
+      return true;
+    });
+    return filtered.length ? filtered : items;
+  }
+
+  if (field === 'anatomy') {
+    if (ageGroup === 'kids') return KIDS_ANATOMY_POOL;
+    if (ageGroup === 'senior') return SENIOR_ANATOMY_POOL;
+    const filtered = items.filter((val) => {
+      const l = val.toLowerCase();
+      if (ageGroup === 'young' && /elderly|senior|40s|wrinkles|silver stubble/.test(l)) return false;
+      if (gender === 'male' && /feminine|hourglass|curvy/.test(l)) return false;
+      if (gender === 'female' && /beard|mustache|clean-shaven|chiseled/.test(l)) return false;
+      if (/young child|cute playful child/.test(l)) return false;
+      return true;
+    });
+    return filtered.length ? filtered : items;
+  }
+
+  return items;
+}
+
 export const STATURE_PRESETS = {
   dwarf: { label: 'Dwarf / Gnome', cm: 115 },
   child: { label: 'Child', cm: 120 },
@@ -285,7 +403,8 @@ export function initPresetsUI(deps) {
   function randomValueFromTarget(target) {
     const cfg = getConfig(target);
     if (!cfg) return;
-    const all = Object.values(cfg.categories || {}).flat().map((i) => i.value).filter(Boolean);
+    let all = Object.values(cfg.categories || {}).flat().map((i) => i.value).filter(Boolean);
+    all = filterByGenderAndAge(target, all, getSelectedElement());
     if (!all.length) return;
     const picked = randPick(all);
     applyValue(cfg, picked, false);
@@ -318,10 +437,12 @@ export function initPresetsUI(deps) {
     }
     ['anatomy', 'expression', 'hair', 'clothing', 'details'].forEach((field) => {
       const cfg = getConfig(field);
-      const pool = Object.values(cfg?.categories || {}).flat().map((i) => i.value);
+      let pool = Object.values(cfg?.categories || {}).flat().map((i) => i.value);
+      pool = filterByGenderAndAge(field, pool, el);
       if (pool.length) applyValue(cfg, randPick(pool), false);
     });
-    showToast?.('🎲 Randomized character look', 'success');
+    const ag = inferAgeGroup(el);
+    showToast?.(`🎲 Randomized ${el.gender || 'person'} / ${ag} look`, 'success');
   }
 
   // Time-of-day quick preset chips

@@ -22,7 +22,7 @@ import {
   projectElementsForManifest,
   buildLocalManifestText,
 } from './projection.js';
-import { initPresetsUI, PROP_CATEGORY_META, STATURE_PRESETS } from './presets-ui.js';
+import { initPresetsUI, PROP_CATEGORY_META, STATURE_PRESETS, AGE_GROUP_LABELS, inferAgeGroup } from './presets-ui.js';
 
 const ASPECT_DIMENSIONS = {
   '4:3': [1024, 768],
@@ -384,17 +384,18 @@ function initDirector3D() {
       } else {
         const bipedIdx = state.elements.filter((e) => e.type === 'character' && e.skeletonType !== 'quadruped').length;
         const letter = String.fromCharCode(65 + (bipedIdx % 26));
-        const gender = bipedIdx % 2 === 1 ? 'female' : 'male';
-        const defaultHeight = gender === 'female' ? '168 cm' : '180 cm';
+        const gender = 'male';
         el = {
           ...el,
           subtype: 'person',
           skeletonType: 'biped',
           gender,
+          ageGroup: 'adult',
+          age: AGE_GROUP_LABELS.adult,
           stature: 'average',
           name: `Person ${letter}`,
           expression: '',
-          physicalHeight: defaultHeight,
+          physicalHeight: '170 cm',
           color: getGenderDefaultColor({ gender }),
           poseName: 'Standing Idle',
           pose3d: posePresetToPose3D(BIPED_POSES_3D['Standing Idle']),
@@ -645,7 +646,11 @@ function initDirector3D() {
       if (quadId) quadId.style.display = isQuad ? 'flex' : 'none';
 
       document.querySelectorAll('.char-gender-btn').forEach((b) => {
-        b.classList.toggle('active', b.getAttribute('data-gender') === (el.gender || 'androgynous'));
+        b.classList.toggle('active', b.getAttribute('data-gender') === (el.gender || 'male'));
+      });
+      const activeAgeGroup = el.ageGroup || inferAgeGroup(el);
+      document.querySelectorAll('.char-age-btn').forEach((b) => {
+        b.classList.toggle('active', b.getAttribute('data-age-group') === activeAgeGroup);
       });
       document.querySelectorAll('.char-stature-btn').forEach((b) => {
         b.classList.toggle('active', b.getAttribute('data-stature') === (el.stature || 'average'));
@@ -659,7 +664,6 @@ function initDirector3D() {
       };
       setVal('charSpeciesInput', el.species);
       setVal('charNameInput', el.name);
-      setVal('charAgeInput', el.age);
       setVal('charHeightInput', el.physicalHeight);
       setVal('charPhysiqueInput', el.physique);
       setVal('charPoseInput', el.poseName);
@@ -1105,6 +1109,18 @@ function initDirector3D() {
       updateManifestPreview();
     });
   });
+  document.querySelectorAll('.char-age-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const el = getSelectedElement();
+      if (!el || el.type !== 'character') return;
+      const ag = btn.getAttribute('data-age-group') || 'adult';
+      el.ageGroup = ag;
+      el.age = AGE_GROUP_LABELS[ag] || ag;
+      document.querySelectorAll('.char-age-btn').forEach((b) => b.classList.toggle('active', b === btn));
+      // Intentionally decoupled from physicalHeight / stature
+      updateManifestPreview();
+    });
+  });
   document.querySelectorAll('.char-stature-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       const el = getSelectedElement();
@@ -1138,7 +1154,6 @@ function initDirector3D() {
     if (b) b.textContent = val || el.type;
     engine.nodeMap.get(el.id)?.updateBubble?.(el);
   });
-  bindCharInput('charAgeInput', 'age');
   bindCharInput('charHeightInput', 'physicalHeight', (el, val) => {
     const node = engine.nodeMap.get(el.id);
     if (node?.setPhysicalHeight) {
@@ -1193,7 +1208,7 @@ function initDirector3D() {
     const el = getSelectedElement();
     if (!el || el.type !== 'character') return;
     const curCm = Math.round(parsePhysicalHeightMeters(el.physicalHeight, getDefaultHeightCmForElement(el)) * 100);
-    const nextCm = Math.max(30, Math.min(450, curCm + deltaCm));
+    const nextCm = Math.max(10, Math.min(500, curCm + deltaCm));
     el.physicalHeight = `${nextCm} cm`;
     const hIn = document.getElementById('charHeightInput');
     if (hIn) hIn.value = el.physicalHeight;

@@ -210,27 +210,27 @@ export const BODY_PART_TO_JOINT_QUAD = {
   'back right leg': 'br_hip',
 };
 
-export function parsePhysicalHeightMeters(heightStr, fallbackCm = 180) {
+export function parsePhysicalHeightMeters(heightStr, fallbackCm = 170) {
   if (!heightStr || typeof heightStr !== 'string') return fallbackCm / 100;
   const s = heightStr.trim().toLowerCase();
   const mMatch = s.match(/^([0-9]+(?:[.,][0-9]+)?)\s*(?:m|meter|meters|metro|metros)\b/);
   if (mMatch) {
     const val = parseFloat(mMatch[1].replace(',', '.'));
-    if (!Number.isNaN(val) && val > 0.2 && val <= 6.0) return val;
+    if (!Number.isNaN(val) && val >= 0.05 && val <= 6.0) return val;
   }
   const cmMatch = s.match(/([0-9]+(?:[.,][0-9]+)?)\s*(?:cm|centimeter|centimeters|centimetros)?/);
   if (cmMatch) {
     const val = parseFloat(cmMatch[1].replace(',', '.'));
     if (!Number.isNaN(val) && val > 0) {
-      if (val < 3.5) return Math.max(0.25, Math.min(5.0, val));
-      return Math.max(0.25, Math.min(5.0, val / 100));
+      if (val < 3.5) return Math.max(0.10, Math.min(5.0, val));
+      return Math.max(0.10, Math.min(5.0, val / 100));
     }
   }
   return fallbackCm / 100;
 }
 
 export function getDefaultHeightCmForElement(el) {
-  if (!el) return 180;
+  if (!el) return 170;
   if (el.skeletonType === 'quadruped' || el.subtype === 'quadruped') {
     const sp = (el.species || '').toLowerCase();
     if (sp.includes('horse') || sp.includes('equine')) return 165;
@@ -248,8 +248,7 @@ export function getDefaultHeightCmForElement(el) {
   if (st === 'short') return 155;
   if (st === 'tall') return 195;
   if (st === 'giant') return 235;
-  if ((el.gender || '').toLowerCase() === 'female') return 165;
-  return 180;
+  return 170;
 }
 
 function getBipedProportions(gender, stature) {

@@ -1,4 +1,5 @@
 import { getGenderDefaultColor, getDefaultHeightCmForElement } from './mannequin.js';
+import { AGE_GROUP_LABELS, inferAgeGroup } from './presets-ui.js';
 import { resolvePose3DByName, posePresetToPose3D } from './poses3d.js';
 import { computeCameraCinematography, projectElementsForManifest } from './projection.js';
 
@@ -34,8 +35,10 @@ export function normalizeLegacyElement(el, idx = 0, canvasW = 1024) {
       out.subtype = 'person';
       out.skeletonType = 'biped';
       const rawSub = (el.subtype || '').toLowerCase();
-      if (!out.gender) out.gender = rawSub === 'female' ? 'female' : (rawSub === 'male' ? 'male' : 'androgynous');
+      if (!out.gender) out.gender = rawSub === 'female' ? 'female' : (rawSub === 'male' ? 'male' : 'male');
       if (!out.stature) out.stature = rawSub === 'child' ? 'child' : 'average';
+      if (!out.ageGroup) out.ageGroup = inferAgeGroup(out);
+      if (!out.age) out.age = AGE_GROUP_LABELS[out.ageGroup] || 'adult';
       if (!out.name) out.name = `Person ${idx + 1}`;
     }
     if (!out.physicalHeight) out.physicalHeight = `${getDefaultHeightCmForElement(out)} cm`;
