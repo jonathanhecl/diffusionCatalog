@@ -335,6 +335,9 @@ export class Director3DEngine {
     if (!isMountedSource(el.id, this.interactions) && (el.type === 'character' || (el.type === 'prop' && el.markerRole !== 'character_feature' && el.subtype !== 'marker'))) {
       if (node.root.position.y < 0) node.root.position.y = 0;
     }
+    if (this.transformMode === 'translate') {
+      el._basePosXZ = null;
+    }
     if (this._groupDrag && this._groupDrag.leaderId === el.id) {
       this._applyGroupDragDelta();
     } else if (this.transformMode === 'scale') {
@@ -388,6 +391,8 @@ export class Director3DEngine {
       m.node.root.position.copy(pos);
       m.node.root.quaternion.copy(quat);
       m.node.root.scale.copy(scl);
+      const mEl = this.elementRefs.get(m.id);
+      if (mEl) mEl._basePosXZ = null;
       m.node.root.updateMatrixWorld(true);
       m.node.syncIKHandles?.();
       m.node.repositionBubble?.();
@@ -402,6 +407,8 @@ export class Director3DEngine {
       return;
     }
     mutateFn(leaderNode);
+    const leaderEl = this.elementRefs.get(leaderId);
+    if (leaderEl) leaderEl._basePosXZ = null;
     leaderNode.root.updateMatrixWorld(true);
     if (this._groupDrag) {
       this._applyGroupDragDelta();
@@ -443,6 +450,11 @@ export class Director3DEngine {
     }
     if (savedEyes && node.setEyeGaze) {
       node.setEyeGaze(savedEyes.yaw, savedEyes.pitch);
+    }
+    if (el._basePosXZ) {
+      node.root.position.x = el._basePosXZ.x;
+      node.root.position.z = el._basePosXZ.z;
+      el._basePosXZ = null;
     }
     node.root.position.y = 0;
     node.snapToFloor?.();
@@ -492,6 +504,44 @@ export class Director3DEngine {
         line.renderOrder = 23;
         line.userData.isHelper = true;
         this.interactionHelperGroup.add(line);
+      }
+
+      if ((att.status === 'elevated' || att.adaptation === 'elevated') && sNode.root.position.y > 0.05) {
+        const ex = sNode.root.position.x;
+        const ey = sNode.root.position.y;
+        const ez = sNode.root.position.z;
+        const dropGeo = new THREE.BufferGeometry().setFromPoints([
+          new THREE.Vector3(ex, ey, ez),
+          new THREE.Vector3(ex, 0.005, ez),
+        ]);
+        const dropMat = new THREE.LineDashedMaterial({
+          color: 0x38bdf8,
+          dashSize: 0.06,
+          gapSize: 0.04,
+          transparent: true,
+          opacity: 0.85,
+          depthTest: false,
+        });
+        const dropLine = new THREE.Line(dropGeo, dropMat);
+        dropLine.computeLineDistances();
+        dropLine.renderOrder = 22;
+        dropLine.userData.isHelper = true;
+        this.interactionHelperGroup.add(dropLine);
+
+        const ringGeo = new THREE.RingGeometry(0.12, 0.15, 24);
+        const ringMat = new THREE.MeshBasicMaterial({
+          color: 0x38bdf8,
+          side: THREE.DoubleSide,
+          transparent: true,
+          opacity: 0.72,
+          depthTest: false,
+        });
+        const ring = new THREE.Mesh(ringGeo, ringMat);
+        ring.rotation.x = -Math.PI / 2;
+        ring.position.set(ex, 0.006, ez);
+        ring.renderOrder = 22;
+        ring.userData.isHelper = true;
+        this.interactionHelperGroup.add(ring);
       }
     }
   }

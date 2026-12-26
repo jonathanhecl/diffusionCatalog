@@ -774,7 +774,11 @@ export function createBipedRig(el, options = {}) {
       bodyMeshes.forEach((m) => box.expandByObject(m));
       const worldTopY = Number.isFinite(box.max.y) ? box.max.y : this.heightM;
       const localTopY = (worldTopY - this.root.position.y) / (this.root.scale.y || 1);
-      bubbleStack.sprite.position.set(0, localTopY + 0.24, 0);
+      const hScale = THREE.MathUtils.clamp(0.45 + (this.heightM || 1.7) * 0.38, 0.54, 1.25);
+      const bubbleW = 1.08 * hScale;
+      bubbleStack.sprite.scale.set(bubbleW, bubbleW * (176 / 512), 1);
+      const headPad = Math.max(0.11, Math.min(0.26, (this.heightM || 1.7) * 0.16));
+      bubbleStack.sprite.position.set(0, localTopY + headPad, 0);
     },
     setBubbleVisible(visible) {
       bubbleStack.sprite.visible = Boolean(visible);
@@ -1205,7 +1209,11 @@ export function createQuadrupedRig(el, options = {}) {
       bodyMeshes.forEach((m) => box.expandByObject(m));
       const worldTopY = Number.isFinite(box.max.y) ? box.max.y : this.heightM;
       const localTopY = (worldTopY - this.root.position.y) / (this.root.scale.y || 1);
-      bubbleStack.sprite.position.set(0, localTopY + 0.24, 0);
+      const hScale = THREE.MathUtils.clamp(0.45 + (this.heightM || 1.7) * 0.38, 0.54, 1.25);
+      const bubbleW = 1.08 * hScale;
+      bubbleStack.sprite.scale.set(bubbleW, bubbleW * (176 / 512), 1);
+      const headPad = Math.max(0.11, Math.min(0.26, (this.heightM || 1.7) * 0.16));
+      bubbleStack.sprite.position.set(0, localTopY + headPad, 0);
     },
     setBubbleVisible(visible) {
       bubbleStack.sprite.visible = Boolean(visible);

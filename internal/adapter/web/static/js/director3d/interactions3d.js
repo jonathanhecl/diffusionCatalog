@@ -306,19 +306,68 @@ export function getLimbReachEnvelope(rig, limbPart, out = new THREE.Vector3()) {
   return { shoulderPos: out, maxReach };
 }
 
-export function approachHorizontallyXZ(actorNode, actorRig, targetWorld, desiredHorizDist, minBodyClearance) {
+export function approachHorizontallyXZ(
+  actorNode,
+  actorRig,
+  targetWorld,
+  desiredHorizDist,
+  minBodyClearance,
+  actorEl = null,
+  targetBodyNode = null,
+  targetBodyClearance = 0
+) {
   if (!actorNode || !targetWorld) return false;
-  const dx = targetWorld.x - actorNode.root.position.x;
-  const dz = targetWorld.z - actorNode.root.position.z;
-  const curDist = Math.hypot(dx, dz);
-  if (curDist < 1e-4) return false;
-  const stopDist = Math.max(minBodyClearance, desiredHorizDist);
-  if (curDist <= stopDist + 0.02) return false;
+  const origX = actorNode.root.position.x;
+  const origZ = actorNode.root.position.z;
+  let nextX = origX;
+  let nextZ = origZ;
+  let changed = false;
 
-  const moveDist = curDist - stopDist;
-  const inv = 1 / curDist;
-  actorNode.root.position.x += dx * inv * moveDist;
-  actorNode.root.position.z += dz * inv * moveDist;
+  const dx = targetWorld.x - origX;
+  const dz = targetWorld.z - origZ;
+  const curDist = Math.hypot(dx, dz);
+  const stopDist = Math.max(minBodyClearance, desiredHorizDist);
+  if (curDist >= 1e-4 && curDist > stopDist + 0.02) {
+    const moveDist = curDist - stopDist;
+    const inv = 1 / curDist;
+    nextX += dx * inv * moveDist;
+    nextZ += dz * inv * moveDist;
+    changed = true;
+  }
+
+  // Push candidate XZ radially outside the target's body envelope to prevent torso clipping
+  if (targetBodyNode && targetBodyClearance > 0) {
+    const bx = targetBodyNode.root.position.x;
+    const bz = targetBodyNode.root.position.z;
+    const cdx = nextX - bx;
+    const cdz = nextZ - bz;
+    const cDist = Math.hypot(cdx, cdz);
+    if (cDist < targetBodyClearance) {
+      let dirX = origX - bx;
+      let dirZ = origZ - bz;
+      let dirLen = Math.hypot(dirX, dirZ);
+      if (dirLen < 1e-3) {
+        dirX = targetWorld.x - bx;
+        dirZ = targetWorld.z - bz;
+        dirLen = Math.hypot(dirX, dirZ);
+      }
+      if (dirLen < 1e-3) {
+        dirX = 0;
+        dirZ = 1;
+        dirLen = 1;
+      }
+      nextX = bx + (dirX / dirLen) * targetBodyClearance;
+      nextZ = bz + (dirZ / dirLen) * targetBodyClearance;
+      changed = true;
+    }
+  }
+
+  if (!changed) return false;
+  if (actorEl && !actorEl._basePosXZ) {
+    actorEl._basePosXZ = { x: origX, z: origZ };
+  }
+  actorNode.root.position.x = nextX;
+  actorNode.root.position.z = nextZ;
   actorNode.root.updateMatrixWorld(true);
   actorRig?.syncIKHandles?.();
   actorRig?.repositionBubble?.();
@@ -381,6 +430,11 @@ export function solveInteractions(interactions, nodeMap, elementRefs, opts = {})
       if (!el || !node || el.type !== 'character') return;
       if (!el._wasAdapted && !el._wasElevated) return;
       if (isMountedSource(id, interactions)) return;
+      if (el._basePosXZ) {
+        node.root.position.x = el._basePosXZ.x;
+        node.root.position.z = el._basePosXZ.z;
+        el._basePosXZ = null;
+      }
       applyCandidatePosture(node, el, { name: null, torsoLean: 0 }, false);
       node.syncIKHandles?.();
       node.repositionBubble?.();
@@ -411,6 +465,9 @@ export function solveInteractions(interactions, nodeMap, elementRefs, opts = {})
       const srcPolicy = srcEl.posePolicy === 'fixed' ? 'fixed' : 'adaptive';
       const dstPolicy = dstEl.posePolicy === 'fixed' ? 'fixed' : 'adaptive';
       const minClearance = Math.max(0.28, (srcNode.heightM || 1.7) * 0.22);
+      const bodyClearance = dstEl.type === 'character'
+        ? Math.max(0.32, (srcNode.heightM || 1.7) * 0.18 + (dstNode.heightM || 1.7) * 0.22)
+        : 0;
 
       let reached = false;
       const baseVertGap = Math.abs(env.shoulderPos.y - tPos.y);
@@ -442,7 +499,7 @@ export function solveInteractions(interactions, nodeMap, elementRefs, opts = {})
         // Only commit a non-Base adaptation if it actually improved reach or met the vertical envelope
         if (bestCand && bestCand.label !== 'Base') {
           applyCandidatePosture(srcNode, srcEl, bestCand, false);
-          approachHorizontallyXZ(srcNode, srcNode, tPos, env.maxReach * 0.65, minClearance);
+          approachHorizontallyXZ(srcNode, srcNode, tPos, env.maxReach * 0.65, minClearance, srcEl, dstNode, bodyClearance);
           adaptedIds.add(srcEl.id);
           srcEl._wasAdapted = true;
           att.adaptation = 'source_adapted';
@@ -488,7 +545,7 @@ export function solveInteractions(interactions, nodeMap, elementRefs, opts = {})
               applyCandidatePosture(dstNode, dstEl, bestCand, false);
               const finalTPos = computeTargetWorldPos(att, nodeMap, tmpTarget);
               if (finalTPos && !srcMounted) {
-                approachHorizontallyXZ(srcNode, srcNode, finalTPos, curSrcEnv.maxReach * 0.65, minClearance);
+                approachHorizontallyXZ(srcNode, srcNode, finalTPos, curSrcEnv.maxReach * 0.65, minClearance, srcEl, dstNode, bodyClearance);
               }
               adaptedIds.add(dstEl.id);
               dstEl._wasAdapted = true;
@@ -512,7 +569,7 @@ export function solveInteractions(interactions, nodeMap, elementRefs, opts = {})
           if (liftY > 0.01) {
             srcNode.root.position.y += liftY;
             srcNode.root.updateMatrixWorld(true);
-            approachHorizontallyXZ(srcNode, srcNode, curTPos, curSrcEnv.maxReach * 0.62, minClearance);
+            approachHorizontallyXZ(srcNode, srcNode, curTPos, curSrcEnv.maxReach * 0.62, minClearance, srcEl, dstNode, bodyClearance);
             srcNode.syncIKHandles?.();
             srcNode.repositionBubble?.();
             srcEl._wasElevated = true;

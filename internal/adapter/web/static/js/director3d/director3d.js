@@ -324,8 +324,8 @@ function initDirector3D() {
           .replace('Hands Up (Surrender / Cheer)', 'Hands Up')
           .replace('Hands on Face (Shock)', 'Hands Face')
           .replace('Boxing Guard (Defense)', 'Boxing')
-          .replace('Kneeling (Both Knees)', 'Kneel (2)')
-          .replace('Kneeling (One Knee)', 'Kneel (1)')
+          .replace('Kneeling (Both Knees)', 'Kneel 2')
+          .replace('Kneeling (One Knee)', 'Kneel 1')
           .replace('Crawling / All Fours', 'Crawl')
           .replace('High Kick (Martial Arts)', 'High Kick')
           .replace('Hanging / Suspended', 'Hang')
@@ -712,6 +712,10 @@ function initDirector3D() {
       syncHeightSlider(el);
       setVal('charPhysiqueInput', el.physique);
       setVal('charPoseInput', el.poseName);
+      const poseSel = document.getElementById('posePresetSelect');
+      if (poseSel) {
+        poseSel.value = Array.from(poseSel.options).some((o) => o.value === el.poseName) ? el.poseName : '';
+      }
       setVal('charAnatomyInput', el.anatomy);
       setVal('charExpressionInput', el.expression);
       setVal('charHairInput', el.hair);
