@@ -29,7 +29,7 @@ import (
 	"github.com/jonathanhecl/diffusionCatalog/internal/usecase"
 )
 
-//go:embed templates/*.html static/*.css
+//go:embed templates/*.html static
 var embeddedAssets embed.FS
 
 // Server handles HTTP routing, template rendering, and static/media file delivery.

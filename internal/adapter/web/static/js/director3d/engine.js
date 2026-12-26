@@ -1,0 +1,743 @@
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { TransformControls } from 'three/addons/controls/TransformControls.js';
+import { createCharacterRig, PASTEL_PALETTE } from './mannequin.js';
+import { createPropNode, createLightNode, createNoteNode } from './props3d.js';
+import { solveTwoBoneIK, applyHeadLookAt, clampJointEuler } from './poses3d.js';
+import { computeCameraCinematography } from './projection.js';
+
+const STUDIO_THEMES = {
+  light: {
+    bg: 0xefeae6,
+    floor: 0xe6e0db,
+    gridMain: 0xc8c0b8,
+    gridSub: 0xdcd5ce,
+    hemiSky: 0xffffff,
+    hemiGround: 0xd6cfc8,
+    hemiIntensity: 1.05,
+    keyIntensity: 1.15,
+    rimIntensity: 0.42,
+  },
+  dark: {
+    bg: 0x111216,
+    floor: 0x181a20,
+    gridMain: 0x383c48,
+    gridSub: 0x242730,
+    hemiSky: 0xbfd4f5,
+    hemiGround: 0x1d1d24,
+    hemiIntensity: 0.85,
+    keyIntensity: 1.35,
+    rimIntensity: 0.55,
+  },
+};
+
+const CAMERA_PRESETS = {
+  front: { pos: [0, 1.45, 4.4], target: [0, 0.92, 0] },
+  three_quarter_l: { pos: [-2.8, 1.65, 3.6], target: [0, 0.92, 0] },
+  three_quarter_r: { pos: [2.8, 1.65, 3.6], target: [0, 0.92, 0] },
+  side_l: { pos: [-4.4, 1.35, 0], target: [0, 0.92, 0] },
+  side_r: { pos: [4.4, 1.35, 0], target: [0, 0.92, 0] },
+  back: { pos: [0, 1.45, -4.4], target: [0, 0.92, 0] },
+  top: { pos: [0, 5.8, 0.35], target: [0, 0.4, 0] },
+  low: { pos: [0.6, 0.35, 3.8], target: [0, 1.15, 0] },
+  high: { pos: [1.6, 3.2, 3.4], target: [0, 0.75, 0] },
+};
+
+export class Director3DEngine {
+  constructor(mountEl, callbacks = {}) {
+    this.mountEl = mountEl;
+    this.callbacks = callbacks;
+
+    this.studioTheme = 'light';
+    this.translucent = false;
+    this.interactionMode = 'object'; // 'object' | 'pose'
+    this.transformMode = 'translate'; // 'translate' | 'rotate' | 'scale'
+    this.cameraLocked = false;
+    this.showGrid = true;
+    this.showIKHandles = true;
+    this.cameraRollDeg = 0;
+    this.activeCameraPreset = 'front';
+
+    this.selectedId = null;
+    this.selectedJointName = null;
+    this.selectedIKName = null;
+
+    this.nodeMap = new Map();
+    this.elementRefs = new Map();
+    this.ikGroup = new THREE.Group();
+    this.ikGroup.name = 'activeIKHandles';
+
+    this.raycaster = new THREE.Raycaster();
+    this.pointerNDC = new THREE.Vector2();
+    this.pointerDownPos = { x: 0, y: 0 };
+    this.disposed = false;
+    this.rafId = null;
+
+    this._initScene();
+    this._initEvents();
+    this._animate();
+  }
+
+  _initScene() {
+    const w = Math.max(320, this.mountEl.clientWidth || 800);
+    const h = Math.max(240, this.mountEl.clientHeight || 600);
+
+    this.scene = new THREE.Scene();
+    this.scene.background = new THREE.Color(STUDIO_THEMES.light.bg);
+
+    this.camera = new THREE.PerspectiveCamera(39.6, w / h, 0.05, 100);
+    this.camera.setFocalLength(35);
+    this.camera.position.set(0, 1.45, 4.4);
+
+    this.renderer = new THREE.WebGLRenderer({
+      antialias: true,
+      preserveDrawingBuffer: true,
+      alpha: false,
+      powerPreference: 'high-performance',
+    });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.setSize(w, h);
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.02;
+
+    this.mountEl.innerHTML = '';
+    this.renderer.domElement.style.display = 'block';
+    this.renderer.domElement.style.width = '100%';
+    this.renderer.domElement.style.height = '100%';
+    this.renderer.domElement.style.outline = 'none';
+    this.mountEl.appendChild(this.renderer.domElement);
+
+    // Controls
+    this.controls = new OrbitControls(this.camera, this.renderer.domElement);
+    this.controls.enableDamping = true;
+    this.controls.dampingFactor = 0.08;
+    this.controls.target.set(0, 0.92, 0);
+    this.controls.minDistance = 0.8;
+    this.controls.maxDistance = 24;
+    this.controls.maxPolarAngle = Math.PI * 0.498;
+    this.controls.update();
+
+    this.transformControls = new TransformControls(this.camera, this.renderer.domElement);
+    this.transformControls.setSize(0.78);
+    this.transformHelper = typeof this.transformControls.getHelper === 'function'
+      ? this.transformControls.getHelper()
+      : this.transformControls;
+    this.scene.add(this.transformHelper);
+
+    this.transformControls.addEventListener('dragging-changed', (ev) => {
+      this.controls.enabled = !ev.value && !this.cameraLocked;
+      if (!ev.value && this.callbacks.onTransformEnd) {
+        this.callbacks.onTransformEnd();
+      }
+    });
+
+    this.transformControls.addEventListener('objectChange', () => {
+      this._handleTransformChange();
+    });
+
+    // Studio Lighting Rig
+    const theme = STUDIO_THEMES.light;
+    this.hemiLight = new THREE.HemisphereLight(theme.hemiSky, theme.hemiGround, theme.hemiIntensity);
+    this.scene.add(this.hemiLight);
+
+    this.keyLight = new THREE.DirectionalLight(0xfffaf2, theme.keyIntensity);
+    this.keyLight.position.set(3.2, 5.2, 4.0);
+    this.keyLight.castShadow = true;
+    this.keyLight.shadow.mapSize.set(2048, 2048);
+    this.keyLight.shadow.camera.near = 0.5;
+    this.keyLight.shadow.camera.far = 20;
+    const sd = 4.5;
+    this.keyLight.shadow.camera.left = -sd;
+    this.keyLight.shadow.camera.right = sd;
+    this.keyLight.shadow.camera.top = sd;
+    this.keyLight.shadow.camera.bottom = -sd;
+    this.keyLight.shadow.bias = -0.0004;
+    this.keyLight.shadow.radius = 2.5;
+    this.scene.add(this.keyLight);
+
+    this.rimLight = new THREE.DirectionalLight(0xdce8ff, theme.rimIntensity);
+    this.rimLight.position.set(-3.0, 2.8, -3.5);
+    this.scene.add(this.rimLight);
+
+    // Floor & Grid
+    const floorGeo = new THREE.PlaneGeometry(40, 40);
+    this.floorMat = new THREE.MeshStandardMaterial({
+      color: theme.floor,
+      roughness: 0.96,
+      metalness: 0.0,
+    });
+    this.floorMesh = new THREE.Mesh(floorGeo, this.floorMat);
+    this.floorMesh.rotation.x = -Math.PI / 2;
+    this.floorMesh.receiveShadow = true;
+    this.floorMesh.name = 'studioFloor';
+    this.scene.add(this.floorMesh);
+
+    this.gridHelper = new THREE.GridHelper(16, 16, theme.gridMain, theme.gridSub);
+    this.gridHelper.position.y = 0.002;
+    this.gridHelper.material.transparent = true;
+    this.gridHelper.material.opacity = 0.5;
+    this.gridHelper.userData.isHelper = true;
+    this.scene.add(this.gridHelper);
+
+    this.scene.add(this.ikGroup);
+  }
+
+  _initEvents() {
+    const dom = this.renderer.domElement;
+
+    this._onPointerDown = (e) => {
+      if (e.button !== 0) return;
+      this.pointerDownPos = { x: e.clientX, y: e.clientY };
+    };
+
+    this._onPointerUp = (e) => {
+      if (e.button !== 0) return;
+      const dx = e.clientX - this.pointerDownPos.x;
+      const dy = e.clientY - this.pointerDownPos.y;
+      if (dx * dx + dy * dy > 25) return; // Ignore orbit drags
+      if (this.transformControls.dragging) return;
+      this._pickObject(e);
+    };
+
+    dom.addEventListener('pointerdown', this._onPointerDown);
+    dom.addEventListener('pointerup', this._onPointerUp);
+
+    this.controls.addEventListener('change', () => {
+      if (this.callbacks.onCameraChange) {
+        this.callbacks.onCameraChange(this.getCameraMeta());
+      }
+    });
+
+    this._resizeObserver = new ResizeObserver(() => {
+      this.resize();
+    });
+    this._resizeObserver.observe(this.mountEl);
+  }
+
+  _pickObject(e) {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    this.pointerNDC.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+    this.pointerNDC.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+
+    this.raycaster.setFromCamera(this.pointerNDC, this.camera);
+
+    // 1. Check IK handles first when in pose mode
+    if (this.interactionMode === 'pose' && this.ikGroup.children.length > 0 && this.ikGroup.visible) {
+      const ikHits = this.raycaster.intersectObjects(this.ikGroup.children, false);
+      if (ikHits.length > 0) {
+        const hit = ikHits[0].object;
+        this.selectedId = hit.userData.elementId;
+        this.selectedIKName = hit.userData.ikName;
+        this.selectedJointName = null;
+        this._attachActiveGizmo();
+        if (this.callbacks.onSelect) {
+          this.callbacks.onSelect(this.selectedId, { ikName: this.selectedIKName, jointName: null });
+        }
+        return;
+      }
+    }
+
+    // 2. Check all staged element nodes
+    const targets = [];
+    this.nodeMap.forEach((node) => targets.push(node.root));
+    const hits = this.raycaster.intersectObjects(targets, true);
+    for (const h of hits) {
+      const obj = h.object;
+      if (!obj.visible) continue;
+      if (obj.userData && obj.userData.elementId) {
+        const elId = obj.userData.elementId;
+        const jointName = obj.userData.jointName || null;
+        this.selectElement(elId, { jointName });
+        return;
+      }
+    }
+
+    // 3. Clicked empty space / floor -> deselect
+    this.selectElement(null);
+  }
+
+  _handleTransformChange() {
+    if (!this.selectedId) return;
+    const node = this.nodeMap.get(this.selectedId);
+    const el = this.elementRefs.get(this.selectedId);
+    if (!node || !el) return;
+
+    if (this.interactionMode === 'pose' && el.type === 'character') {
+      if (this.selectedIKName && node.ikHandles?.[this.selectedIKName]) {
+        const handle = node.ikHandles[this.selectedIKName];
+        solveTwoBoneIK(node, this.selectedIKName, handle.position);
+      } else if (this.selectedJointName && node.joints?.[this.selectedJointName]) {
+        const joint = node.joints[this.selectedJointName];
+        clampJointEuler(this.selectedJointName, joint.rotation);
+        node.syncIKHandles?.();
+      }
+      if (this.callbacks.onSceneMutated) this.callbacks.onSceneMutated(el.id);
+      return;
+    }
+
+    // Object mode: keep non-light/note/marker grounded >= 0 unless floating pose
+    if (el.type === 'character' || (el.type === 'prop' && el.markerRole !== 'character_feature' && el.subtype !== 'marker')) {
+      if (node.root.position.y < 0) node.root.position.y = 0;
+    }
+    if (el.type === 'character' && node.syncIKHandles) {
+      node.syncIKHandles();
+    }
+    this.updateAllGazeTargets();
+    if (this.callbacks.onSceneMutated) this.callbacks.onSceneMutated(el.id);
+  }
+
+  _attachActiveGizmo() {
+    this.transformControls.detach();
+    this.ikGroup.clear();
+
+    if (!this.selectedId) return;
+    const node = this.nodeMap.get(this.selectedId);
+    const el = this.elementRefs.get(this.selectedId);
+    if (!node || !el) return;
+
+    if (this.interactionMode === 'pose' && el.type === 'character') {
+      if (this.showIKHandles && node.ikHandles) {
+        node.syncIKHandles?.();
+        Object.values(node.ikHandles).forEach((h) => {
+          this.ikGroup.add(h);
+        });
+      }
+
+      if (this.selectedIKName && node.ikHandles?.[this.selectedIKName]) {
+        this.transformControls.setMode('translate');
+        this.transformControls.setSpace('world');
+        this.transformControls.attach(node.ikHandles[this.selectedIKName]);
+        return;
+      }
+
+      if (this.selectedJointName && node.joints?.[this.selectedJointName]) {
+        this.transformControls.setMode('rotate');
+        this.transformControls.setSpace('local');
+        this.transformControls.attach(node.joints[this.selectedJointName]);
+        return;
+      }
+      return;
+    }
+
+    // Object mode
+    this.transformControls.setMode(this.transformMode);
+    this.transformControls.setSpace(this.transformMode === 'translate' ? 'world' : 'local');
+    this.transformControls.attach(node.root);
+  }
+
+  syncElements(elements) {
+    const incomingIds = new Set(elements.map((e) => e.id));
+
+    // Remove deleted elements
+    for (const [id, node] of this.nodeMap.entries()) {
+      if (!incomingIds.has(id)) {
+        if (this.selectedId === id) {
+          this.transformControls.detach();
+          this.ikGroup.clear();
+          this.selectedId = null;
+        }
+        node.root.parent?.remove(node.root);
+        node.dispose?.();
+        this.nodeMap.delete(id);
+        this.elementRefs.delete(id);
+      }
+    }
+
+    // Add or update elements
+    let charCount = 0;
+    elements.forEach((el) => {
+      this.elementRefs.set(el.id, el);
+      let node = this.nodeMap.get(el.id);
+      if (!node) {
+        node = this._createNodeForElement(el, charCount);
+        this.nodeMap.set(el.id, node);
+        this.scene.add(node.root);
+      }
+      if (el.type === 'character') charCount++;
+
+      // Apply transform
+      if (el.pos3d) node.root.position.set(el.pos3d.x || 0, el.pos3d.y || 0, el.pos3d.z || 0);
+      if (el.rot3d) node.root.rotation.set(el.rot3d.x || 0, el.rot3d.y || 0, el.rot3d.z || 0);
+      if (el.scale3d) node.root.scale.set(el.scale3d.x || 1, el.scale3d.y || 1, el.scale3d.z || 1);
+
+      if (el.type === 'character') {
+        if (el.color && node.colorHex !== el.color) node.setColor(el.color);
+        node.setTranslucent(this.translucent);
+        if (el.pose3d) node.applyPose3D(el.pose3d);
+        if (!el.pose3d || !el.poseName?.toLowerCase().includes('hang')) {
+          node.snapToFloor?.();
+          node.syncIKHandles?.();
+        }
+      } else if (el.type === 'prop') {
+        if (el.color && node.colorHex !== el.color) node.setColor(el.color);
+      } else if (el.type === 'light') {
+        if (el.color && node.colorHex !== el.color) node.setColor(el.color);
+      } else if (el.type === 'note') {
+        node.setText?.(el.text || 'Directive Note');
+      }
+    });
+
+    // Attach bone markers onto target characters after all nodes exist
+    this.reattachAllMarkers(elements);
+    this._rebalanceStudioLights();
+    this.updateAllGazeTargets();
+    this._attachActiveGizmo();
+  }
+
+  _createNodeForElement(el, charIdx) {
+    if (el.type === 'character') {
+      const node = createCharacterRig(el, {
+        colorIndex: charIdx,
+        translucent: this.translucent,
+      });
+      if (!el.color) el.color = node.colorHex || PASTEL_PALETTE[charIdx % PASTEL_PALETTE.length];
+      return node;
+    }
+    if (el.type === 'light') return createLightNode(el);
+    if (el.type === 'note') return createNoteNode(el);
+    return createPropNode(el);
+  }
+
+  rebuildElementNode(el) {
+    const oldNode = this.nodeMap.get(el.id);
+    const savedPos = oldNode ? oldNode.root.position.clone() : new THREE.Vector3(el.pos3d?.x || 0, el.pos3d?.y || 0, el.pos3d?.z || 0);
+    const savedRot = oldNode ? oldNode.root.rotation.clone() : new THREE.Euler(el.rot3d?.x || 0, el.rot3d?.y || 0, el.rot3d?.z || 0);
+    const savedScale = oldNode ? oldNode.root.scale.clone() : new THREE.Vector3(el.scale3d?.x || 1, el.scale3d?.y || 1, el.scale3d?.z || 1);
+    const savedPose = oldNode?.getPose3D ? oldNode.getPose3D() : el.pose3d;
+
+    if (oldNode) {
+      if (this.selectedId === el.id) this.transformControls.detach();
+      oldNode.root.parent?.remove(oldNode.root);
+      oldNode.dispose?.();
+      this.nodeMap.delete(el.id);
+    }
+
+    const node = this._createNodeForElement(el, 0);
+    node.root.position.copy(savedPos);
+    node.root.rotation.copy(savedRot);
+    node.root.scale.copy(savedScale);
+    if (el.type === 'character' && savedPose) {
+      node.applyPose3D(savedPose);
+      node.snapToFloor?.();
+    }
+    this.nodeMap.set(el.id, node);
+    this.elementRefs.set(el.id, el);
+    this.scene.add(node.root);
+
+    this.reattachAllMarkers(Array.from(this.elementRefs.values()));
+    this._rebalanceStudioLights();
+    this.updateAllGazeTargets();
+    if (this.selectedId === el.id) {
+      node.setSelected?.(true);
+      this._attachActiveGizmo();
+    }
+    return node;
+  }
+
+  reattachAllMarkers(elements) {
+    elements.forEach((el) => {
+      if (el.type !== 'prop' || (el.markerRole !== 'character_feature' && el.subtype !== 'marker')) return;
+      const markerNode = this.nodeMap.get(el.id);
+      if (!markerNode) return;
+      const targetCharNode = el.targetCharacterId ? this.nodeMap.get(el.targetCharacterId) : null;
+      if (targetCharNode && targetCharNode.getJointObject) {
+        const joint = targetCharNode.getJointObject(el.targetBodyPart || 'torso');
+        if (markerNode.root.parent !== joint) {
+          joint.add(markerNode.root);
+          markerNode.root.position.set(0, 0, 0.08);
+          markerNode.root.rotation.set(0, 0, 0);
+          // Compensate for character heightScaleGroup scaling so marker stays crisp size
+          const s = targetCharNode.scaleGroup ? (1 / targetCharNode.scaleGroup.scale.y) : 1;
+          markerNode.root.scale.setScalar(s);
+        }
+      } else if (markerNode.root.parent !== this.scene) {
+        this.scene.add(markerNode.root);
+        markerNode.root.scale.setScalar(1);
+        if (el.pos3d) markerNode.root.position.set(el.pos3d.x || 0, el.pos3d.y || 1.2, el.pos3d.z || 0);
+      }
+    });
+  }
+
+  _rebalanceStudioLights() {
+    let customLights = 0;
+    this.elementRefs.forEach((el) => {
+      if (el.type === 'light') customLights++;
+    });
+    const theme = STUDIO_THEMES[this.studioTheme] || STUDIO_THEMES.light;
+    this.keyLight.intensity = customLights > 0 ? theme.keyIntensity * 0.42 : theme.keyIntensity;
+    this.hemiLight.intensity = customLights > 0 ? theme.hemiIntensity * 0.78 : theme.hemiIntensity;
+  }
+
+  updateAllGazeTargets() {
+    const tmp = new THREE.Vector3();
+    this.elementRefs.forEach((el) => {
+      if (el.type !== 'character' || !el.lookingAtId) return;
+      const rig = this.nodeMap.get(el.id);
+      if (!rig) return;
+      if (el.lookingAtId === '__camera__') {
+        applyHeadLookAt(rig, this.camera.position);
+      } else {
+        const targetNode = this.nodeMap.get(el.lookingAtId);
+        if (targetNode) {
+          if (targetNode.getHeadWorldPosition) targetNode.getHeadWorldPosition(tmp);
+          else if (targetNode.getCenterWorldPosition) targetNode.getCenterWorldPosition(tmp);
+          else targetNode.root.getWorldPosition(tmp);
+          applyHeadLookAt(rig, tmp);
+        }
+      }
+    });
+  }
+
+  selectElement(id, opts = {}) {
+    if (this.selectedId && this.nodeMap.has(this.selectedId)) {
+      this.nodeMap.get(this.selectedId).setSelected?.(false);
+    }
+    this.selectedId = id;
+    this.selectedIKName = opts.ikName || null;
+    this.selectedJointName = opts.jointName || null;
+
+    if (id && this.nodeMap.has(id)) {
+      const node = this.nodeMap.get(id);
+      node.setSelected?.(true);
+      if (this.interactionMode === 'pose' && !this.selectedJointName && !this.selectedIKName && node.skeletonType === 'biped') {
+        this.selectedJointName = 'head';
+      }
+    }
+
+    this._attachActiveGizmo();
+    if (this.callbacks.onSelect) {
+      this.callbacks.onSelect(this.selectedId, {
+        jointName: this.selectedJointName,
+        ikName: this.selectedIKName,
+      });
+    }
+  }
+
+  setInteractionMode(mode) {
+    this.interactionMode = mode === 'pose' ? 'pose' : 'object';
+    if (this.interactionMode === 'object') {
+      this.selectedIKName = null;
+      this.selectedJointName = null;
+    } else if (this.selectedId) {
+      const node = this.nodeMap.get(this.selectedId);
+      if (node?.skeletonType === 'biped' && !this.selectedJointName) {
+        this.selectedJointName = 'head';
+      }
+    }
+    this._attachActiveGizmo();
+  }
+
+  setTransformMode(mode) {
+    if (!['translate', 'rotate', 'scale'].includes(mode)) return;
+    this.transformMode = mode;
+    if (this.interactionMode === 'object') {
+      this.transformControls.setMode(mode);
+      this.transformControls.setSpace(mode === 'translate' ? 'world' : 'local');
+    }
+  }
+
+  setSelectedJoint(jointName) {
+    this.selectedJointName = jointName;
+    this.selectedIKName = null;
+    if (this.interactionMode !== 'pose') {
+      this.interactionMode = 'pose';
+    }
+    this._attachActiveGizmo();
+  }
+
+  setTranslucent(enabled) {
+    this.translucent = Boolean(enabled);
+    this.nodeMap.forEach((node) => {
+      if (node.setTranslucent) node.setTranslucent(this.translucent);
+    });
+  }
+
+  setStudioTheme(themeName) {
+    this.studioTheme = themeName === 'dark' ? 'dark' : 'light';
+    const t = STUDIO_THEMES[this.studioTheme];
+    this.scene.background = new THREE.Color(t.bg);
+    this.floorMat.color.setHex(t.floor);
+    this.hemiLight.color.setHex(t.hemiSky);
+    this.hemiLight.groundColor.setHex(t.hemiGround);
+    this.scene.remove(this.gridHelper);
+    this.gridHelper.geometry.dispose();
+    this.gridHelper.material.dispose();
+    this.gridHelper = new THREE.GridHelper(16, 16, t.gridMain, t.gridSub);
+    this.gridHelper.position.y = 0.002;
+    this.gridHelper.material.transparent = true;
+    this.gridHelper.material.opacity = this.studioTheme === 'dark' ? 0.55 : 0.45;
+    this.gridHelper.visible = this.showGrid;
+    this.gridHelper.userData.isHelper = true;
+    this.scene.add(this.gridHelper);
+    this._rebalanceStudioLights();
+  }
+
+  setShowGrid(visible) {
+    this.showGrid = Boolean(visible);
+    this.gridHelper.visible = this.showGrid;
+  }
+
+  setShowIKHandles(visible) {
+    this.showIKHandles = Boolean(visible);
+    this.ikGroup.visible = this.showIKHandles;
+  }
+
+  setCameraLocked(locked) {
+    this.cameraLocked = Boolean(locked);
+    this.controls.enabled = !this.cameraLocked && !this.transformControls.dragging;
+  }
+
+  setFocalLength(mm) {
+    const val = Math.max(16, Math.min(200, Number(mm) || 35));
+    this.camera.setFocalLength(val);
+    this.camera.updateProjectionMatrix();
+    if (this.callbacks.onCameraChange) this.callbacks.onCameraChange(this.getCameraMeta());
+  }
+
+  setCameraRoll(deg) {
+    this.cameraRollDeg = Math.max(-35, Math.min(35, Number(deg) || 0));
+    if (this.callbacks.onCameraChange) this.callbacks.onCameraChange(this.getCameraMeta());
+  }
+
+  applyCameraPreset(presetName) {
+    const preset = CAMERA_PRESETS[presetName] || CAMERA_PRESETS.front;
+    this.activeCameraPreset = presetName;
+    this.camera.position.set(preset.pos[0], preset.pos[1], preset.pos[2]);
+    this.controls.target.set(preset.target[0], preset.target[1], preset.target[2]);
+    this.controls.update();
+    this.updateAllGazeTargets();
+    if (this.callbacks.onCameraChange) this.callbacks.onCameraChange(this.getCameraMeta());
+  }
+
+  restoreCamera3D(camMeta) {
+    if (!camMeta || !camMeta.position) return;
+    this.camera.position.set(camMeta.position.x, camMeta.position.y, camMeta.position.z);
+    if (camMeta.target) {
+      this.controls.target.set(camMeta.target.x, camMeta.target.y, camMeta.target.z);
+    }
+    if (camMeta.focalLengthMm > 0) {
+      this.camera.setFocalLength(camMeta.focalLengthMm);
+    } else if (camMeta.fov > 0) {
+      this.camera.fov = camMeta.fov;
+      this.camera.updateProjectionMatrix();
+    }
+    if (typeof camMeta.rollDeg === 'number') this.cameraRollDeg = camMeta.rollDeg;
+    if (camMeta.preset) this.activeCameraPreset = camMeta.preset;
+    this.controls.update();
+    this.updateAllGazeTargets();
+  }
+
+  getCameraMeta() {
+    return computeCameraCinematography(this.camera, this.controls, this.cameraRollDeg, this.activeCameraPreset);
+  }
+
+  faceElementRelativeToCamera(elId, facingKey) {
+    const node = this.nodeMap.get(elId);
+    if (!node) return;
+    const toCam = new THREE.Vector3().subVectors(this.camera.position, node.root.position);
+    toCam.y = 0;
+    const camYaw = Math.atan2(toCam.x, toCam.z);
+    const offsets = {
+      front: 0,
+      three_quarter_left: -Math.PI / 5,
+      three_quarter_right: Math.PI / 5,
+      left: -Math.PI / 2,
+      right: Math.PI / 2,
+      back: Math.PI,
+    };
+    node.root.rotation.y = camYaw + (offsets[facingKey] ?? 0);
+    node.syncIKHandles?.();
+    this.updateAllGazeTargets();
+    if (this.callbacks.onSceneMutated) this.callbacks.onSceneMutated(elId);
+  }
+
+  resize() {
+    if (this.disposed) return;
+    const w = Math.max(200, this.mountEl.clientWidth || 800);
+    const h = Math.max(150, this.mountEl.clientHeight || 600);
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+    this.renderer.setSize(w, h, false);
+  }
+
+  _renderFrame() {
+    this.controls.update();
+    if (Math.abs(this.cameraRollDeg) >= 0.25) {
+      const lookDir = new THREE.Vector3().subVectors(this.controls.target, this.camera.position).normalize();
+      this.camera.up.set(0, 1, 0).applyAxisAngle(lookDir, THREE.MathUtils.degToRad(this.cameraRollDeg));
+      this.camera.lookAt(this.controls.target);
+    } else {
+      this.camera.up.set(0, 1, 0);
+    }
+    this.renderer.render(this.scene, this.camera);
+  }
+
+  _animate() {
+    if (this.disposed) return;
+    this.rafId = requestAnimationFrame(() => this._animate());
+    this._renderFrame();
+  }
+
+  captureDataURL(width = 1024, height = 768, opts = {}) {
+    const prevTransformVis = this.transformHelper.visible;
+    const prevIKVis = this.ikGroup.visible;
+    const prevGridVis = this.gridHelper.visible;
+    const prevSize = new THREE.Vector2();
+    this.renderer.getSize(prevSize);
+    const prevAspect = this.camera.aspect;
+
+    this.transformHelper.visible = false;
+    this.ikGroup.visible = false;
+    if (opts.hideGrid !== false) this.gridHelper.visible = false;
+
+    const hiddenHelpers = [];
+    this.nodeMap.forEach((node) => {
+      if (node.selectionRing && node.selectionRing.visible) {
+        node.selectionRing.visible = false;
+        hiddenHelpers.push(node.selectionRing);
+      }
+      if (node.helperGroup && node.helperGroup.visible) {
+        node.helperGroup.visible = false;
+        hiddenHelpers.push(node.helperGroup);
+      }
+      if (opts.hideNotes && node.elementType === 'note' && node.root.visible) {
+        node.root.visible = false;
+        hiddenHelpers.push(node.root);
+      }
+    });
+
+    this.camera.aspect = width / height;
+    this.camera.updateProjectionMatrix();
+    this.renderer.setSize(width, height, false);
+    this._renderFrame();
+    const dataUrl = this.renderer.domElement.toDataURL('image/png');
+
+    // Restore
+    this.camera.aspect = prevAspect;
+    this.camera.updateProjectionMatrix();
+    this.renderer.setSize(prevSize.x, prevSize.y, false);
+    this.transformHelper.visible = prevTransformVis;
+    this.ikGroup.visible = prevIKVis;
+    this.gridHelper.visible = prevGridVis;
+    hiddenHelpers.forEach((obj) => {
+      obj.visible = true;
+    });
+    this._renderFrame();
+    return dataUrl;
+  }
+
+  dispose() {
+    this.disposed = true;
+    if (this.rafId) cancelAnimationFrame(this.rafId);
+    this._resizeObserver?.disconnect();
+    this.renderer.domElement.removeEventListener('pointerdown', this._onPointerDown);
+    this.renderer.domElement.removeEventListener('pointerup', this._onPointerUp);
+    this.nodeMap.forEach((node) => node.dispose?.());
+    this.nodeMap.clear();
+    this.renderer.dispose();
+  }
+}

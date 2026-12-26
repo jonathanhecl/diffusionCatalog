@@ -1692,3 +1692,78 @@ func TestMultiProviderProbingAndRoleRouting(t *testing.T) {
 	}
 }
 
+func TestCompileSceneDirectorManifest3DAndVisionHint(t *testing.T) {
+	ctx := context.Background()
+	tmpDir := t.TempDir()
+	dbPath := filepath.Join(tmpDir, "test_3d.db")
+	db, err := sqlite.Open(ctx, dbPath)
+	if err != nil {
+		t.Fatalf("failed to open sqlite: %v", err)
+	}
+	defer db.Close()
+
+	mockOllama := &mockOllamaProvider{}
+	repo := sqlite.NewRepository(db)
+	catalogSvc := NewCatalogService(tmpDir, repo, mockOllama)
+
+	scene3DJSON := `{
+		"sceneVersion": 2,
+		"aspectRatio": "16:9",
+		"canvasWidth": 1280,
+		"canvasHeight": 720,
+		"studioTheme": "light",
+		"translucent": true,
+		"camera3d": {
+			"position": {"x": 2.4, "y": 2.8, "z": 4.2},
+			"target": {"x": 0, "y": 0.9, "z": 0},
+			"fov": 26.9,
+			"focalLengthMm": 85,
+			"elevationDeg": 22,
+			"rollDeg": -10,
+			"angleLabel": "High Angle",
+			"preset": "high"
+		},
+		"environmentType": "outdoor",
+		"environment": "minimalist plaza at sunset",
+		"elements": [
+			{
+				"id": "p1",
+				"type": "character",
+				"subtype": "person",
+				"skeletonType": "biped",
+				"name": "Alex",
+				"gender": "male",
+				"physicalHeight": "182 cm",
+				"x": 520,
+				"y": 360,
+				"width": 180,
+				"height": 420,
+				"pos3d": {"x": -0.45, "y": 0, "z": 0.1},
+				"rot3d": {"x": 0, "y": 0.35, "z": 0},
+				"cameraDistance": 35,
+				"depthPlane": "foreground",
+				"facing": "three_quarter_right",
+				"poseName": "Holding Hand (Right)"
+			}
+		]
+	}`
+
+	manifest, err := catalogSvc.CompileSceneDirectorManifest(ctx, scene3DJSON)
+	if err != nil {
+		t.Fatalf("CompileSceneDirectorManifest 3D failed: %v", err)
+	}
+	for _, want := range []string{"High Angle", "22° elevation", "85mm portrait telephoto lens", "Dutch tilt 10° counter-clockwise", "Alex", "Holding Hand (Right)"} {
+		if !strings.Contains(manifest, want) {
+			t.Errorf("expected 3D manifest to contain %q, got:\n%s", want, manifest)
+		}
+	}
+
+	inMemoryDataURL := "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+	if _, _, _, err := catalogSvc.SynthesizeScenePrompt(ctx, scene3DJSON, "flux", "soft light", nil, nil, domain.PromptExecutionOverride{}, inMemoryDataURL); err != nil {
+		t.Fatalf("SynthesizeScenePrompt 3D failed: %v", err)
+	}
+	if !strings.Contains(mockOllama.lastUserPrompt, "3D mannequin scene staging render") {
+		t.Errorf("expected 3D vision hint in user prompt, got:\n%s", mockOllama.lastUserPrompt)
+	}
+}
+

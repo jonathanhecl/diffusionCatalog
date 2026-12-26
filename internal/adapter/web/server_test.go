@@ -265,8 +265,11 @@ func TestDirectorTabRendering(t *testing.T) {
 	if !strings.Contains(body, "director-container") {
 		t.Errorf("expected body to contain director-container, got:\n%s", body[:min(len(body), 500)])
 	}
-	if !strings.Contains(body, "directorSvg") {
-		t.Errorf("expected body to contain directorSvg canvas element")
+	if !strings.Contains(body, "director3dMount") {
+		t.Errorf("expected body to contain director3dMount 3D viewport element")
+	}
+	if !strings.Contains(body, `type="importmap"`) || !strings.Contains(body, "/static/js/director3d/director3d.js") {
+		t.Errorf("expected body to contain Three.js importmap and director3d.js module script")
 	}
 	if !strings.Contains(body, "ARTICULATED CHARACTERS") {
 		t.Errorf("expected body to contain character palette")
@@ -296,14 +299,14 @@ func TestDirectorTabRendering(t *testing.T) {
 		!strings.Contains(body, "Denim Miniskirt") || !strings.Contains(body, "Fast-Food Crew Uniform") {
 		t.Errorf("expected body to contain rich professional, formal, and feminine clothing presets")
 	}
-	if !strings.Contains(body, "charLookingAtSelect") || !strings.Contains(body, "gazeLinesGroup") || !strings.Contains(body, "gazeArrow") {
-		t.Errorf("expected body to contain Looking At gaze selector, gaze lines SVG group, and gaze arrowhead marker")
+	if !strings.Contains(body, "charLookingAtSelect") || !strings.Contains(body, "btnModePose") || !strings.Contains(body, "btnToggleTranslucent") {
+		t.Errorf("expected body to contain Looking At gaze selector, Pose/IK mode toggle, and Translucent toggle")
 	}
 	if !strings.Contains(body, `data-ratio="4:3"`) || !strings.Contains(body, `data-ratio="3:4"`) {
 		t.Errorf("expected body to contain 4:3 and 3:4 aspect ratio buttons")
 	}
-	if !strings.Contains(body, `viewBox="0 0 1024 768"`) {
-		t.Errorf("expected default SVG canvas viewBox to be 1024 768 (4:3)")
+	if !strings.Contains(body, `id="camLensSelect"`) || !strings.Contains(body, `id="camRollSlider"`) || !strings.Contains(body, `data-cam-preset="high"`) {
+		t.Errorf("expected body to contain 3D camera lens, Dutch tilt, and preset controls")
 	}
 	if !strings.Contains(body, "propSpecificTypeInput") || !strings.Contains(body, "propLabelInput") || !strings.Contains(body, "propDescInput") {
 		t.Errorf("expected body to contain propSpecificTypeInput, propLabelInput, and propDescInput for customizable props")
@@ -334,22 +337,17 @@ func TestDirectorTabRendering(t *testing.T) {
 			t.Errorf("expected legacy specific prop palette button %s to be removed", removedProp)
 		}
 	}
-	// Empty default scene & improved Camera Distance / Depth controls
-	if !strings.Contains(body, `id="emptyCanvasHint"`) {
-		t.Errorf("expected body to contain emptyCanvasHint SVG group for empty default scene")
+	// Empty default scene & real 3D camera/transform controls
+	if !strings.Contains(body, `id="emptyScene3dHint"`) {
+		t.Errorf("expected body to contain emptyScene3dHint overlay for empty default 3D scene")
 	}
 	if strings.Contains(body, `"Studio Sofa"`) || strings.Contains(body, `"Warm Key Light"`) {
 		t.Errorf("expected hardcoded default scene elements to be removed so canvas starts empty")
 	}
-	for _, depthCtrl := range []string{`id="depthControlGroup"`, `id="propDepthSlider"`, `data-depth-plane="extreme_foreground"`, `data-depth-plane="foreground"`, `data-depth-plane="midground"`, `data-depth-plane="background"`, `data-depth-plane="far_background"`, `id="chkAutoPerspectiveScale"`, `normalizeSceneElement`} {
-		if !strings.Contains(body, depthCtrl) {
-			t.Errorf("expected body to contain camera distance / depth control %s", depthCtrl)
+	for _, ctrl := range []string{`id="elColorPicker"`, `id="propPosX"`, `id="propPosY"`, `id="propPosZ"`, `id="btnSnapGround"`, `id="btnToggleIK"`, `id="fkJointControlGroup"`, `id="propFramingBadge"`, `id="cameraTelemetryPill"`} {
+		if !strings.Contains(body, ctrl) {
+			t.Errorf("expected body to contain 3D inspector/viewport control %s", ctrl)
 		}
-	}
-	if !strings.Contains(body, `data-pose-name="Hands Up (Surrender / Cheer)"`) ||
-		!strings.Contains(body, `data-pose-name="High Kick (Martial Arts)"`) ||
-		!strings.Contains(body, `data-pose-name="Shield Advance (Combat Stride)"`) {
-		t.Errorf("expected body to contain new pose presets in quick shelf")
 	}
 	if strings.Contains(body, `data-subtype="mannequin"`) {
 		t.Errorf("expected OpenPose mannequin button to be removed from palette")
@@ -445,24 +443,17 @@ func TestDirectorSavedLegacyCompositionRendering(t *testing.T) {
 		"Legacy Medieval Road",
 		"A knight and hound beside a vintage roadster in golden hour.",
 		`id="elementPropertiesBar"`,
-		`id="depthControlGroup"`,
+		`id="director3dMount"`,
 		`id="personIdentityGroup"`,
 		`id="quadrupedSpeciesGroup"`,
 		`id="propSpecificTypeInput"`,
-		`applySceneData(loadedScene)`,
-		`normalizeSceneElement`,
+		`window.__DIRECTOR_INIT__`,
+		`/static/js/director3d/director3d.js`,
 		`</html>`,
 	} {
 		if !strings.Contains(body, mustContain) {
 			t.Errorf("expected saved composition director page to contain %q (template may have aborted mid-page)", mustContain)
 		}
-	}
-
-	// Verify initial load runs AFTER activePoseCategory / activePoseShelfTab declarations (no TDZ ReferenceError)
-	declIdx := strings.Index(body, "let activePoseCategory = 'biped';")
-	loadIdx := strings.Index(body, "applySceneData(loadedScene);")
-	if declIdx == -1 || loadIdx == -1 || loadIdx < declIdx {
-		t.Errorf("expected initial applySceneData(loadedScene) (%d) to appear after let activePoseCategory (%d)", loadIdx, declIdx)
 	}
 }
 
@@ -637,7 +628,7 @@ func TestDirectorSavedCompositionsPreviewAndListAPI(t *testing.T) {
 	for _, token := range []string{
 		`id="savedScenesCount">1<`,
 		`id="scenesModalList"`,
-		`refreshSavedCompositions`,
+		`/static/js/director3d/director3d.js`,
 	} {
 		if !strings.Contains(body, token) {
 			t.Errorf("expected director HTML to contain %q", token)
@@ -1125,5 +1116,40 @@ func TestRemixStudioOriginalCaptionAndUserRequest(t *testing.T) {
 	}
 	if jsonResp["input_concept"] != "add heavy neon rain at night" {
 		t.Errorf("unexpected input_concept in JSON response: %v", jsonResp["input_concept"])
+	}
+}
+
+func TestEmbeddedStaticThreeJSAssets(t *testing.T) {
+	srv, err := NewServer(t.TempDir(), t.TempDir(), "none", nil, nil, nil)
+	if err != nil {
+		t.Fatalf("NewServer failed: %v", err)
+	}
+	handler := srv.Handler()
+
+	paths := []string{
+		"/static/vendor/three/three.module.min.js",
+		"/static/vendor/three/addons/controls/OrbitControls.js",
+		"/static/vendor/three/addons/controls/TransformControls.js",
+		"/static/vendor/three/addons/geometries/RoundedBoxGeometry.js",
+		"/static/js/director3d/mannequin.js",
+		"/static/js/director3d/poses3d.js",
+		"/static/js/director3d/props3d.js",
+		"/static/js/director3d/engine.js",
+		"/static/js/director3d/projection.js",
+		"/static/js/director3d/compat.js",
+		"/static/js/director3d/presets-ui.js",
+		"/static/js/director3d/director3d.js",
+	}
+	for _, p := range paths {
+		req := httptest.NewRequest("GET", p, nil)
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Errorf("GET %s returned %d, want 200", p, rec.Code)
+		}
+		ct := rec.Header().Get("Content-Type")
+		if !strings.Contains(ct, "javascript") {
+			t.Errorf("GET %s Content-Type = %q, want javascript", p, ct)
+		}
 	}
 }

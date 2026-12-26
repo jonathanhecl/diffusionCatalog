@@ -1263,6 +1263,25 @@ func (s *CatalogService) DeleteStudioPose(ctx context.Context, id int64) error {
 	return s.repo.DeleteStudioPose(ctx, id)
 }
 
+// Vec3DTO represents a 3D coordinate or Euler rotation triplet.
+type Vec3DTO struct {
+	X float64 `json:"x"`
+	Y float64 `json:"y"`
+	Z float64 `json:"z"`
+}
+
+// Camera3DDTO stores the active 3D perspective camera state and cinematography metadata.
+type Camera3DDTO struct {
+	Position      *Vec3DTO `json:"position,omitempty"`
+	Target        *Vec3DTO `json:"target,omitempty"`
+	FOV           float64  `json:"fov,omitempty"`
+	FocalLengthMm float64  `json:"focalLengthMm,omitempty"`
+	ElevationDeg  float64  `json:"elevationDeg,omitempty"`
+	RollDeg       float64  `json:"rollDeg,omitempty"`
+	AngleLabel    string   `json:"angleLabel,omitempty"`
+	Preset        string   `json:"preset,omitempty"`
+}
+
 // Scene Director DTOs for spatial prompt compilation
 type SceneElementDTO struct {
 	ID                string                 `json:"id"`
@@ -1278,6 +1297,10 @@ type SceneElementDTO struct {
 	Width             float64                `json:"width,omitempty"`
 	Height            float64                `json:"height,omitempty"`
 	Scale             float64                `json:"scale,omitempty"`
+	Pos3D             *Vec3DTO               `json:"pos3d,omitempty"`
+	Rot3D             *Vec3DTO               `json:"rot3d,omitempty"`
+	Scale3D           *Vec3DTO               `json:"scale3d,omitempty"`
+	Pose3D            map[string]Vec3DTO     `json:"pose3d,omitempty"`
 	DepthPlane        string                 `json:"depthPlane,omitempty"`     // "extreme_foreground", "foreground", "midground", "background", "far_background"
 	CameraDistance    *float64               `json:"cameraDistance,omitempty"` // 0 (closest to camera / extreme close-up) to 100 (farthest / horizon)
 	Rotation          float64                `json:"rotation,omitempty"`
@@ -1312,10 +1335,14 @@ type SceneElementDTO struct {
 }
 
 type SceneDirectorDTO struct {
+	SceneVersion    int               `json:"sceneVersion,omitempty"`
 	AspectRatio     string            `json:"aspectRatio"`
 	CanvasWidth     float64           `json:"canvasWidth"`
 	CanvasHeight    float64           `json:"canvasHeight"`
 	Perspective     string            `json:"perspective,omitempty"`     // "front" or "side"
+	StudioTheme     string            `json:"studioTheme,omitempty"`     // "light" or "dark"
+	Translucent     bool              `json:"translucent,omitempty"`
+	Camera3D        *Camera3DDTO      `json:"camera3d,omitempty"`
 	EnvironmentType string            `json:"environmentType,omitempty"` // "any", "indoor", "outdoor"
 	Environment     string            `json:"environment,omitempty"`
 	TimeOfDay       string            `json:"timeOfDay,omitempty"`
@@ -1709,7 +1736,49 @@ func resolveCharacterDisplayName(el SceneElementDTO) string {
 	return "Person / Character"
 }
 
-// CompileSceneDirectorManifest converts a structured 2D scene JSON into a spatial composition manifest.
+func formatCamera3DSummary(cam *Camera3DDTO) string {
+	if cam == nil {
+		return "Cinematic standard framing, eye-level angle."
+	}
+	var parts []string
+	angle := strings.TrimSpace(cam.AngleLabel)
+	if angle == "" {
+		angle = "eye-level"
+	}
+	if cam.ElevationDeg != 0 {
+		parts = append(parts, fmt.Sprintf("%s angle (%.0f° elevation)", angle, cam.ElevationDeg))
+	} else {
+		parts = append(parts, fmt.Sprintf("%s angle", angle))
+	}
+	if cam.FocalLengthMm > 0 {
+		lensDesc := "standard lens"
+		switch {
+		case cam.FocalLengthMm <= 28:
+			lensDesc = "wide-angle lens"
+		case cam.FocalLengthMm <= 40:
+			lensDesc = "moderate wide lens"
+		case cam.FocalLengthMm <= 65:
+			lensDesc = "standard natural lens"
+		case cam.FocalLengthMm <= 105:
+			lensDesc = "portrait telephoto lens"
+		default:
+			lensDesc = "compressed telephoto lens"
+		}
+		parts = append(parts, fmt.Sprintf("%.0fmm %s", cam.FocalLengthMm, lensDesc))
+	} else if cam.FOV > 0 {
+		parts = append(parts, fmt.Sprintf("%.0f° FOV", cam.FOV))
+	}
+	if math.Abs(cam.RollDeg) >= 1.5 {
+		tiltDir := "clockwise"
+		if cam.RollDeg < 0 {
+			tiltDir = "counter-clockwise"
+		}
+		parts = append(parts, fmt.Sprintf("Dutch tilt %.0f° %s", math.Abs(cam.RollDeg), tiltDir))
+	}
+	return strings.Join(parts, ", ") + "."
+}
+
+// CompileSceneDirectorManifest converts a structured 2D/3D scene JSON into a spatial composition manifest.
 func (s *CatalogService) CompileSceneDirectorManifest(ctx context.Context, sceneJSON string) (string, error) {
 	if strings.TrimSpace(sceneJSON) == "" || sceneJSON == "{}" {
 		return "Standard composition, eye-level framing, empty canvas (no staged subjects or props).", nil
@@ -1741,6 +1810,9 @@ func (s *CatalogService) CompileSceneDirectorManifest(ctx context.Context, scene
 	}
 
 	cameraSummary := "Cinematic standard framing, eye-level angle."
+	if scene.Camera3D != nil {
+		cameraSummary = formatCamera3DSummary(scene.Camera3D)
+	}
 	var subjectLines []string
 	var propLines []string
 	var lightLines []string
@@ -2211,7 +2283,12 @@ func (s *CatalogService) SynthesizeScenePrompt(ctx context.Context, sceneJSON, t
 			canUseVision = false
 		}
 		if canUseVision {
-			visualHint := fmt.Sprintf("This image is a visual canvas capture of a 2D scene staging layout with positioned subjects, poses, lighting, camera framing and environment elements.\n\nSpatial Layout Manifest:\n%s\n\nAnalyze the visual staging in the canvas image together with the spatial manifest to generate an evocative, highly-detailed diffusion prompt matching the exact positions, depth, poses, lighting, and elements depicted in the visual composition.", fullUserPrompt)
+			visualHintDesc := "a 2D scene staging layout with positioned subjects, poses, lighting, camera framing and environment elements"
+			var parsedScene SceneDirectorDTO
+			if json.Unmarshal([]byte(sceneJSON), &parsedScene) == nil && parsedScene.SceneVersion >= 2 {
+				visualHintDesc = "a 3D mannequin scene staging render with positioned stylized figures, gaze orientation, 3D camera perspective, lighting, shadows, and props"
+			}
+			visualHint := fmt.Sprintf("This image is a visual canvas capture of %s.\n\nSpatial Layout Manifest:\n%s\n\nAnalyze the visual staging in the canvas image together with the spatial manifest to generate an evocative, highly-detailed diffusion prompt matching the exact positions, depth, poses, lighting, and elements depicted in the visual composition.", visualHintDesc, fullUserPrompt)
 			generated, vErr := s.ollama.ImageToPrompt(ctx, route.ProviderType, route.BaseURL, route.APIKey, route.Model, sysPrompt, canvasImage, visualHint, route.ThinkLevel)
 			if vErr == nil && strings.TrimSpace(generated) != "" && !looksLikeManifestEcho(generated, inputConcept) {
 				durationSec = time.Since(startTime).Seconds()

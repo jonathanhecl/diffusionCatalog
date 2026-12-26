@@ -1,0 +1,1640 @@
+import { Director3DEngine } from './engine.js';
+import {
+  PASTEL_PALETTE,
+  BIPED_JOINT_NAMES,
+  QUADRUPED_JOINT_NAMES,
+  getDefaultHeightCmForElement,
+  parsePhysicalHeightMeters,
+} from './mannequin.js';
+import {
+  BIPED_POSES_3D,
+  QUADRUPED_POSES_3D,
+  resolvePose3DByName,
+  posePresetToPose3D,
+  mirrorPose3D,
+  clampJointEuler,
+} from './poses3d.js';
+import { hydrateSceneTo3D, serializeScene3D } from './compat.js';
+import {
+  DEPTH_PLANE_META,
+  projectElementsForManifest,
+  buildLocalManifestText,
+} from './projection.js';
+import { initPresetsUI, PROP_CATEGORY_META, STATURE_PRESETS } from './presets-ui.js';
+
+const ASPECT_DIMENSIONS = {
+  '4:3': [1024, 768],
+  '3:4': [768, 1024],
+  '16:9': [1280, 720],
+  '9:16': [720, 1280],
+  '1:1': [1024, 1024],
+  '21:9': [1344, 576],
+};
+
+function notify(msg, type = 'info') {
+  if (typeof window.showToast === 'function') window.showToast(msg, type);
+}
+
+function isTypingInInput(target) {
+  if (!target) return false;
+  const tag = (target.tagName || '').toUpperCase();
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
+}
+
+function initDirector3D() {
+  const mountEl = document.getElementById('director3dMount');
+  if (!mountEl) return;
+
+  const initData = window.__DIRECTOR_INIT__ || {};
+  const state = {
+    compositionId: Number(initData.compositionId || 0),
+    aspectRatio: '4:3',
+    width: 1024,
+    height: 768,
+    studioTheme: 'light',
+    translucent: false,
+    environmentType: 'any',
+    environment: '',
+    timeOfDay: '',
+    elements: [],
+    selectedId: null,
+    theaterMode: false,
+  };
+
+  let currentAbortController = null;
+  let customPosesCache = [];
+
+  const engine = new Director3DEngine(mountEl, {
+    onSelect: (id, meta) => {
+      state.selectedId = id;
+      updateInspector();
+      if (meta?.jointName) selectJointInUI(meta.jointName);
+    },
+    onSceneMutated: () => {
+      syncTransformInputs();
+      syncJointSlidersFromRig();
+      updateManifestPreview();
+    },
+    onTransformEnd: () => {
+      syncStateFromEngine();
+      updateManifestPreview();
+    },
+    onCameraChange: (camMeta) => {
+      updateCameraHUD(camMeta);
+      engine.updateAllGazeTargets();
+      updateManifestPreview();
+    },
+  });
+
+  function getSelectedElement() {
+    if (!state.selectedId) return null;
+    return state.elements.find((e) => e.id === state.selectedId) || null;
+  }
+
+  function syncStateFromEngine() {
+    state.elements.forEach((el) => {
+      const node = engine.nodeMap.get(el.id);
+      if (!node) return;
+      el.pos3d = {
+        x: Number(node.root.position.x.toFixed(4)),
+        y: Number(node.root.position.y.toFixed(4)),
+        z: Number(node.root.position.z.toFixed(4)),
+      };
+      el.rot3d = {
+        x: Number(node.root.rotation.x.toFixed(4)),
+        y: Number(node.root.rotation.y.toFixed(4)),
+        z: Number(node.root.rotation.z.toFixed(4)),
+      };
+      el.scale3d = {
+        x: Number(node.root.scale.x.toFixed(4)),
+        y: Number(node.root.scale.y.toFixed(4)),
+        z: Number(node.root.scale.z.toFixed(4)),
+      };
+      el.scale = el.scale3d.x;
+      if (el.type === 'character' && node.getPose3D) {
+        el.pose3d = node.getPose3D();
+      }
+    });
+  }
+
+  function updateEmptyHint() {
+    const hint = document.getElementById('emptyScene3dHint');
+    if (hint) hint.style.display = state.elements.length === 0 ? 'flex' : 'none';
+  }
+
+  function updateEnvironmentHUD() {
+    const badge = document.getElementById('canvasEnvironmentBadge');
+    const txt = document.getElementById('canvasEnvText');
+    if (!badge || !txt) return;
+    const parts = [];
+    if (state.environment?.trim()) parts.push(state.environment.trim());
+    if (state.timeOfDay?.trim()) parts.push(state.timeOfDay.trim());
+    if (parts.length) {
+      txt.textContent = parts.join(' · ');
+      badge.style.display = 'inline-flex';
+    } else {
+      badge.style.display = 'none';
+    }
+  }
+
+  function updateCameraHUD(camMeta) {
+    const hud = document.getElementById('cameraTelemetryPill');
+    if (!hud || !camMeta) return;
+    const rollStr = Math.abs(camMeta.rollDeg || 0) >= 1.5 ? ` · Tilt ${camMeta.rollDeg}°` : '';
+    hud.textContent = `${camMeta.focalLengthMm}mm · ${camMeta.angleLabel} (${camMeta.elevationDeg}°)${rollStr}`;
+  }
+
+  function updateManifestPreview() {
+    const viewer = document.getElementById('manifestViewer');
+    if (!viewer) return;
+    projectElementsForManifest(state.elements, engine.nodeMap, engine.camera, state.width, state.height);
+    const camMeta = engine.getCameraMeta();
+    const hint = document.getElementById('directorUserHint')?.value || '';
+    viewer.textContent = buildLocalManifestText(state, camMeta, hint);
+
+    // Update live computed depth/framing badge for selected element
+    const el = getSelectedElement();
+    const badge = document.getElementById('propFramingBadge');
+    const distVal = document.getElementById('depthDistanceVal');
+    if (el && badge) {
+      const planeKey = el.depthPlane || 'midground';
+      const meta = DEPTH_PLANE_META[planeKey] || DEPTH_PLANE_META.midground;
+      badge.textContent = meta.label;
+      badge.style.borderColor = meta.border;
+      badge.style.color = meta.color;
+    }
+    if (el && distVal) {
+      distVal.textContent = `${el.cameraDistance ?? 50}`;
+    }
+  }
+
+  function setAspectRatio(ratio) {
+    const dims = ASPECT_DIMENSIONS[ratio] || ASPECT_DIMENSIONS['4:3'];
+    state.aspectRatio = ASPECT_DIMENSIONS[ratio] ? ratio : '4:3';
+    state.width = dims[0];
+    state.height = dims[1];
+    mountEl.style.aspectRatio = `${dims[0]} / ${dims[1]}`;
+
+    document.querySelectorAll('.aspect-btn').forEach((btn) => {
+      const active = btn.getAttribute('data-ratio') === state.aspectRatio;
+      btn.classList.toggle('active', active);
+      btn.style.background = active ? 'var(--accent-primary)' : '';
+      btn.style.color = active ? 'var(--accent-primary-text)' : '';
+      btn.style.borderColor = active ? 'var(--accent-primary)' : '';
+    });
+
+    requestAnimationFrame(() => {
+      engine.resize();
+      updateManifestPreview();
+    });
+  }
+
+  // --- Pose Application & Shelves ---
+  function applyPoseByName(poseName) {
+    const el = getSelectedElement();
+    if (!el || el.type !== 'character') {
+      notify('Select a character first to apply a pose.', 'info');
+      return;
+    }
+    const isQuad = el.skeletonType === 'quadruped';
+    const customMatch = customPosesCache.find((p) => p.name === poseName);
+    let pose3d = null;
+    if (customMatch) {
+      try {
+        const parsed = JSON.parse(customMatch.pose_json);
+        if (parsed && typeof parsed === 'object') pose3d = parsed;
+      } catch (_) {}
+    }
+    if (!pose3d) {
+      const preset = resolvePose3DByName(poseName, isQuad);
+      pose3d = posePresetToPose3D(preset);
+    }
+
+    el.poseName = poseName;
+    el.pose3d = pose3d;
+    const node = engine.nodeMap.get(el.id);
+    if (node) {
+      node.applyPose3D(pose3d);
+      if (!poseName.toLowerCase().includes('hang')) node.snapToFloor?.();
+      node.syncIKHandles?.();
+    }
+    const poseInput = document.getElementById('charPoseInput');
+    if (poseInput) poseInput.value = poseName;
+    const sel = document.getElementById('posePresetSelect');
+    if (sel) sel.value = poseName;
+    engine.updateAllGazeTargets();
+    syncJointSlidersFromRig();
+    updateManifestPreview();
+  }
+
+  function populatePoseDropdownAndShelves() {
+    const sel = document.getElementById('posePresetSelect');
+    if (sel) {
+      sel.innerHTML = '<option value="">-- Quick 3D Pose --</option>';
+      if (customPosesCache.length > 0) {
+        const cg = document.createElement('optgroup');
+        cg.label = 'Saved Custom Poses';
+        customPosesCache.forEach((p) => {
+          const opt = document.createElement('option');
+          opt.value = p.name;
+          opt.textContent = p.name;
+          cg.appendChild(opt);
+        });
+        sel.appendChild(cg);
+      }
+      const bg = document.createElement('optgroup');
+      bg.label = 'Biped 3D Poses';
+      Object.keys(BIPED_POSES_3D).forEach((name) => {
+        const opt = document.createElement('option');
+        opt.value = name;
+        opt.textContent = name;
+        bg.appendChild(opt);
+      });
+      sel.appendChild(bg);
+
+      const qg = document.createElement('optgroup');
+      qg.label = 'Quadruped 3D Poses';
+      Object.keys(QUADRUPED_POSES_3D).forEach((name) => {
+        const opt = document.createElement('option');
+        opt.value = name;
+        opt.textContent = name;
+        qg.appendChild(opt);
+      });
+      sel.appendChild(qg);
+    }
+
+    const bipedGrid = document.getElementById('quickPoseGridFront');
+    if (bipedGrid) {
+      bipedGrid.innerHTML = '';
+      Object.keys(BIPED_POSES_3D).forEach((name) => {
+        const shortLabel = name
+          .replace('Holding Hand (Left)', 'Hold Hand L')
+          .replace('Holding Hand (Right)', 'Hold Hand R')
+          .replace('Sitting Cross-Legged (Lotus)', 'Lotus Sit')
+          .replace('Sitting Legs Forward', 'Legs Front')
+          .replace('Sitting Relaxed', 'Sit Relaxed')
+          .replace('Walking / Striding', 'Walk')
+          .replace('Running / Sprint', 'Run')
+          .replace('Crouching Action', 'Crouch')
+          .replace('Reaching Dynamic', 'Reach Up')
+          .replace('Hands Up (Surrender / Cheer)', 'Hands Up')
+          .replace('Hands on Face (Shock)', 'Hands Face')
+          .replace('Boxing Guard (Defense)', 'Boxing')
+          .replace('Kneeling (Both Knees)', 'Kneel (2)')
+          .replace('Kneeling (One Knee)', 'Kneel (1)')
+          .replace('Crawling / All Fours', 'Crawl')
+          .replace('High Kick (Martial Arts)', 'High Kick')
+          .replace('Hanging / Suspended', 'Hang')
+          .replace('Victory (Chest Out)', 'Victory')
+          .replace('Warrior II (Yoga Pose)', 'Warrior II')
+          .replace('Defeated (Collapsed)', 'Defeated')
+          .replace('Pointing Forward', 'Point')
+          .replace(/\s*\([^)]*\)/g, '');
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'btn-ghost quick-pose-btn';
+        btn.style.cssText = 'padding:4px 3px;font-size:9.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
+        btn.title = name;
+        btn.textContent = shortLabel;
+        btn.addEventListener('click', () => applyPoseByName(name));
+        bipedGrid.appendChild(btn);
+      });
+    }
+
+    const quadGrid = document.getElementById('quickPoseGridQuadrupedFront');
+    if (quadGrid) {
+      quadGrid.innerHTML = '';
+      Object.keys(QUADRUPED_POSES_3D).forEach((name) => {
+        const shortLabel = name.replace('Quadruped: ', '');
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'btn-ghost quick-pose-btn';
+        btn.style.cssText = 'padding:4px 4px;font-size:10px;color:#34d399;border-color:rgba(52,211,153,0.3);';
+        btn.title = name;
+        btn.textContent = shortLabel;
+        btn.addEventListener('click', () => applyPoseByName(name));
+        quadGrid.appendChild(btn);
+      });
+    }
+  }
+
+  // --- Add / Duplicate / Delete Elements ---
+  function addElement(type, subtype) {
+    const id = `el_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
+    const existingCount = state.elements.length;
+    const charCount = state.elements.filter((e) => e.type === 'character').length;
+    const staggerX = charCount === 0 ? 0 : (charCount % 2 === 1 ? 0.62 : -0.62) * Math.ceil(charCount / 2);
+
+    let el = {
+      id,
+      type,
+      subtype,
+      pos3d: { x: 0, y: 0, z: 0 },
+      rot3d: { x: 0, y: 0, z: 0 },
+      scale3d: { x: 1, y: 1, z: 1 },
+      scale: 1.0,
+      layer: existingCount + 1,
+    };
+
+    if (type === 'character') {
+      const isQuad = subtype === 'quadruped';
+      const defaultColor = PASTEL_PALETTE[charCount % PASTEL_PALETTE.length];
+      if (isQuad) {
+        el = {
+          ...el,
+          subtype: 'quadruped',
+          skeletonType: 'quadruped',
+          species: 'dog',
+          name: `Quadruped ${charCount + 1}`,
+          physicalHeight: '75 cm',
+          color: defaultColor,
+          poseName: 'Quadruped: Standing Alert',
+          pose3d: posePresetToPose3D(QUADRUPED_POSES_3D['Quadruped: Standing Alert']),
+          pos3d: { x: staggerX || 0.85, y: 0, z: 0.25 },
+        };
+      } else {
+        const defaultName = charCount === 0 ? 'Figure A' : (charCount === 1 ? 'Figure B' : `Person ${charCount + 1}`);
+        const defaultHeight = charCount === 1 ? '168 cm' : '180 cm';
+        el = {
+          ...el,
+          subtype: 'person',
+          skeletonType: 'biped',
+          gender: charCount === 1 ? 'female' : 'male',
+          stature: 'average',
+          name: defaultName,
+          physicalHeight: defaultHeight,
+          color: defaultColor,
+          poseName: 'Standing Idle',
+          pose3d: posePresetToPose3D(BIPED_POSES_3D['Standing Idle']),
+          pos3d: { x: charCount === 0 ? -0.32 : (charCount === 1 ? 0.32 : staggerX), y: 0, z: 0 },
+        };
+      }
+    } else if (type === 'prop') {
+      const isMarker = subtype === 'marker';
+      const meta = PROP_CATEGORY_META[subtype] || PROP_CATEGORY_META.object;
+      const activeChar = state.elements.find((e) => e.id === state.selectedId && e.type === 'character')
+        || state.elements.find((e) => e.type === 'character');
+      el = {
+        ...el,
+        markerRole: isMarker ? 'character_feature' : 'environment',
+        specificType: isMarker ? 'robotic arm' : (meta.examples[0] || ''),
+        label: isMarker ? 'Feature' : meta.shortLabel,
+        description: '',
+        targetCharacterId: isMarker && activeChar ? activeChar.id : '',
+        targetBodyPart: isMarker ? 'l_elbow' : '',
+        pos3d: { x: isMarker ? 0 : (existingCount % 3 - 1) * 1.1, y: isMarker ? 1.2 : 0, z: isMarker ? 0 : -1.1 },
+      };
+    } else if (type === 'light') {
+      el = {
+        ...el,
+        lightType: 'Directional Key Light',
+        color: '#fde68a',
+        pos3d: { x: 2.2, y: 3.1, z: 2.4 },
+      };
+    } else if (type === 'note') {
+      el = {
+        ...el,
+        text: 'Director note here',
+        pos3d: { x: 0, y: 2.25, z: 0 },
+      };
+    }
+
+    state.elements.push(el);
+    engine.syncElements(state.elements);
+    updateEmptyHint();
+    engine.selectElement(el.id);
+    updateManifestPreview();
+  }
+
+  function deleteSelectedElement() {
+    if (!state.selectedId) return;
+    const idx = state.elements.findIndex((e) => e.id === state.selectedId);
+    if (idx === -1) return;
+    state.elements.splice(idx, 1);
+    state.selectedId = null;
+    engine.syncElements(state.elements);
+    updateEmptyHint();
+    updateInspector();
+    updateManifestPreview();
+  }
+
+  function duplicateSelectedElement() {
+    const src = getSelectedElement();
+    if (!src) return;
+    syncStateFromEngine();
+    const copy = JSON.parse(JSON.stringify(src));
+    copy.id = `el_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
+    if (copy.name) copy.name += ' Copy';
+    copy.pos3d = { x: (src.pos3d?.x || 0) + 0.65, y: src.pos3d?.y || 0, z: (src.pos3d?.z || 0) };
+    if (copy.type === 'character') {
+      const charIdx = state.elements.filter((e) => e.type === 'character').length;
+      copy.color = PASTEL_PALETTE[charIdx % PASTEL_PALETTE.length];
+    }
+    state.elements.push(copy);
+    engine.syncElements(state.elements);
+    updateEmptyHint();
+    engine.selectElement(copy.id);
+    updateManifestPreview();
+  }
+
+  // --- Inspector UI Sync ---
+  function populateJointSelector(el) {
+    const sel = document.getElementById('fkJointSelect');
+    if (!sel || !el || el.type !== 'character') return;
+    const names = el.skeletonType === 'quadruped' ? QUADRUPED_JOINT_NAMES : BIPED_JOINT_NAMES;
+    const prev = sel.value;
+    sel.innerHTML = '';
+    names.forEach((n) => {
+      const opt = document.createElement('option');
+      opt.value = n;
+      opt.textContent = n.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+      sel.appendChild(opt);
+    });
+    if (names.includes(prev)) sel.value = prev;
+    else sel.value = el.skeletonType === 'quadruped' ? 'head' : 'head';
+  }
+
+  function selectJointInUI(jointName) {
+    const sel = document.getElementById('fkJointSelect');
+    if (!sel) return;
+    if (Array.from(sel.options).some((o) => o.value === jointName)) {
+      sel.value = jointName;
+      syncJointSlidersFromRig();
+    }
+  }
+
+  function syncJointSlidersFromRig() {
+    const el = getSelectedElement();
+    const sel = document.getElementById('fkJointSelect');
+    if (!el || el.type !== 'character' || !sel) return;
+    const node = engine.nodeMap.get(el.id);
+    const j = node?.joints?.[sel.value];
+    if (!j) return;
+    const toDeg = (rad) => Math.round((rad * 180) / Math.PI);
+    const rx = document.getElementById('fkRotX');
+    const ry = document.getElementById('fkRotY');
+    const rz = document.getElementById('fkRotZ');
+    const vx = document.getElementById('fkRotXVal');
+    const vy = document.getElementById('fkRotYVal');
+    const vz = document.getElementById('fkRotZVal');
+    if (rx) rx.value = toDeg(j.rotation.x);
+    if (ry) ry.value = toDeg(j.rotation.y);
+    if (rz) rz.value = toDeg(j.rotation.z);
+    if (vx) vx.textContent = `${toDeg(j.rotation.x)}°`;
+    if (vy) vy.textContent = `${toDeg(j.rotation.y)}°`;
+    if (vz) vz.textContent = `${toDeg(j.rotation.z)}°`;
+  }
+
+  function syncTransformInputs() {
+    const el = getSelectedElement();
+    if (!el) return;
+    const node = engine.nodeMap.get(el.id);
+    if (!node) return;
+    const yawDeg = Math.round((node.root.rotation.y * 180) / Math.PI);
+    const sc = Number(node.root.scale.x.toFixed(2));
+    const rSlider = document.getElementById('propRotateSlider');
+    const rVal = document.getElementById('propRotateVal');
+    const sSlider = document.getElementById('propScaleSlider');
+    const sVal = document.getElementById('propScaleVal');
+    const posX = document.getElementById('propPosX');
+    const posY = document.getElementById('propPosY');
+    const posZ = document.getElementById('propPosZ');
+    if (rSlider) rSlider.value = Math.max(-180, Math.min(180, ((yawDeg + 180) % 360 + 360) % 360 - 180));
+    if (rVal) rVal.textContent = `${yawDeg}°`;
+    if (sSlider) sSlider.value = sc;
+    if (sVal) sVal.textContent = `${sc.toFixed(2)}x`;
+    if (posX) posX.value = node.root.position.x.toFixed(2);
+    if (posY) posY.value = node.root.position.y.toFixed(2);
+    if (posZ) posZ.value = node.root.position.z.toFixed(2);
+  }
+
+  function updateInspector() {
+    const el = getSelectedElement();
+    const noSel = document.getElementById('noSelectionMsg');
+    const controls = document.getElementById('selectionControls');
+    const badge = document.getElementById('charSelectedBadge');
+    const facingGrp = document.getElementById('facingControlGroup');
+    const lookingGrp = document.getElementById('lookingAtControlGroup');
+    const poseGrp = document.getElementById('poseControlGroup');
+    const fkGrp = document.getElementById('fkJointControlGroup');
+    const charPanel = document.getElementById('charCustomizationPanel');
+    const propGrp = document.getElementById('propControlGroup');
+    const noteGrp = document.getElementById('noteControlGroup');
+    const colorRow = document.getElementById('elColorRow');
+    const colorPicker = document.getElementById('elColorPicker');
+
+    if (!el) {
+      if (noSel) noSel.style.display = 'block';
+      if (controls) controls.style.display = 'none';
+      if (badge) badge.textContent = '';
+      return;
+    }
+
+    if (noSel) noSel.style.display = 'none';
+    if (controls) controls.style.display = 'flex';
+    if (badge) badge.textContent = el.name || el.specificType || el.label || el.type;
+
+    syncTransformInputs();
+    if (colorRow && colorPicker) {
+      const hasColor = el.type === 'character' || el.type === 'prop' || el.type === 'light';
+      colorRow.style.display = hasColor ? 'flex' : 'none';
+      if (hasColor) colorPicker.value = el.color || '#8fa89f';
+    }
+
+    const isChar = el.type === 'character';
+    const isQuad = isChar && el.skeletonType === 'quadruped';
+    if (facingGrp) facingGrp.style.display = isChar ? 'flex' : 'none';
+    if (lookingGrp) lookingGrp.style.display = isChar ? 'flex' : 'none';
+    if (poseGrp) poseGrp.style.display = isChar ? 'flex' : 'none';
+    if (fkGrp) fkGrp.style.display = isChar ? 'flex' : 'none';
+    if (charPanel) charPanel.style.display = isChar ? 'flex' : 'none';
+    if (propGrp) propGrp.style.display = el.type === 'prop' ? 'flex' : 'none';
+    if (noteGrp) noteGrp.style.display = el.type === 'note' ? 'flex' : 'none';
+
+    if (isChar) {
+      const personId = document.getElementById('personIdentityGroup');
+      const quadId = document.getElementById('quadrupedSpeciesGroup');
+      if (personId) personId.style.display = isQuad ? 'none' : 'flex';
+      if (quadId) quadId.style.display = isQuad ? 'flex' : 'none';
+
+      document.querySelectorAll('.char-gender-btn').forEach((b) => {
+        b.classList.toggle('active', b.getAttribute('data-gender') === (el.gender || 'androgynous'));
+      });
+      document.querySelectorAll('.char-stature-btn').forEach((b) => {
+        b.classList.toggle('active', b.getAttribute('data-stature') === (el.stature || 'average'));
+      });
+      const statSum = document.getElementById('charStatureSummary');
+      if (statSum) statSum.textContent = STATURE_PRESETS[el.stature]?.label || el.stature || 'Average';
+
+      const setVal = (id, v) => {
+        const node = document.getElementById(id);
+        if (node) node.value = v || '';
+      };
+      setVal('charSpeciesInput', el.species);
+      setVal('charNameInput', el.name);
+      setVal('charAgeInput', el.age);
+      setVal('charHeightInput', el.physicalHeight);
+      setVal('charPhysiqueInput', el.physique);
+      setVal('charPoseInput', el.poseName);
+      setVal('charAnatomyInput', el.anatomy);
+      setVal('charExpressionInput', el.expression);
+      setVal('charHairInput', el.hair);
+      setVal('charClothingInput', el.clothing);
+      setVal('charDetailsInput', el.details);
+
+      const lookSel = document.getElementById('charLookingAtSelect');
+      if (lookSel) {
+        lookSel.innerHTML = '<option value="">-- Neutral / Straight Ahead --</option><option value="__camera__">📷 Camera Lens</option>';
+        state.elements.forEach((other) => {
+          if (other.id === el.id || other.type === 'note') return;
+          const opt = document.createElement('option');
+          opt.value = other.id;
+          opt.textContent = other.name || other.specificType || other.label || other.type;
+          lookSel.appendChild(opt);
+        });
+        lookSel.value = el.lookingAtId || '';
+      }
+
+      populateJointSelector(el);
+      syncJointSlidersFromRig();
+    } else if (el.type === 'prop') {
+      const subSel = document.getElementById('propSubtypeSelect');
+      const specIn = document.getElementById('propSpecificTypeInput');
+      const descIn = document.getElementById('propDescInput');
+      const lblIn = document.getElementById('propLabelInput');
+      const roleSel = document.getElementById('propRoleSelect');
+      const featCtrl = document.getElementById('propFeatureControls');
+      const targetCharSel = document.getElementById('propTargetCharSelect');
+      const bodyPartIn = document.getElementById('propBodyPartInput');
+
+      if (subSel) subSel.value = el.subtype || 'object';
+      if (specIn) specIn.value = el.specificType || '';
+      if (descIn) descIn.value = el.description || '';
+      if (lblIn) lblIn.value = el.label || '';
+      if (roleSel) roleSel.value = el.markerRole || 'environment';
+      if (featCtrl) featCtrl.style.display = el.markerRole === 'character_feature' ? 'flex' : 'none';
+      if (targetCharSel) {
+        targetCharSel.innerHTML = '<option value="">🎯 [Unattached]</option>';
+        state.elements.filter((x) => x.type === 'character').forEach((ch) => {
+          const opt = document.createElement('option');
+          opt.value = ch.id;
+          opt.textContent = ch.name || 'Character';
+          targetCharSel.appendChild(opt);
+        });
+        targetCharSel.value = el.targetCharacterId || '';
+      }
+      if (bodyPartIn) bodyPartIn.value = el.targetBodyPart || '';
+
+      const chipsEl = document.getElementById('propExampleChips');
+      if (chipsEl) {
+        chipsEl.innerHTML = '';
+        const meta = PROP_CATEGORY_META[el.subtype] || PROP_CATEGORY_META.object;
+        meta.examples.forEach((ex) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'director-chip-btn';
+          btn.textContent = ex;
+          btn.addEventListener('click', () => {
+            el.specificType = ex;
+            if (specIn) specIn.value = ex;
+            engine.rebuildElementNode(el);
+            updateManifestPreview();
+          });
+          chipsEl.appendChild(btn);
+        });
+      }
+    } else if (el.type === 'note') {
+      const noteIn = document.getElementById('noteTextInput');
+      if (noteIn) noteIn.value = el.text || '';
+    }
+
+    updateManifestPreview();
+  }
+
+  // --- Wire Toolbar & Viewport 3D Controls ---
+  document.querySelectorAll('.aspect-btn').forEach((btn) => {
+    btn.addEventListener('click', () => setAspectRatio(btn.getAttribute('data-ratio')));
+  });
+
+  document.getElementById('btnToggleTheater')?.addEventListener('click', () => {
+    state.theaterMode = !state.theaterMode;
+    const grid = document.getElementById('directorWorkspaceGrid');
+    const pal = document.getElementById('paletteSidebar');
+    const insp = document.getElementById('elementPropertiesBar');
+    if (grid) {
+      grid.style.gridTemplateColumns = state.theaterMode ? 'minmax(0, 1fr)' : '';
+    }
+    if (pal) pal.style.display = state.theaterMode ? 'none' : 'flex';
+    if (insp) insp.style.display = state.theaterMode ? 'none' : 'flex';
+    requestAnimationFrame(() => engine.resize());
+  });
+
+  document.getElementById('btnNewScene')?.addEventListener('click', () => {
+    state.compositionId = 0;
+    state.elements = [];
+    state.selectedId = null;
+    state.environment = '';
+    state.timeOfDay = '';
+    document.getElementById('sceneNameInput').value = 'Untitled 3D Scene';
+    document.getElementById('sceneIdBadge').textContent = 'Unsaved Scene';
+    document.getElementById('sceneEnvironmentInput').value = '';
+    document.getElementById('sceneTimeOfDayInput').value = '';
+    engine.syncElements(state.elements);
+    engine.applyCameraPreset('front');
+    updateEmptyHint();
+    updateEnvironmentHUD();
+    updateInspector();
+    updateManifestPreview();
+  });
+
+  // Camera Presets & Lens controls
+  document.querySelectorAll('.cam-preset-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const preset = btn.getAttribute('data-cam-preset');
+      engine.applyCameraPreset(preset);
+      document.querySelectorAll('.cam-preset-btn').forEach((b) => b.classList.toggle('active', b === btn));
+    });
+  });
+
+  document.getElementById('camLensSelect')?.addEventListener('change', (e) => {
+    engine.setFocalLength(Number(e.target.value));
+  });
+
+  document.getElementById('camRollSlider')?.addEventListener('input', (e) => {
+    const val = Number(e.target.value);
+    engine.setCameraRoll(val);
+    const lbl = document.getElementById('camRollVal');
+    if (lbl) lbl.textContent = `${val}°`;
+  });
+
+  function syncModeButtons() {
+    document.getElementById('btnModeObject')?.classList.toggle('active', engine.interactionMode === 'object');
+    document.getElementById('btnModePose')?.classList.toggle('active', engine.interactionMode === 'pose');
+    document.querySelectorAll('.gizmo-mode-btn').forEach((b) => {
+      b.classList.toggle('active', b.getAttribute('data-gizmo') === engine.transformMode);
+    });
+  }
+
+  document.getElementById('btnModeObject')?.addEventListener('click', () => {
+    engine.setInteractionMode('object');
+    syncModeButtons();
+  });
+  document.getElementById('btnModePose')?.addEventListener('click', () => {
+    engine.setInteractionMode('pose');
+    syncModeButtons();
+  });
+  document.querySelectorAll('.gizmo-mode-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      engine.setInteractionMode('object');
+      engine.setTransformMode(btn.getAttribute('data-gizmo'));
+      syncModeButtons();
+    });
+  });
+
+  document.getElementById('btnToggleTranslucent')?.addEventListener('click', (e) => {
+    state.translucent = !state.translucent;
+    engine.setTranslucent(state.translucent);
+    e.currentTarget.classList.toggle('active', state.translucent);
+  });
+
+  document.getElementById('btnToggleStudioTheme')?.addEventListener('click', (e) => {
+    state.studioTheme = state.studioTheme === 'light' ? 'dark' : 'light';
+    engine.setStudioTheme(state.studioTheme);
+    e.currentTarget.textContent = state.studioTheme === 'light' ? '☀ Studio' : '🌙 Dark';
+    e.currentTarget.classList.toggle('active', state.studioTheme === 'dark');
+  });
+
+  document.getElementById('btnToggleGrid')?.addEventListener('click', (e) => {
+    const next = !engine.showGrid;
+    engine.setShowGrid(next);
+    e.currentTarget.classList.toggle('active', next);
+  });
+
+  document.getElementById('btnToggleCameraLock')?.addEventListener('click', (e) => {
+    const next = !engine.cameraLocked;
+    engine.setCameraLocked(next);
+    e.currentTarget.classList.toggle('active', next);
+    e.currentTarget.textContent = next ? '🔒 Cam Locked' : '🔓 Orbit';
+  });
+
+  document.getElementById('btnToggleIK')?.addEventListener('change', (e) => {
+    engine.setShowIKHandles(e.target.checked);
+  });
+
+  // Keyboard shortcuts
+  window.addEventListener('keydown', (e) => {
+    if (isTypingInInput(e.target)) return;
+    const k = e.key.toLowerCase();
+    if (k === 'w') {
+      engine.setInteractionMode('object');
+      engine.setTransformMode('translate');
+      syncModeButtons();
+    } else if (k === 'e') {
+      engine.setInteractionMode('object');
+      engine.setTransformMode('rotate');
+      syncModeButtons();
+    } else if (k === 'r') {
+      engine.setInteractionMode('object');
+      engine.setTransformMode('scale');
+      syncModeButtons();
+    } else if (k === 'p') {
+      engine.setInteractionMode(engine.interactionMode === 'pose' ? 'object' : 'pose');
+      syncModeButtons();
+    } else if ((e.key === 'Delete' || e.key === 'Backspace') && state.selectedId) {
+      e.preventDefault();
+      deleteSelectedElement();
+    }
+  });
+
+  // Left Palette
+  document.querySelectorAll('.palette-item').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      addElement(btn.getAttribute('data-type'), btn.getAttribute('data-subtype'));
+    });
+  });
+
+  // Pose Shelf Biped / Quadruped toggle
+  document.getElementById('btnPoseTabBiped')?.addEventListener('click', () => {
+    document.getElementById('btnPoseTabBiped').classList.add('active');
+    document.getElementById('btnPoseTabQuadruped').classList.remove('active');
+    document.getElementById('quickPoseGridFront').style.display = 'grid';
+    document.getElementById('quickPoseGridQuadrupedFront').style.display = 'none';
+  });
+  document.getElementById('btnPoseTabQuadruped')?.addEventListener('click', () => {
+    document.getElementById('btnPoseTabQuadruped').classList.add('active');
+    document.getElementById('btnPoseTabBiped').classList.remove('active');
+    document.getElementById('quickPoseGridFront').style.display = 'none';
+    document.getElementById('quickPoseGridQuadrupedFront').style.display = 'grid';
+  });
+
+  // Environment bar
+  document.querySelectorAll('.env-type-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.environmentType = btn.getAttribute('data-env-type') || 'any';
+      document.querySelectorAll('.env-type-btn').forEach((b) => {
+        const active = b === btn;
+        b.classList.toggle('active', active);
+        b.style.background = active ? 'var(--bg-elevated)' : 'transparent';
+        b.style.color = active ? 'var(--text-main)' : 'var(--text-muted)';
+      });
+      updateManifestPreview();
+    });
+  });
+  document.getElementById('sceneEnvironmentInput')?.addEventListener('input', (e) => {
+    state.environment = e.target.value;
+    updateEnvironmentHUD();
+    updateManifestPreview();
+  });
+  document.getElementById('sceneTimeOfDayInput')?.addEventListener('input', (e) => {
+    state.timeOfDay = e.target.value;
+    updateEnvironmentHUD();
+    updateManifestPreview();
+  });
+  document.getElementById('btnClearEnvironment')?.addEventListener('click', () => {
+    state.environment = '';
+    state.timeOfDay = '';
+    document.getElementById('sceneEnvironmentInput').value = '';
+    document.getElementById('sceneTimeOfDayInput').value = '';
+    updateEnvironmentHUD();
+    updateManifestPreview();
+  });
+
+  // Inspector transform controls
+  document.getElementById('elColorPicker')?.addEventListener('input', (e) => {
+    const el = getSelectedElement();
+    if (!el) return;
+    el.color = e.target.value;
+    engine.nodeMap.get(el.id)?.setColor?.(el.color);
+  });
+  document.querySelectorAll('.pastel-swatch-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const el = getSelectedElement();
+      if (!el) return;
+      const c = btn.getAttribute('data-color');
+      el.color = c;
+      engine.nodeMap.get(el.id)?.setColor?.(c);
+      const cp = document.getElementById('elColorPicker');
+      if (cp) cp.value = c;
+    });
+  });
+
+  ['propPosX', 'propPosY', 'propPosZ'].forEach((id, idx) => {
+    document.getElementById(id)?.addEventListener('input', (e) => {
+      const el = getSelectedElement();
+      const node = el && engine.nodeMap.get(el.id);
+      if (!node) return;
+      const v = parseFloat(e.target.value) || 0;
+      if (idx === 0) node.root.position.x = v;
+      if (idx === 1) node.root.position.y = v;
+      if (idx === 2) node.root.position.z = v;
+      node.syncIKHandles?.();
+      engine.updateAllGazeTargets();
+      updateManifestPreview();
+    });
+  });
+
+  document.getElementById('propScaleSlider')?.addEventListener('input', (e) => {
+    const el = getSelectedElement();
+    const node = el && engine.nodeMap.get(el.id);
+    if (!node) return;
+    const s = Number(e.target.value);
+    node.root.scale.setScalar(s);
+    el.scale = s;
+    el.scale3d = { x: s, y: s, z: s };
+    document.getElementById('propScaleVal').textContent = `${s.toFixed(2)}x`;
+    node.syncIKHandles?.();
+    updateManifestPreview();
+  });
+
+  document.getElementById('btnScaleDown')?.addEventListener('click', () => {
+    const s = document.getElementById('propScaleSlider');
+    if (s) {
+      s.value = Math.max(0.2, Number(s.value) - 0.1).toFixed(2);
+      s.dispatchEvent(new Event('input'));
+    }
+  });
+  document.getElementById('btnScaleUp')?.addEventListener('click', () => {
+    const s = document.getElementById('propScaleSlider');
+    if (s) {
+      s.value = Math.min(4.0, Number(s.value) + 0.1).toFixed(2);
+      s.dispatchEvent(new Event('input'));
+    }
+  });
+
+  document.getElementById('propRotateSlider')?.addEventListener('input', (e) => {
+    const el = getSelectedElement();
+    const node = el && engine.nodeMap.get(el.id);
+    if (!node) return;
+    const deg = Number(e.target.value);
+    node.root.rotation.y = (deg * Math.PI) / 180;
+    document.getElementById('propRotateVal').textContent = `${deg}°`;
+    node.syncIKHandles?.();
+    engine.updateAllGazeTargets();
+    updateManifestPreview();
+  });
+
+  document.getElementById('btnSnapGround')?.addEventListener('click', () => {
+    const el = getSelectedElement();
+    const node = el && engine.nodeMap.get(el.id);
+    if (!node) return;
+    node.root.position.y = 0;
+    if (node.snapToFloor) node.snapToFloor();
+    node.syncIKHandles?.();
+    syncTransformInputs();
+    updateManifestPreview();
+  });
+
+  document.getElementById('btnFlipH')?.addEventListener('click', () => {
+    const el = getSelectedElement();
+    const node = el && engine.nodeMap.get(el.id);
+    if (!el || !node) return;
+    if (el.type === 'character' && node.getPose3D) {
+      const mirrored = mirrorPose3D(node.getPose3D());
+      el.pose3d = mirrored;
+      node.applyPose3D(mirrored);
+      node.snapToFloor?.();
+      node.syncIKHandles?.();
+      syncJointSlidersFromRig();
+      notify('Pose mirrored', 'info');
+    } else {
+      node.root.rotation.y += Math.PI;
+      syncTransformInputs();
+    }
+    updateManifestPreview();
+  });
+  document.getElementById('btnDuplicateEl')?.addEventListener('click', duplicateSelectedElement);
+  document.getElementById('btnDeleteEl')?.addEventListener('click', deleteSelectedElement);
+
+  // Facing Quick-Turn relative to camera
+  document.querySelectorAll('.facing-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (!state.selectedId) return;
+      engine.faceElementRelativeToCamera(state.selectedId, btn.getAttribute('data-facing'));
+      syncTransformInputs();
+    });
+  });
+
+  // FK Joint Sliders
+  document.getElementById('fkJointSelect')?.addEventListener('change', (e) => {
+    engine.setSelectedJoint(e.target.value);
+    syncModeButtons();
+    syncJointSlidersFromRig();
+  });
+  ['fkRotX', 'fkRotY', 'fkRotZ'].forEach((id, axisIdx) => {
+    document.getElementById(id)?.addEventListener('input', (e) => {
+      const el = getSelectedElement();
+      const sel = document.getElementById('fkJointSelect');
+      const node = el && engine.nodeMap.get(el.id);
+      const j = node?.joints?.[sel?.value];
+      if (!j) return;
+      const deg = Number(e.target.value);
+      const rad = (deg * Math.PI) / 180;
+      if (axisIdx === 0) j.rotation.x = rad;
+      if (axisIdx === 1) j.rotation.y = rad;
+      if (axisIdx === 2) j.rotation.z = rad;
+      clampJointEuler(sel.value, j.rotation);
+      node.syncIKHandles?.();
+      syncJointSlidersFromRig();
+      updateManifestPreview();
+    });
+  });
+  document.getElementById('btnResetJoint')?.addEventListener('click', () => {
+    const el = getSelectedElement();
+    const sel = document.getElementById('fkJointSelect');
+    const node = el && engine.nodeMap.get(el.id);
+    const j = node?.joints?.[sel?.value];
+    if (!j) return;
+    j.rotation.set(0, 0, 0);
+    node.syncIKHandles?.();
+    syncJointSlidersFromRig();
+    updateManifestPreview();
+  });
+
+  // Character Attributes bindings
+  document.querySelectorAll('.char-gender-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const el = getSelectedElement();
+      if (!el || el.type !== 'character') return;
+      el.gender = btn.getAttribute('data-gender');
+      document.querySelectorAll('.char-gender-btn').forEach((b) => b.classList.toggle('active', b === btn));
+      engine.rebuildElementNode(el);
+      updateManifestPreview();
+    });
+  });
+  document.querySelectorAll('.char-stature-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const el = getSelectedElement();
+      if (!el || el.type !== 'character') return;
+      const st = btn.getAttribute('data-stature');
+      el.stature = st;
+      if (STATURE_PRESETS[st]) {
+        el.physicalHeight = `${STATURE_PRESETS[st].cm} cm`;
+        const hIn = document.getElementById('charHeightInput');
+        if (hIn) hIn.value = el.physicalHeight;
+      }
+      document.querySelectorAll('.char-stature-btn').forEach((b) => b.classList.toggle('active', b === btn));
+      const sum = document.getElementById('charStatureSummary');
+      if (sum) sum.textContent = STATURE_PRESETS[st]?.label || st;
+      engine.rebuildElementNode(el);
+      updateManifestPreview();
+    });
+  });
+
+  const bindCharInput = (id, key, onChange) => {
+    document.getElementById(id)?.addEventListener('input', (e) => {
+      const el = getSelectedElement();
+      if (!el || el.type !== 'character') return;
+      el[key] = e.target.value;
+      if (onChange) onChange(el, e.target.value);
+      updateManifestPreview();
+    });
+  };
+  bindCharInput('charNameInput', 'name', (el, val) => {
+    const b = document.getElementById('charSelectedBadge');
+    if (b) b.textContent = val || el.type;
+  });
+  bindCharInput('charAgeInput', 'age');
+  bindCharInput('charHeightInput', 'physicalHeight', (el, val) => {
+    const node = engine.nodeMap.get(el.id);
+    if (node?.setPhysicalHeight) {
+      node.setPhysicalHeight(val);
+      node.snapToFloor?.();
+      node.syncIKHandles?.();
+    }
+  });
+  bindCharInput('charPhysiqueInput', 'physique');
+  bindCharInput('charPoseInput', 'poseName');
+  bindCharInput('charAnatomyInput', 'anatomy');
+  bindCharInput('charExpressionInput', 'expression');
+  bindCharInput('charHairInput', 'hair');
+  bindCharInput('charClothingInput', 'clothing');
+  bindCharInput('charDetailsInput', 'details');
+  bindCharInput('charSpeciesInput', 'species', (el) => {
+    engine.rebuildElementNode(el);
+  });
+
+  document.querySelectorAll('.species-preset-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const el = getSelectedElement();
+      if (!el || el.type !== 'character') return;
+      el.species = btn.getAttribute('data-species');
+      const spIn = document.getElementById('charSpeciesInput');
+      if (spIn) spIn.value = el.species;
+      el.physicalHeight = `${getDefaultHeightCmForElement(el)} cm`;
+      const hIn = document.getElementById('charHeightInput');
+      if (hIn) hIn.value = el.physicalHeight;
+      engine.rebuildElementNode(el);
+      updateManifestPreview();
+    });
+  });
+
+  const adjustHeight = (deltaCm) => {
+    const el = getSelectedElement();
+    if (!el || el.type !== 'character') return;
+    const curCm = Math.round(parsePhysicalHeightMeters(el.physicalHeight, getDefaultHeightCmForElement(el)) * 100);
+    const nextCm = Math.max(30, Math.min(450, curCm + deltaCm));
+    el.physicalHeight = `${nextCm} cm`;
+    const hIn = document.getElementById('charHeightInput');
+    if (hIn) hIn.value = el.physicalHeight;
+    const node = engine.nodeMap.get(el.id);
+    if (node?.setPhysicalHeight) {
+      node.setPhysicalHeight(nextCm);
+      node.snapToFloor?.();
+      node.syncIKHandles?.();
+    }
+    updateManifestPreview();
+  };
+  document.getElementById('btnHeightDown')?.addEventListener('click', () => adjustHeight(-5));
+  document.getElementById('btnHeightUp')?.addEventListener('click', () => adjustHeight(5));
+
+  document.getElementById('charLookingAtSelect')?.addEventListener('change', (e) => {
+    const el = getSelectedElement();
+    if (!el || el.type !== 'character') return;
+    el.lookingAtId = e.target.value;
+    engine.updateAllGazeTargets();
+    updateManifestPreview();
+  });
+
+  document.getElementById('posePresetSelect')?.addEventListener('change', (e) => {
+    if (e.target.value) applyPoseByName(e.target.value);
+  });
+  document.getElementById('btnResetPose')?.addEventListener('click', () => {
+    const el = getSelectedElement();
+    if (!el || el.type !== 'character') return;
+    applyPoseByName(el.skeletonType === 'quadruped' ? 'Quadruped: Standing Alert' : 'Standing Idle');
+  });
+
+  // Prop bindings
+  document.getElementById('propSubtypeSelect')?.addEventListener('change', (e) => {
+    const el = getSelectedElement();
+    if (!el || el.type !== 'prop') return;
+    el.subtype = e.target.value;
+    el.markerRole = el.subtype === 'marker' ? 'character_feature' : 'environment';
+    engine.rebuildElementNode(el);
+    updateInspector();
+  });
+  document.getElementById('propSpecificTypeInput')?.addEventListener('input', (e) => {
+    const el = getSelectedElement();
+    if (!el || el.type !== 'prop') return;
+    el.specificType = e.target.value;
+    engine.rebuildElementNode(el);
+    updateManifestPreview();
+  });
+  document.getElementById('propDescInput')?.addEventListener('input', (e) => {
+    const el = getSelectedElement();
+    if (!el || el.type !== 'prop') return;
+    el.description = e.target.value;
+    updateManifestPreview();
+  });
+  document.getElementById('propLabelInput')?.addEventListener('input', (e) => {
+    const el = getSelectedElement();
+    if (!el || el.type !== 'prop') return;
+    el.label = e.target.value;
+    updateManifestPreview();
+  });
+  document.getElementById('propRoleSelect')?.addEventListener('change', (e) => {
+    const el = getSelectedElement();
+    if (!el || el.type !== 'prop') return;
+    el.markerRole = e.target.value;
+    engine.rebuildElementNode(el);
+    updateInspector();
+  });
+  document.getElementById('propTargetCharSelect')?.addEventListener('change', (e) => {
+    const el = getSelectedElement();
+    if (!el || el.type !== 'prop') return;
+    el.targetCharacterId = e.target.value;
+    engine.reattachAllMarkers(state.elements);
+    updateManifestPreview();
+  });
+  document.getElementById('propBodyPartInput')?.addEventListener('input', (e) => {
+    const el = getSelectedElement();
+    if (!el || el.type !== 'prop') return;
+    el.targetBodyPart = e.target.value;
+    engine.reattachAllMarkers(state.elements);
+    updateManifestPreview();
+  });
+
+  // Note binding
+  document.getElementById('noteTextInput')?.addEventListener('input', (e) => {
+    const el = getSelectedElement();
+    if (!el || el.type !== 'note') return;
+    el.text = e.target.value;
+    engine.nodeMap.get(el.id)?.setText?.(el.text);
+    updateManifestPreview();
+  });
+
+  // --- Export PNG & Copy Image ---
+  document.getElementById('btnExportPng')?.addEventListener('click', () => {
+    const dataUrl = engine.captureDataURL(state.width, state.height, { hideGrid: true, hideNotes: true });
+    const a = document.createElement('a');
+    a.download = `${(document.getElementById('sceneNameInput')?.value.trim() || 'scene_3d')}.png`;
+    a.href = dataUrl;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    notify('3D PNG exported!', 'success');
+  });
+
+  document.getElementById('btnCopyImg')?.addEventListener('click', async () => {
+    const dataUrl = engine.captureDataURL(state.width, state.height, { hideGrid: true, hideNotes: true });
+    try {
+      const res = await fetch(dataUrl);
+      const blob = await res.blob();
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+      notify('3D snapshot copied to clipboard!', 'success');
+    } catch (_) {
+      notify('Clipboard image copy unavailable; use Export PNG.', 'info');
+    }
+  });
+
+  // --- Save / Open Compositions ---
+  document.getElementById('btnSaveComposition')?.addEventListener('click', async () => {
+    const directorNote = document.getElementById('directorUserHint')?.value || '';
+    const sceneObj = serializeScene3D(state, engine, directorNote);
+    const thumb = engine.captureDataURL(480, Math.round(480 * (state.height / state.width)), { hideGrid: true, hideNotes: true });
+    const name = document.getElementById('sceneNameInput')?.value.trim() || 'Untitled 3D Scene';
+    const promptOutput = document.getElementById('directorPromptOutput')?.value || '';
+
+    try {
+      const res = await fetch('/admin/compositions/save', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({
+          id: state.compositionId || 0,
+          name,
+          description: '',
+          scene_json: JSON.stringify(sceneObj),
+          thumbnail_data: thumb,
+          prompt_output: promptOutput,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Save failed');
+      state.compositionId = data.id;
+      document.getElementById('sceneIdBadge').textContent = `#${data.id}`;
+      notify(`Scene "${name}" saved!`, 'success');
+      refreshSavedCompositions();
+    } catch (err) {
+      notify(`Error saving scene: ${err.message}`, 'error');
+    }
+  });
+
+  async function refreshSavedCompositions() {
+    const listEl = document.getElementById('scenesModalList');
+    const countEl = document.getElementById('savedScenesCount');
+    try {
+      const res = await fetch('/api/compositions');
+      if (!res.ok) return;
+      const comps = await res.json();
+      if (countEl) countEl.textContent = String(comps.length);
+      if (!listEl) return;
+      if (!comps.length) {
+        listEl.innerHTML = '<div style="grid-column:1/-1;text-align:center;padding:40px 20px;color:var(--text-muted);">No saved scene compositions yet.</div>';
+        return;
+      }
+      listEl.innerHTML = '';
+      comps.forEach((c) => {
+        const card = document.createElement('div');
+        card.className = 'composition-card';
+        card.style.cssText = 'background:var(--bg-card);border:1px solid var(--border-navy);border-radius:8px;overflow:hidden;display:flex;flex-direction:column;';
+        const thumbHtml = c.thumbnail_data && c.thumbnail_data.startsWith('data:image/')
+          ? `<img src="${c.thumbnail_data}" style="width:100%;height:100%;object-fit:contain;" />`
+          : '<span style="color:var(--text-dim);font-size:12px;">🎬 3D Scene</span>';
+        card.innerHTML = `
+          <div style="height:130px;background:var(--bg-deep);display:flex;align-items:center;justify-content:center;overflow:hidden;border-bottom:1px solid var(--border-navy);">${thumbHtml}</div>
+          <div style="padding:10px 12px;flex:1;display:flex;flex-direction:column;justify-content:space-between;">
+            <div style="font-weight:600;color:var(--text-main);font-size:13px;margin-bottom:6px;"></div>
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <a href="/?tab=director&composition_id=${c.id}" class="btn-primary" style="padding:4px 10px;font-size:11px;">Load Scene</a>
+              <button type="button" class="btn-danger" style="padding:4px 8px;font-size:11px;">Delete</button>
+            </div>
+          </div>`;
+        card.querySelector('div[style*="font-weight:600"]').textContent = c.name || 'Untitled';
+        card.querySelector('button.btn-danger').addEventListener('click', async () => {
+          await fetch('/admin/compositions/delete', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+            body: JSON.stringify({ id: c.id }),
+          });
+          refreshSavedCompositions();
+        });
+        listEl.appendChild(card);
+      });
+    } catch (_) {}
+  }
+
+  document.getElementById('btnOpenScenesModal')?.addEventListener('click', () => {
+    refreshSavedCompositions();
+    document.getElementById('scenesModal').style.display = 'flex';
+  });
+
+  // --- Save Custom Pose Modal ---
+  document.getElementById('btnSavePoseModal')?.addEventListener('click', () => {
+    const el = getSelectedElement();
+    if (!el || el.type !== 'character') {
+      notify('Select a character first to save its pose.', 'info');
+      return;
+    }
+    document.getElementById('poseSaveModal').style.display = 'flex';
+  });
+  document.getElementById('btnConfirmSavePose')?.addEventListener('click', async () => {
+    const el = getSelectedElement();
+    const node = el && engine.nodeMap.get(el.id);
+    const name = document.getElementById('poseSaveName')?.value.trim();
+    const category = document.getElementById('poseSaveCategory')?.value || 'Custom';
+    if (!name || !node?.getPose3D) {
+      notify('Enter a pose name.', 'info');
+      return;
+    }
+    const poseJson = JSON.stringify(node.getPose3D());
+    const res = await fetch('/admin/poses/save', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, category, pose_json: poseJson, description: '3D custom pose' }),
+    });
+    if (res.ok) {
+      customPosesCache.push({ name, category, pose_json: poseJson });
+      populatePoseDropdownAndShelves();
+      document.getElementById('poseSaveModal').style.display = 'none';
+      document.getElementById('poseSaveName').value = '';
+      notify(`Pose "${name}" saved!`, 'success');
+    }
+  });
+
+  // --- Visual Pose Gallery Modal ---
+  function renderPoseGallery(filterCat = 'all', query = '') {
+    const grid = document.getElementById('poseGalleryGrid');
+    if (!grid) return;
+    grid.innerHTML = '';
+    const q = query.trim().toLowerCase();
+    const entries = [
+      ...Object.entries(BIPED_POSES_3D).map(([name, def]) => ({ name, cat: (def.category || 'standing').toLowerCase(), isQuad: false })),
+      ...Object.entries(QUADRUPED_POSES_3D).map(([name]) => ({ name, cat: 'quadruped', isQuad: true })),
+      ...customPosesCache.map((p) => ({ name: p.name, cat: (p.category || 'custom').toLowerCase(), isQuad: false, custom: true })),
+    ];
+
+    const cntAll = document.getElementById('pose-count-all');
+    if (cntAll) cntAll.textContent = String(entries.length);
+    const cntQuad = document.getElementById('pose-count-quadruped');
+    if (cntQuad) cntQuad.textContent = String(Object.keys(QUADRUPED_POSES_3D).length);
+
+    entries.forEach((item) => {
+      if (filterCat !== 'all' && !item.cat.includes(filterCat) && !(filterCat === 'standing' && item.cat === 'interaction')) return;
+      if (q && !item.name.toLowerCase().includes(q)) return;
+
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.className = 'btn-ghost';
+      card.style.cssText = 'display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding:12px 8px;min-height:86px;border-radius:8px;text-align:center;';
+      card.innerHTML = `<span style="font-size:22px;">${item.isQuad ? '🐾' : (item.custom ? '⭐' : '🧍')}</span><span style="font-size:10.5px;font-weight:600;line-height:1.25;"></span>`;
+      card.querySelector('span:last-child').textContent = item.name.replace('Quadruped: ', '');
+      card.addEventListener('click', () => {
+        applyPoseByName(item.name);
+        if (!document.getElementById('chkKeepGalleryOpen')?.checked) {
+          document.getElementById('poseGalleryModal').style.display = 'none';
+        }
+      });
+      grid.appendChild(card);
+    });
+  }
+
+  document.getElementById('btnOpenPoseGallery')?.addEventListener('click', () => {
+    renderPoseGallery('all', '');
+    document.getElementById('poseGalleryModal').style.display = 'flex';
+  });
+  document.querySelectorAll('.pose-cat-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.pose-cat-btn').forEach((b) => b.classList.remove('active'));
+      btn.classList.add('active');
+      renderPoseGallery(btn.getAttribute('data-cat'), document.getElementById('poseGallerySearch')?.value || '');
+    });
+  });
+  document.getElementById('poseGallerySearch')?.addEventListener('input', (e) => {
+    const activeCat = document.querySelector('.pose-cat-btn.active')?.getAttribute('data-cat') || 'all';
+    renderPoseGallery(activeCat, e.target.value);
+  });
+
+  // Close buttons for all modals
+  document.querySelectorAll('.close-modal').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const m = btn.closest('div[style*="position:fixed"]');
+      if (m) m.style.display = 'none';
+    });
+  });
+
+  // --- Image to Scene Modal ---
+  let i2sImageData = '';
+  const i2sModal = document.getElementById('imageToSceneModal');
+  const i2sInput = document.getElementById('i2sFileInput');
+  const i2sConfirm = document.getElementById('btnConfirmImageToScene');
+
+  const setI2SImage = (dataUrl) => {
+    i2sImageData = dataUrl;
+    const img = document.getElementById('i2sPreviewImg');
+    if (img) img.src = dataUrl;
+    document.getElementById('i2sPlaceholder').style.display = 'none';
+    document.getElementById('i2sPreviewContainer').style.display = 'flex';
+    if (i2sConfirm) i2sConfirm.disabled = !dataUrl;
+  };
+  document.getElementById('btnImageToScene')?.addEventListener('click', () => {
+    if (i2sModal) i2sModal.style.display = 'flex';
+  });
+  document.getElementById('i2sDropzone')?.addEventListener('click', () => i2sInput?.click());
+  document.getElementById('i2sClearBtn')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    i2sImageData = '';
+    document.getElementById('i2sPlaceholder').style.display = 'block';
+    document.getElementById('i2sPreviewContainer').style.display = 'none';
+    if (i2sConfirm) i2sConfirm.disabled = true;
+  });
+  i2sInput?.addEventListener('change', (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => setI2SImage(String(reader.result));
+    reader.readAsDataURL(file);
+  });
+  i2sConfirm?.addEventListener('click', async () => {
+    if (!i2sImageData) return;
+    const status = document.getElementById('i2sStatusText');
+    const spinner = document.getElementById('i2sBtnSpinner');
+    if (spinner) spinner.style.display = 'inline';
+    if (status) status.textContent = 'Analyzing image with Vision AI...';
+    i2sConfirm.disabled = true;
+    try {
+      const res = await fetch('/admin/compositions/image-to-scene', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          image_data: i2sImageData,
+          user_hint: document.getElementById('i2sHintInput')?.value || '',
+          provider_id: document.getElementById('i2sProviderSelect')?.value || '',
+          model: document.getElementById('i2sModelSelect')?.value || '',
+          think_level: document.getElementById('i2sThinkSelect')?.value || '',
+          aspect_ratio: state.aspectRatio,
+          canvas_width: state.width,
+          canvas_height: state.height,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || data.status !== 'ok') throw new Error(data.error || 'Failed');
+      const parsed = data.scene || JSON.parse(data.scene_json);
+      applySceneData(parsed);
+      if (i2sModal) i2sModal.style.display = 'none';
+      notify('Reconstructed image into 3D scene!', 'success');
+    } catch (err) {
+      if (status) status.textContent = err.message;
+      notify(`Image to Scene failed: ${err.message}`, 'error');
+    } finally {
+      if (spinner) spinner.style.display = 'none';
+      i2sConfirm.disabled = !i2sImageData;
+    }
+  });
+
+  // --- Prompt Synthesizer ---
+  const btnSynth = document.getElementById('btnSynthesizePrompt');
+  const btnStopSynth = document.getElementById('btnStopSynthesizePrompt');
+  btnStopSynth?.addEventListener('click', () => {
+    currentAbortController?.abort();
+  });
+
+  btnSynth?.addEventListener('click', async () => {
+    const out = document.getElementById('directorPromptOutput');
+    const spinner = document.getElementById('synthSpinner');
+    const btnText = document.getElementById('synthBtnText');
+    const durBadge = document.getElementById('directorPromptDurationBadge');
+
+    const directorHint = document.getElementById('directorUserHint')?.value || '';
+    const sceneObj = serializeScene3D(state, engine, directorHint);
+    const snapshot = engine.captureDataURL(state.width, state.height, { hideGrid: true, hideNotes: true });
+
+    currentAbortController = new AbortController();
+    btnSynth.disabled = true;
+    if (btnStopSynth) btnStopSynth.style.display = 'inline-flex';
+    if (spinner) spinner.style.display = 'inline-block';
+    const startMs = Date.now();
+    const timer = setInterval(() => {
+      if (btnText) btnText.textContent = `Synthesizing (${((Date.now() - startMs) / 1000).toFixed(1)}s)...`;
+    }, 200);
+
+    try {
+      const res = await fetch('/admin/compositions/synthesize', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: currentAbortController.signal,
+        body: JSON.stringify({
+          scene_json: JSON.stringify(sceneObj),
+          canvas_image_data: snapshot,
+          target_profile: document.getElementById('directorTargetProfile')?.value || '',
+          user_hint: directorHint,
+          provider_id: document.getElementById('directorProvider')?.value || '',
+          model: document.getElementById('directorModel')?.value || '',
+          think_level: document.getElementById('directorThink')?.value || '',
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || data.status !== 'ok') throw new Error(data.error || 'Synthesis failed');
+      if (out) out.value = data.prompt || '';
+      if (durBadge && data.duration_sec) {
+        durBadge.textContent = `⏱️ ${Number(data.duration_sec).toFixed(1)}s`;
+        durBadge.style.display = 'inline-block';
+      }
+      const remixLink = document.getElementById('btnSendToRemix');
+      if (remixLink) {
+        const tp = encodeURIComponent(document.getElementById('directorTargetProfile')?.value || '');
+        remixLink.href = `/?tab=studio&concept=${encodeURIComponent(data.prompt || '')}&target_profile=${tp}`;
+      }
+      window.notifyGenerationFinished?.();
+      notify('Prompt synthesized from 3D staging!', 'success');
+    } catch (err) {
+      if (err.name === 'AbortError') {
+        notify('Synthesis cancelled', 'info');
+      } else {
+        if (out) out.value = `Error: ${err.message}`;
+        notify(`Synthesis failed: ${err.message}`, 'error');
+      }
+    } finally {
+      clearInterval(timer);
+      currentAbortController = null;
+      btnSynth.disabled = false;
+      if (btnStopSynth) btnStopSynth.style.display = 'none';
+      if (spinner) spinner.style.display = 'none';
+      if (btnText) btnText.textContent = '🚀 Synthesize Diffusion Prompt';
+    }
+  });
+
+  document.getElementById('btnCopyPrompt')?.addEventListener('click', (e) => {
+    const val = document.getElementById('directorPromptOutput')?.value || '';
+    if (val && typeof window.copyToClipboard === 'function') {
+      window.copyToClipboard(val, e.currentTarget, 'Prompt copied to clipboard!');
+    }
+  });
+
+  document.getElementById('directorUserHint')?.addEventListener('input', updateManifestPreview);
+
+  window.updateDirectorActiveIndicator = function () {
+    const provEl = document.getElementById('directorProvider');
+    const modEl = document.getElementById('directorModel');
+    const thinkEl = document.getElementById('directorThink');
+    const hintEl = document.getElementById('directorLLMCurrentHint');
+    if (!hintEl) return;
+    const p = provEl?.selectedOptions?.[0]?.textContent?.trim() || provEl?.value || '';
+    const m = modEl?.value || '';
+    let label = `[${p}] ${m}`;
+    if (thinkEl && !thinkEl.disabled && thinkEl.value && thinkEl.value !== 'default') {
+      label += ` (${thinkEl.value})`;
+    }
+    hintEl.textContent = label;
+  };
+  window.switchI2SProvider = function () {
+    if (typeof window.switchProviderSelect === 'function') {
+      window.switchProviderSelect('i2s');
+    }
+  };
+
+  function applySceneData(raw) {
+    const hydrated = hydrateSceneTo3D(raw);
+    state.aspectRatio = hydrated.aspectRatio;
+    state.width = hydrated.width;
+    state.height = hydrated.height;
+    state.studioTheme = hydrated.studioTheme;
+    state.translucent = hydrated.translucent;
+    state.environmentType = hydrated.environmentType;
+    state.environment = hydrated.environment;
+    state.timeOfDay = hydrated.timeOfDay;
+    state.elements = hydrated.elements;
+    state.selectedId = null;
+
+    setAspectRatio(state.aspectRatio);
+    engine.setStudioTheme(state.studioTheme);
+    engine.setTranslucent(state.translucent);
+    document.getElementById('btnToggleTranslucent')?.classList.toggle('active', state.translucent);
+    const themeBtn = document.getElementById('btnToggleStudioTheme');
+    if (themeBtn) {
+      themeBtn.textContent = state.studioTheme === 'light' ? '☀ Studio' : '🌙 Dark';
+      themeBtn.classList.toggle('active', state.studioTheme === 'dark');
+    }
+
+    const envIn = document.getElementById('sceneEnvironmentInput');
+    if (envIn) envIn.value = state.environment;
+    const timeIn = document.getElementById('sceneTimeOfDayInput');
+    if (timeIn) timeIn.value = state.timeOfDay;
+    const hintIn = document.getElementById('directorUserHint');
+    if (hintIn && hydrated.directorNote) hintIn.value = hydrated.directorNote;
+
+    engine.syncElements(state.elements);
+    if (hydrated.camera3d) {
+      engine.restoreCamera3D(hydrated.camera3d);
+      const lensSel = document.getElementById('camLensSelect');
+      if (lensSel && hydrated.camera3d.focalLengthMm) {
+        lensSel.value = String(Math.round(hydrated.camera3d.focalLengthMm));
+      }
+      const rollSl = document.getElementById('camRollSlider');
+      if (rollSl) rollSl.value = Math.round(hydrated.camera3d.rollDeg || 0);
+      const rollVal = document.getElementById('camRollVal');
+      if (rollVal) rollVal.textContent = `${Math.round(hydrated.camera3d.rollDeg || 0)}°`;
+    } else {
+      engine.applyCameraPreset('front');
+    }
+    updateEmptyHint();
+    updateEnvironmentHUD();
+    updateInspector();
+    updateCameraHUD(engine.getCameraMeta());
+    updateManifestPreview();
+  }
+
+  // Presets & Randomizers
+  const presetsUI = initPresetsUI({
+    getState: () => state,
+    getSelectedElement,
+    applyPoseByName,
+    onEnvironmentChanged: () => {
+      updateEnvironmentHUD();
+      updateManifestPreview();
+    },
+    onCharacterFieldChanged: () => updateManifestPreview(),
+    showToast: notify,
+  });
+  document.getElementById('btnRandomizeEnvironment')?.addEventListener('click', presetsUI.randomizeEnvironment);
+  document.getElementById('btnRandomizeChar')?.addEventListener('click', presetsUI.randomizeCharacter);
+
+  // Load saved custom poses from server
+  fetch('/api/poses')
+    .then((r) => (r.ok ? r.json() : []))
+    .then((list) => {
+      if (Array.isArray(list)) {
+        customPosesCache = list;
+        populatePoseDropdownAndShelves();
+      }
+    })
+    .catch(() => {});
+
+  populatePoseDropdownAndShelves();
+
+  // Initial Scene Load
+  if (initData.sceneJSON) {
+    try {
+      const parsed = typeof initData.sceneJSON === 'string' ? JSON.parse(initData.sceneJSON) : initData.sceneJSON;
+      if (parsed && typeof parsed === 'object') {
+        applySceneData(parsed);
+      }
+    } catch (e) {
+      console.warn('Failed to load saved 3D scene:', e);
+    }
+  } else {
+    setAspectRatio('4:3');
+    updateEmptyHint();
+    updateEnvironmentHUD();
+    updateCameraHUD(engine.getCameraMeta());
+    updateManifestPreview();
+  }
+
+  window.updateDirectorActiveIndicator();
+  window.__director3d = { engine, state, addElement, applyPoseByName, applySceneData, serializeScene3D: () => serializeScene3D(state, engine) };
+}
+
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', initDirector3D);
+} else {
+  initDirector3D();
+}
