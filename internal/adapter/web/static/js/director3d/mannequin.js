@@ -394,6 +394,17 @@ function createEyeMaterial() {
   });
 }
 
+function createScleraMaterial() {
+  return new THREE.MeshStandardMaterial({
+    color: 0xf8fafc,
+    roughness: 0.42,
+    metalness: 0.0,
+    transparent: false,
+    opacity: 1.0,
+    depthWrite: true,
+  });
+}
+
 function createSelectionRing(radius) {
   const geo = new THREE.RingGeometry(radius * 0.86, radius, 40);
   const mat = new THREE.MeshBasicMaterial({
@@ -457,6 +468,7 @@ export function createBipedRig(el, options = {}) {
 
   const bodyMat = createBodyMaterial(colorHex, translucent);
   const eyeMat = createEyeMaterial();
+  const scleraMat = createScleraMaterial();
 
   const scaleGroup = new THREE.Group();
   scaleGroup.name = 'heightScaleGroup';
@@ -516,30 +528,51 @@ export function createBipedRig(el, options = {}) {
   head.add(headMesh);
   bodyMeshes.push(headMesh);
 
-  // Independent eyesPivot centered at the exact head sphere center so eyes glide cleanly over the sphere
+  // Stylized geometric nose pointing forward along +Z for unmistakable head orientation
+  const noseGeo = new THREE.ConeGeometry(p.headR * 0.14, p.headR * 0.30, 12);
+  noseGeo.rotateX(Math.PI / 2);
+  const noseMesh = new THREE.Mesh(noseGeo, bodyMat);
+  noseMesh.position.set(0, p.headR * 0.90, p.headR * 1.04);
+  tagMesh(noseMesh, elementId, 'head', 4);
+  head.add(noseMesh);
+  bodyMeshes.push(noseMesh);
+
+  // Static eyesPivot anchor on head front for gaze calculations & sightline
   const eyesPivot = new THREE.Group();
   eyesPivot.name = 'eyesPivot';
-  eyesPivot.position.set(0, p.headR * 0.96, 0);
+  eyesPivot.position.set(0, p.headR * 1.04, p.headR * 0.86);
   head.add(eyesPivot);
 
-  const eyeR = p.headR * 0.145;
-  const eyeGeo = new THREE.SphereGeometry(eyeR, 14, 10);
-  const eyeOffsetX = p.headR * 0.33;
-  const eyeOffsetZ = p.headR * 0.935;
+  const scleraR = p.headR * 0.215;
+  const scleraGeo = new THREE.SphereGeometry(scleraR, 18, 14);
+  const eyeGeo = new THREE.SphereGeometry(scleraR * 0.50, 14, 10);
+  const eyeOffsetX = p.headR * 0.36;
 
-  const eyeL = new THREE.Mesh(eyeGeo, eyeMat);
-  eyeL.position.set(eyeOffsetX, 0.002, eyeOffsetZ);
-  eyeL.scale.set(1.0, 1.05, 0.55);
-  eyeL.renderOrder = 6;
-  eyeL.userData = { elementId, jointName: 'head', isMannequinPart: true, isEye: true };
-  eyesPivot.add(eyeL);
+  function buildBipedEye(offsetX) {
+    const socket = new THREE.Mesh(scleraGeo, scleraMat);
+    socket.position.set(offsetX, 0, 0);
+    socket.renderOrder = 6;
+    socket.userData = { elementId, jointName: 'head', isMannequinPart: true, isEye: true };
+    eyesPivot.add(socket);
 
-  const eyeRMesh = new THREE.Mesh(eyeGeo, eyeMat);
-  eyeRMesh.position.set(-eyeOffsetX, 0.002, eyeOffsetZ);
-  eyeRMesh.scale.set(1.0, 1.05, 0.55);
-  eyeRMesh.renderOrder = 6;
-  eyeRMesh.userData = { elementId, jointName: 'head', isMannequinPart: true, isEye: true };
-  eyesPivot.add(eyeRMesh);
+    const pupilPivot = new THREE.Group();
+    pupilPivot.position.set(0, 0, 0);
+    socket.add(pupilPivot);
+
+    const pupil = new THREE.Mesh(eyeGeo, eyeMat);
+    pupil.position.set(0, 0, scleraR * 0.92);
+    pupil.scale.set(1.0, 1.0, 0.42);
+    pupil.renderOrder = 7;
+    pupil.userData = { elementId, jointName: 'head', isMannequinPart: true, isEye: true };
+    pupilPivot.add(pupil);
+
+    return pupilPivot;
+  }
+
+  const pupilPivotL = buildBipedEye(eyeOffsetX);
+  const pupilPivotR = buildBipedEye(-eyeOffsetX);
+  let eyeYaw = 0;
+  let eyePitch = 0;
 
   anchors.head = new THREE.Object3D();
   anchors.head.position.set(0, p.headR * 0.98, 0);
@@ -720,14 +753,13 @@ export function createBipedRig(el, options = {}) {
       bodyMat.color.set(hex);
     },
     setEyeGaze(yawRad, pitchRad) {
-      eyesPivot.rotation.set(
-        THREE.MathUtils.clamp(pitchRad || 0, -0.44, 0.44),
-        THREE.MathUtils.clamp(yawRad || 0, -0.62, 0.62),
-        0
-      );
+      eyeYaw = THREE.MathUtils.clamp(yawRad || 0, -0.58, 0.58);
+      eyePitch = THREE.MathUtils.clamp(pitchRad || 0, -0.44, 0.44);
+      pupilPivotL.rotation.set(eyePitch, eyeYaw, 0);
+      pupilPivotR.rotation.set(eyePitch, eyeYaw, 0);
     },
     getEyeGaze() {
-      return { yaw: eyesPivot.rotation.y, pitch: eyesPivot.rotation.x };
+      return { yaw: eyeYaw, pitch: eyePitch };
     },
     updateBubble(curEl) {
       const topName = (curEl && curEl.name) || el.name || 'Person';
@@ -825,7 +857,7 @@ export function createBipedRig(el, options = {}) {
     getPose3D() {
       const out = {
         _hipsOffsetY: { x: 0, y: Number((hips.position.y - p.hipsRestY).toFixed(4)), z: 0 },
-        _eyes: { x: Number(eyesPivot.rotation.x.toFixed(4)), y: Number(eyesPivot.rotation.y.toFixed(4)), z: 0 },
+        _eyes: { x: Number(eyePitch.toFixed(4)), y: Number(eyeYaw.toFixed(4)), z: 0 },
       };
       BIPED_JOINT_NAMES.forEach((name) => {
         const j = joints[name];
@@ -840,7 +872,7 @@ export function createBipedRig(el, options = {}) {
     },
     applyPose3D(pose3d) {
       hips.position.set(0, p.hipsRestY, 0);
-      eyesPivot.rotation.set(0, 0, 0);
+      this.setEyeGaze(0, 0);
       BIPED_JOINT_NAMES.forEach((name) => {
         const j = joints[name];
         if (j) j.rotation.set(0, 0, 0);
@@ -873,6 +905,8 @@ export function createBipedRig(el, options = {}) {
     dispose() {
       bodyMeshes.forEach((m) => m.geometry?.dispose());
       bodyMat.dispose();
+      scleraMat.dispose();
+      scleraGeo.dispose();
       eyeMat.dispose();
       eyeGeo.dispose();
       bubbleStack.dispose();
@@ -902,6 +936,7 @@ export function createQuadrupedRig(el, options = {}) {
 
   const bodyMat = createBodyMaterial(colorHex, translucent);
   const eyeMat = createEyeMaterial();
+  const scleraMat = createScleraMaterial();
 
   const totalUnitHeight = p.legUpper + p.legLower + p.bodyH;
   const scaleFactor = heightM / totalUnitHeight;
@@ -974,21 +1009,41 @@ export function createQuadrupedRig(el, options = {}) {
     bodyMeshes.push(ear);
   });
 
-  // Independent eyesPivot centered at quadruped head sphere center
+  // Static eyesPivot on quadruped head with white sclera eyeballs and moving black pupils
   const eyesPivot = new THREE.Group();
   eyesPivot.name = 'eyesPivot';
-  eyesPivot.position.set(0, p.headR * 0.4, 0.04);
+  eyesPivot.position.set(0, p.headR * 0.42, 0.04);
   head.add(eyesPivot);
 
-  const eyeGeo = new THREE.SphereGeometry(p.headR * 0.16, 12, 10);
-  [-1, 1].forEach((side) => {
-    const eye = new THREE.Mesh(eyeGeo, eyeMat);
-    eye.position.set(side * p.headR * 0.44, p.headR * 0.15, p.headR * 0.84);
-    eye.scale.set(1, 1.05, 0.6);
-    eye.renderOrder = 6;
-    eye.userData = { elementId, jointName: 'head', isMannequinPart: true, isEye: true };
-    eyesPivot.add(eye);
-  });
+  const scleraR = p.headR * 0.21;
+  const scleraGeo = new THREE.SphereGeometry(scleraR, 16, 12);
+  const eyeGeo = new THREE.SphereGeometry(scleraR * 0.50, 12, 10);
+
+  function buildQuadEye(side) {
+    const socket = new THREE.Mesh(scleraGeo, scleraMat);
+    socket.position.set(side * p.headR * 0.44, p.headR * 0.14, p.headR * 0.78);
+    socket.renderOrder = 6;
+    socket.userData = { elementId, jointName: 'head', isMannequinPart: true, isEye: true };
+    eyesPivot.add(socket);
+
+    const pupilPivot = new THREE.Group();
+    pupilPivot.position.set(0, 0, 0);
+    socket.add(pupilPivot);
+
+    const pupil = new THREE.Mesh(eyeGeo, eyeMat);
+    pupil.position.set(0, 0, scleraR * 0.92);
+    pupil.scale.set(1.0, 1.0, 0.42);
+    pupil.renderOrder = 7;
+    pupil.userData = { elementId, jointName: 'head', isMannequinPart: true, isEye: true };
+    pupilPivot.add(pupil);
+
+    return pupilPivot;
+  }
+
+  const pupilPivotL = buildQuadEye(1);
+  const pupilPivotR = buildQuadEye(-1);
+  let eyeYaw = 0;
+  let eyePitch = 0;
 
   anchors.head = new THREE.Object3D();
   anchors.head.position.set(0, p.headR * 0.5, 0.06);
@@ -1079,14 +1134,13 @@ export function createQuadrupedRig(el, options = {}) {
       bodyMat.color.set(hex);
     },
     setEyeGaze(yawRad, pitchRad) {
-      eyesPivot.rotation.set(
-        THREE.MathUtils.clamp(pitchRad || 0, -0.44, 0.44),
-        THREE.MathUtils.clamp(yawRad || 0, -0.62, 0.62),
-        0
-      );
+      eyeYaw = THREE.MathUtils.clamp(yawRad || 0, -0.58, 0.58);
+      eyePitch = THREE.MathUtils.clamp(pitchRad || 0, -0.44, 0.44);
+      pupilPivotL.rotation.set(eyePitch, eyeYaw, 0);
+      pupilPivotR.rotation.set(eyePitch, eyeYaw, 0);
     },
     getEyeGaze() {
-      return { yaw: eyesPivot.rotation.y, pitch: eyesPivot.rotation.x };
+      return { yaw: eyeYaw, pitch: eyePitch };
     },
     updateBubble(curEl) {
       const topName = (curEl && curEl.name) || el.name || 'Quadruped';
@@ -1154,6 +1208,7 @@ export function createQuadrupedRig(el, options = {}) {
     getPose3D() {
       const out = {
         _hipsOffsetY: { x: 0, y: Number((body.position.y - bodyY).toFixed(4)), z: 0 },
+        _eyes: { x: Number(eyePitch.toFixed(4)), y: Number(eyeYaw.toFixed(4)), z: 0 },
       };
       QUADRUPED_JOINT_NAMES.forEach((name) => {
         const j = joints[name];
@@ -1169,6 +1224,7 @@ export function createQuadrupedRig(el, options = {}) {
     applyPose3D(pose3d) {
       body.position.y = bodyY;
       body.rotation.set(0, 0, 0);
+      this.setEyeGaze(0, 0);
       neck.rotation.set(p.neckAngle, 0, 0);
       head.rotation.set(-p.neckAngle, 0, 0);
       tailBase.rotation.set(0.75, 0, 0);
@@ -1178,6 +1234,9 @@ export function createQuadrupedRig(el, options = {}) {
       if (!pose3d || typeof pose3d !== 'object') return;
       if (pose3d._hipsOffsetY && typeof pose3d._hipsOffsetY.y === 'number') {
         body.position.y = bodyY + pose3d._hipsOffsetY.y;
+      }
+      if (pose3d._eyes) {
+        this.setEyeGaze(pose3d._eyes.y || 0, pose3d._eyes.x || 0);
       }
       QUADRUPED_JOINT_NAMES.forEach((name) => {
         const rot = pose3d[name];
@@ -1198,6 +1257,8 @@ export function createQuadrupedRig(el, options = {}) {
     dispose() {
       bodyMeshes.forEach((m) => m.geometry?.dispose());
       bodyMat.dispose();
+      scleraMat.dispose();
+      scleraGeo.dispose();
       eyeMat.dispose();
       eyeGeo.dispose();
       bubbleStack.dispose();
