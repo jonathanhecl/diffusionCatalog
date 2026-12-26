@@ -172,12 +172,34 @@ export function buildLocalManifestText(state, cameraMeta, directorHint = '') {
       if (el.details) specs.push(`Details: ${el.details}`);
       if (charFeaturesMap[el.id]) charFeaturesMap[el.id].forEach((f) => specs.push(`Feature ${f}`));
       if (el.lookingAtId) {
+        const partMap = {
+          head: 'face/head',
+          torso: 'torso',
+          hips: 'hips',
+          hands: 'hands',
+          l_hand: 'left hand',
+          r_hand: 'right hand',
+          legs: 'legs',
+          feet: 'feet',
+        };
+        const modeSuffix = (el.gazeMode || 'eyes_only') === 'eyes_only' ? ' (eyes only, head independent)' : ' (head + eyes)';
         if (el.lookingAtId === '__camera__') {
-          specs.push('Gaze: Looking directly at camera');
+          specs.push(`Gaze: Looking directly at camera${modeSuffix}`);
         } else {
           const target = state.elements.find((x) => x.id === el.lookingAtId);
-          if (target) specs.push(`Gaze: Looking directly at [${target.name || target.specificType || target.label || 'target'}]`);
+          if (target) {
+            const tName = target.name || target.specificType || target.label || 'target';
+            const partText = target.type === 'character' ? `'s ${partMap[el.lookingAtPart || 'head'] || 'face/head'}` : '';
+            specs.push(`Gaze: Looking directly at [${tName}]${partText}${modeSuffix}`);
+          }
         }
+      } else if (el.eyeGaze && (Math.abs(el.eyeGaze.x || 0) >= 5 || Math.abs(el.eyeGaze.y || 0) >= 5)) {
+        const dirs = [];
+        if (el.eyeGaze.x >= 5) dirs.push('left');
+        else if (el.eyeGaze.x <= -5) dirs.push('right');
+        if (el.eyeGaze.y >= 5) dirs.push('down');
+        else if (el.eyeGaze.y <= -5) dirs.push('up');
+        specs.push(`Gaze: Eyes glancing ${dirs.join(' and ')} (head independent)`);
       }
       const poseStr = el.poseName ? ` in ${el.poseName} stance` : '';
       const specText = specs.length ? `\n    ${specs.join('\n    ')}` : '';

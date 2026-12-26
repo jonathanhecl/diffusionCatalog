@@ -79,18 +79,20 @@ export const BIPED_POSES_3D = {
   },
   'Sitting Relaxed': {
     category: 'Sitting',
-    hipsOffsetY: -0.20,
+    hipsOffsetY: -0.22,
     joints: {
-      torso: v(-0.06, 0, 0),
-      head: v(0.05, 0, 0),
-      l_shoulder: v(-0.35, 0, 0.10),
-      l_elbow: v(-0.78, 0, 0),
-      r_shoulder: v(-0.35, 0, -0.10),
-      r_elbow: v(-0.78, 0, 0),
-      l_hip: v(-1.52, 0.08, 0.05),
-      l_knee: v(1.52, 0, 0),
-      r_hip: v(-1.52, -0.08, -0.05),
-      r_knee: v(1.52, 0, 0),
+      torso: v(0.02, 0, 0),
+      head: v(0, 0, 0),
+      l_shoulder: v(-0.20, 0, 0.16),
+      l_elbow: v(-0.85, -0.58, 0.10),
+      r_shoulder: v(-0.20, 0, -0.16),
+      r_elbow: v(-0.85, 0.58, -0.10),
+      l_hip: v(-1.57, 0.03, 0.02),
+      l_knee: v(1.57, 0, 0),
+      l_ankle: v(0, 0, 0),
+      r_hip: v(-1.57, -0.03, -0.02),
+      r_knee: v(1.57, 0, 0),
+      r_ankle: v(0, 0, 0),
     },
   },
   'Sitting Cross-Legged (Lotus)': {
@@ -487,7 +489,7 @@ export const QUADRUPED_POSES_3D = {
 };
 
 export const JOINT_LIMITS = {
-  head: { x: [-0.75, 0.75], y: [-1.35, 1.35], z: [-0.55, 0.55] },
+  head: { x: [-0.70, 0.78], y: [-1.31, 1.31], z: [-0.52, 0.52] },
   neck: { x: [-0.5, 0.5], y: [-0.8, 0.8], z: [-0.35, 0.35] },
   torso: { x: [-0.95, 1.5], y: [-0.95, 0.95], z: [-0.65, 0.65] },
   l_elbow: { x: [-2.55, 0.05], y: [-1.3, 1.3], z: [-0.6, 0.6] },
@@ -676,8 +678,24 @@ export function solveTwoBoneIK(rig, ikName, targetWorldPos) {
   return true;
 }
 
-// Rotates a character's head (and slightly neck) to look at a world position.
-export function applyHeadLookAt(rig, targetWorldPos) {
+// Moves ONLY the character's eyes toward targetWorldPos while keeping head & neck untouched.
+export function applyEyesLookAt(rig, targetWorldPos) {
+  if (!rig?.joints?.head || !rig?.eyesPivot || !targetWorldPos) return;
+  rig.root.updateMatrixWorld(true);
+  const head = rig.joints.head;
+  const invHead = new THREE.Matrix4().copy(head.matrixWorld).invert();
+  const localTarget = targetWorldPos.clone().applyMatrix4(invHead);
+  const delta = new THREE.Vector3().subVectors(localTarget, rig.eyesPivot.position);
+  if (delta.lengthSq() < 1e-5) return;
+
+  const yaw = THREE.MathUtils.clamp(Math.atan2(delta.x, delta.z), -0.62, 0.62);
+  const horizDist = Math.sqrt(delta.x * delta.x + delta.z * delta.z);
+  const pitch = THREE.MathUtils.clamp(-Math.atan2(delta.y, Math.max(0.05, horizDist)), -0.44, 0.44);
+  rig.setEyeGaze?.(yaw, pitch);
+}
+
+// Turns head realistically within anatomical limits (~75 deg yaw, -40..+45 deg pitch) and finishes aim with eyes.
+export function applyHeadAndEyesLookAt(rig, targetWorldPos) {
   if (!rig?.joints?.head || !rig?.joints?.neck || !targetWorldPos) return;
   const neck = rig.joints.neck;
   const head = rig.joints.head;
@@ -693,14 +711,20 @@ export function applyHeadLookAt(rig, targetWorldPos) {
   const delta = new THREE.Vector3().subVectors(localTarget, localHead);
   if (delta.lengthSq() < 1e-5) return;
 
-  const yaw = THREE.MathUtils.clamp(Math.atan2(delta.x, delta.z), -1.35, 1.35);
+  const rawYaw = THREE.MathUtils.clamp(Math.atan2(delta.x, delta.z), -1.31, 1.31);
   const horizDist = Math.sqrt(delta.x * delta.x + delta.z * delta.z);
-  const pitch = THREE.MathUtils.clamp(-Math.atan2(delta.y, Math.max(0.05, horizDist)), -0.7, 0.7);
+  const rawPitch = THREE.MathUtils.clamp(-Math.atan2(delta.y, Math.max(0.05, horizDist)), -0.70, 0.78);
 
   if (rig.skeletonType === 'quadruped') {
-    head.rotation.set(-rig.proportions.neckAngle + pitch, yaw, 0);
+    head.rotation.set(-rig.proportions.neckAngle + rawPitch * 0.75, rawYaw * 0.75, 0);
   } else {
-    neck.rotation.set(pitch * 0.25, yaw * 0.3, 0);
-    head.rotation.set(pitch * 0.75, yaw * 0.7, 0);
+    neck.rotation.set(rawPitch * 0.22, rawYaw * 0.25, 0);
+    head.rotation.set(rawPitch * 0.58, rawYaw * 0.55, 0);
   }
+  applyEyesLookAt(rig, targetWorldPos);
+}
+
+// Backwards-compatible alias
+export function applyHeadLookAt(rig, targetWorldPos) {
+  return applyHeadAndEyesLookAt(rig, targetWorldPos);
 }

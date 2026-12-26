@@ -3,7 +3,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { createCharacterRig, PASTEL_PALETTE } from './mannequin.js';
 import { createPropNode, createLightNode, createNoteNode } from './props3d.js';
-import { solveTwoBoneIK, applyHeadLookAt, clampJointEuler } from './poses3d.js';
+import { solveTwoBoneIK, applyEyesLookAt, applyHeadAndEyesLookAt, clampJointEuler } from './poses3d.js';
 import { computeCameraCinematography } from './projection.js';
 
 const STUDIO_THEMES = {
@@ -54,6 +54,7 @@ export class Director3DEngine {
     this.transformMode = 'translate'; // 'translate' | 'rotate' | 'scale'
     this.cameraLocked = false;
     this.showGrid = true;
+    this.showBubbles = true;
     this.showIKHandles = true;
     this.cameraRollDeg = 0;
     this.activeCameraPreset = 'front';
@@ -183,6 +184,22 @@ export class Director3DEngine {
     this.scene.add(this.gridHelper);
 
     this.scene.add(this.ikGroup);
+
+    // Editor-only dashed cyan sightline showing active character's Look-At target
+    const gazeGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]);
+    const gazeMat = new THREE.LineDashedMaterial({
+      color: 0x0ea5e9,
+      dashSize: 0.08,
+      gapSize: 0.06,
+      transparent: true,
+      opacity: 0.78,
+      depthTest: false,
+    });
+    this.gazeLine = new THREE.Line(gazeGeo, gazeMat);
+    this.gazeLine.visible = false;
+    this.gazeLine.renderOrder = 22;
+    this.gazeLine.userData.isHelper = true;
+    this.scene.add(this.gazeLine);
   }
 
   _initEvents() {
@@ -372,6 +389,8 @@ export class Director3DEngine {
           node.snapToFloor?.();
           node.syncIKHandles?.();
         }
+        node.updateBubble?.(el);
+        node.setBubbleVisible?.(this.showBubbles);
       } else if (el.type === 'prop') {
         if (el.color && node.colorHex !== el.color) node.setColor(el.color);
       } else if (el.type === 'light') {
@@ -424,6 +443,10 @@ export class Director3DEngine {
       node.applyPose3D(savedPose);
       node.snapToFloor?.();
     }
+    if (el.type === 'character') {
+      node.updateBubble?.(el);
+      node.setBubbleVisible?.(this.showBubbles);
+    }
     this.nodeMap.set(el.id, node);
     this.elementRefs.set(el.id, el);
     this.scene.add(node.root);
@@ -474,22 +497,64 @@ export class Director3DEngine {
 
   updateAllGazeTargets() {
     const tmp = new THREE.Vector3();
+    const eyeWorld = new THREE.Vector3();
+    let drewSightline = false;
+
     this.elementRefs.forEach((el) => {
-      if (el.type !== 'character' || !el.lookingAtId) return;
+      if (el.type !== 'character') return;
       const rig = this.nodeMap.get(el.id);
       if (!rig) return;
+
+      if (!el.lookingAtId) {
+        if (el.eyeGaze && rig.setEyeGaze) {
+          rig.setEyeGaze(
+            THREE.MathUtils.degToRad(el.eyeGaze.x || 0),
+            THREE.MathUtils.degToRad(el.eyeGaze.y || 0)
+          );
+        }
+        return;
+      }
+
+      let hasTarget = false;
       if (el.lookingAtId === '__camera__') {
-        applyHeadLookAt(rig, this.camera.position);
+        tmp.copy(this.camera.position);
+        hasTarget = true;
       } else {
         const targetNode = this.nodeMap.get(el.lookingAtId);
         if (targetNode) {
-          if (targetNode.getHeadWorldPosition) targetNode.getHeadWorldPosition(tmp);
-          else if (targetNode.getCenterWorldPosition) targetNode.getCenterWorldPosition(tmp);
-          else targetNode.root.getWorldPosition(tmp);
-          applyHeadLookAt(rig, tmp);
+          if (targetNode.getTargetPartWorldPosition) {
+            targetNode.getTargetPartWorldPosition(el.lookingAtPart || 'head', tmp);
+          } else if (targetNode.getCenterWorldPosition) {
+            targetNode.getCenterWorldPosition(tmp);
+          } else {
+            targetNode.root.getWorldPosition(tmp);
+          }
+          hasTarget = true;
         }
       }
+
+      if (!hasTarget) return;
+      if ((el.gazeMode || 'eyes_only') === 'head_and_eyes') {
+        applyHeadAndEyesLookAt(rig, tmp);
+      } else {
+        applyEyesLookAt(rig, tmp);
+      }
+
+      if (el.id === this.selectedId && rig.eyesPivot && this.gazeLine) {
+        rig.eyesPivot.getWorldPosition(eyeWorld);
+        const posArr = this.gazeLine.geometry.attributes.position.array;
+        posArr[0] = eyeWorld.x; posArr[1] = eyeWorld.y; posArr[2] = eyeWorld.z;
+        posArr[3] = tmp.x; posArr[4] = tmp.y; posArr[5] = tmp.z;
+        this.gazeLine.geometry.attributes.position.needsUpdate = true;
+        this.gazeLine.computeLineDistances();
+        this.gazeLine.visible = true;
+        drewSightline = true;
+      }
     });
+
+    if (!drewSightline && this.gazeLine) {
+      this.gazeLine.visible = false;
+    }
   }
 
   selectElement(id, opts = {}) {
@@ -509,6 +574,7 @@ export class Director3DEngine {
     }
 
     this._attachActiveGizmo();
+    this.updateAllGazeTargets();
     if (this.callbacks.onSelect) {
       this.callbacks.onSelect(this.selectedId, {
         jointName: this.selectedJointName,
@@ -579,6 +645,13 @@ export class Director3DEngine {
   setShowGrid(visible) {
     this.showGrid = Boolean(visible);
     this.gridHelper.visible = this.showGrid;
+  }
+
+  setShowBubbles(visible) {
+    this.showBubbles = Boolean(visible);
+    this.nodeMap.forEach((node) => {
+      if (node.setBubbleVisible) node.setBubbleVisible(this.showBubbles);
+    });
   }
 
   setShowIKHandles(visible) {
@@ -686,12 +759,14 @@ export class Director3DEngine {
     const prevTransformVis = this.transformHelper.visible;
     const prevIKVis = this.ikGroup.visible;
     const prevGridVis = this.gridHelper.visible;
+    const prevGazeVis = this.gazeLine ? this.gazeLine.visible : false;
     const prevSize = new THREE.Vector2();
     this.renderer.getSize(prevSize);
     const prevAspect = this.camera.aspect;
 
     this.transformHelper.visible = false;
     this.ikGroup.visible = false;
+    if (this.gazeLine) this.gazeLine.visible = false;
     if (opts.hideGrid !== false) this.gridHelper.visible = false;
 
     const hiddenHelpers = [];
@@ -723,6 +798,7 @@ export class Director3DEngine {
     this.transformHelper.visible = prevTransformVis;
     this.ikGroup.visible = prevIKVis;
     this.gridHelper.visible = prevGridVis;
+    if (this.gazeLine) this.gazeLine.visible = prevGazeVis;
     hiddenHelpers.forEach((obj) => {
       obj.visible = true;
     });

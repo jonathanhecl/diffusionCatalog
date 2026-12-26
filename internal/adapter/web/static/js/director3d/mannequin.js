@@ -1,6 +1,123 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 
+export const GENDER_COLORS = {
+  male: '#8fa89f',        // Sage green (reference)
+  female: '#d08f7c',      // Terracotta / coral (reference)
+  androgynous: '#b39bc4', // Soft lavender
+  quadruped: '#cbb07e',   // Warm ochre
+};
+
+export function getGenderDefaultColor(el) {
+  if (!el) return GENDER_COLORS.male;
+  const isQuad = el.skeletonType === 'quadruped' || ['quadruped', 'dog', 'horse', 'cat'].includes((el.subtype || '').toLowerCase());
+  if (isQuad) return GENDER_COLORS.quadruped;
+  const g = (el.gender || 'androgynous').toLowerCase();
+  if (g === 'male') return GENDER_COLORS.male;
+  if (g === 'female') return GENDER_COLORS.female;
+  return GENDER_COLORS.androgynous;
+}
+
+export function formatExpressionBubble(expressionStr) {
+  const s = String(expressionStr || '').trim().toLowerCase();
+  if (!s) return 'neutral';
+  if (s.includes('laugh')) return 'laughing';
+  if (s.includes('smirk')) return 'smirk';
+  if (s.includes('wink')) return 'wink';
+  if (s.includes('happy') || s.includes('smile') || s.includes('smiling') || s.includes('warm')) return 'happy';
+  if (s.includes('serene') || s.includes('peaceful') || s.includes('calm')) return 'peaceful';
+  if (s.includes('fierce') || s.includes('determined')) return 'fierce';
+  if (s.includes('intense') || s.includes('focused')) return 'focused';
+  if (s.includes('enraged') || s.includes('angry') || s.includes('scream')) return 'angry';
+  if (s.includes('sinister') || s.includes('wicked') || s.includes('evil')) return 'sinister';
+  if (s.includes('stoic') || s.includes('serious')) return 'serious';
+  if (s.includes('melanchol') || s.includes('sad') || s.includes('sorrow') || s.includes('cry')) return 'sad';
+  if (s.includes('shock') || s.includes('surpris')) return 'surprised';
+  if (s.includes('exhaust') || s.includes('weary') || s.includes('tired') || s.includes('sleepy')) return 'tired';
+  if (s.includes('nervous') || s.includes('anxious')) return 'anxious';
+  if (s.includes('scared') || s.includes('fear') || s.includes('afraid')) return 'scared';
+  if (s.includes('shy') || s.includes('blush')) return 'shy';
+  if (s.includes('neutral')) return 'neutral';
+  const short = s.split(/[,;]/)[0].trim();
+  return short.length > 22 ? short.slice(0, 21) + '…' : short;
+}
+
+function getReadableTextColor(hex) {
+  const c = new THREE.Color(hex);
+  const lum = 0.299 * c.r + 0.587 * c.g + 0.114 * c.b;
+  return lum > 0.55 ? '#18181b' : '#fafafa';
+}
+
+function drawRoundedPill(ctx, cx, y, width, height, radius, fillStyle, strokeStyle) {
+  const x = cx - width / 2;
+  ctx.beginPath();
+  ctx.moveTo(x + radius, y);
+  ctx.arcTo(x + width, y, x + width, y + height, radius);
+  ctx.arcTo(x + width, y + height, x, y + height, radius);
+  ctx.arcTo(x, y + height, x, y, radius);
+  ctx.arcTo(x, y, x + width, y, radius);
+  ctx.closePath();
+  ctx.fillStyle = fillStyle;
+  ctx.fill();
+  if (strokeStyle) {
+    ctx.strokeStyle = strokeStyle;
+    ctx.lineWidth = 3;
+    ctx.stroke();
+  }
+}
+
+function createCharacterBubbleStack() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 176;
+  const ctx = canvas.getContext('2d');
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.minFilter = THREE.LinearFilter;
+  const mat = new THREE.SpriteMaterial({
+    map: tex,
+    transparent: true,
+    depthTest: false,
+    depthWrite: false,
+  });
+  const sprite = new THREE.Sprite(mat);
+  sprite.name = 'characterBubbleStack';
+  sprite.renderOrder = 30;
+  sprite.scale.set(1.12, 1.12 * (canvas.height / canvas.width), 1);
+
+  return {
+    sprite,
+    update(topLabel, subLabel, colorHex) {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      const topText = `( ${String(topLabel || 'Person').trim()} )`;
+      const subText = `( ${String(subLabel || 'neutral').trim()} )`;
+      const cx = canvas.width / 2;
+
+      // Top pill (gender/character color)
+      ctx.font = '700 38px system-ui, -apple-system, sans-serif';
+      const topW = Math.min(488, Math.max(180, ctx.measureText(topText).width + 62));
+      drawRoundedPill(ctx, cx, 14, topW, 66, 33, colorHex || '#8fa89f', 'rgba(20, 20, 24, 0.22)');
+      ctx.fillStyle = getReadableTextColor(colorHex || '#8fa89f');
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(topText, cx, 47);
+
+      // Bottom pill (soft off-white expression/species pill)
+      ctx.font = '600 30px system-ui, -apple-system, sans-serif';
+      const subW = Math.min(460, Math.max(138, ctx.measureText(subText).width + 54));
+      drawRoundedPill(ctx, cx, 94, subW, 56, 28, 'rgba(255, 255, 255, 0.94)', 'rgba(24, 24, 27, 0.16)');
+      ctx.fillStyle = '#27272a';
+      ctx.fillText(subText, cx, 122);
+
+      tex.needsUpdate = true;
+    },
+    dispose() {
+      tex.dispose();
+      mat.dispose();
+    },
+  };
+}
+
 export const PASTEL_PALETTE = [
   '#8fa89f', // Sage green (reference 1)
   '#d08f7c', // Terracotta / coral (reference 2)
@@ -329,7 +446,7 @@ function tagMesh(mesh, elementId, jointName, renderOrder = 1) {
 
 export function createBipedRig(el, options = {}) {
   const elementId = el.id;
-  const colorHex = el.color || PASTEL_PALETTE[options.colorIndex % PASTEL_PALETTE.length] || PASTEL_PALETTE[0];
+  const colorHex = el.color || getGenderDefaultColor(el);
   const translucent = Boolean(options.translucent);
   const heightM = parsePhysicalHeightMeters(el.physicalHeight, getDefaultHeightCmForElement(el));
   const p = getBipedProportions(el.gender, el.stature);
@@ -399,26 +516,30 @@ export function createBipedRig(el, options = {}) {
   head.add(headMesh);
   bodyMeshes.push(headMesh);
 
-  // Crisp dark eyes on +Z front face (matching reference images)
+  // Independent eyesPivot centered at the exact head sphere center so eyes glide cleanly over the sphere
+  const eyesPivot = new THREE.Group();
+  eyesPivot.name = 'eyesPivot';
+  eyesPivot.position.set(0, p.headR * 0.96, 0);
+  head.add(eyesPivot);
+
   const eyeR = p.headR * 0.145;
   const eyeGeo = new THREE.SphereGeometry(eyeR, 14, 10);
-  const eyeOffsetX = p.headR * 0.34;
-  const eyeOffsetY = p.headR * 0.98;
-  const eyeOffsetZ = p.headR * 0.91;
+  const eyeOffsetX = p.headR * 0.33;
+  const eyeOffsetZ = p.headR * 0.935;
 
   const eyeL = new THREE.Mesh(eyeGeo, eyeMat);
-  eyeL.position.set(eyeOffsetX, eyeOffsetY, eyeOffsetZ);
+  eyeL.position.set(eyeOffsetX, 0.002, eyeOffsetZ);
   eyeL.scale.set(1.0, 1.05, 0.55);
   eyeL.renderOrder = 6;
   eyeL.userData = { elementId, jointName: 'head', isMannequinPart: true, isEye: true };
-  head.add(eyeL);
+  eyesPivot.add(eyeL);
 
   const eyeRMesh = new THREE.Mesh(eyeGeo, eyeMat);
-  eyeRMesh.position.set(-eyeOffsetX, eyeOffsetY, eyeOffsetZ);
+  eyeRMesh.position.set(-eyeOffsetX, 0.002, eyeOffsetZ);
   eyeRMesh.scale.set(1.0, 1.05, 0.55);
   eyeRMesh.renderOrder = 6;
   eyeRMesh.userData = { elementId, jointName: 'head', isMannequinPart: true, isEye: true };
-  head.add(eyeRMesh);
+  eyesPivot.add(eyeRMesh);
 
   anchors.head = new THREE.Object3D();
   anchors.head.position.set(0, p.headR * 0.98, 0);
@@ -470,18 +591,18 @@ export function createBipedRig(el, options = {}) {
   buildArm('l');
   buildArm('r');
 
-  // Legs builder
+  // Legs builder (with clean overlapping knee cap for crisp 90-degree seated bends)
   function buildLeg(side) {
     const sign = side === 'l' ? 1 : -1;
     const hip = new THREE.Group();
     hip.name = `${side}_hip`;
-    hip.position.set(sign * p.hipSpacing, 0.012, 0);
+    hip.position.set(sign * p.hipSpacing, 0.025, 0.01);
     hips.add(hip);
     joints[`${side}_hip`] = hip;
 
-    const thighGeo = new RoundedBoxGeometry(p.limbW, p.thighLen + 0.01, p.limbW, 3, 0.008);
+    const thighGeo = new RoundedBoxGeometry(p.limbW, p.thighLen + p.limbW * 0.45, p.limbW, 3, 0.008);
     const thighMesh = new THREE.Mesh(thighGeo, bodyMat);
-    thighMesh.position.set(0, -p.thighLen / 2, 0);
+    thighMesh.position.set(0, -p.thighLen * 0.48, 0);
     tagMesh(thighMesh, elementId, `${side}_hip`, 1);
     hip.add(thighMesh);
     bodyMeshes.push(thighMesh);
@@ -492,9 +613,9 @@ export function createBipedRig(el, options = {}) {
     hip.add(knee);
     joints[`${side}_knee`] = knee;
 
-    const shinGeo = new RoundedBoxGeometry(p.limbW * 0.94, p.shinLen + 0.008, p.limbW * 0.94, 3, 0.008);
+    const shinGeo = new RoundedBoxGeometry(p.limbW * 0.96, p.shinLen + p.limbW * 0.35, p.limbW * 0.96, 3, 0.008);
     const shinMesh = new THREE.Mesh(shinGeo, bodyMat);
-    shinMesh.position.set(0, -p.shinLen / 2, 0);
+    shinMesh.position.set(0, -p.shinLen * 0.50, 0);
     tagMesh(shinMesh, elementId, `${side}_knee`, 1);
     knee.add(shinMesh);
     bodyMeshes.push(shinMesh);
@@ -524,6 +645,10 @@ export function createBipedRig(el, options = {}) {
 
   const selectionRing = createSelectionRing(0.32 * heightM);
   root.add(selectionRing);
+
+  const bubbleStack = createCharacterBubbleStack();
+  bubbleStack.update(el.name || 'Person A', formatExpressionBubble(el.expression), colorHex);
+  root.add(bubbleStack.sprite);
 
   const ikChains = {
     l_hand: {
@@ -577,6 +702,8 @@ export function createBipedRig(el, options = {}) {
     hips,
     joints,
     anchors,
+    eyesPivot,
+    bubbleStack,
     proportions: p,
     heightM,
     colorHex,
@@ -591,6 +718,60 @@ export function createBipedRig(el, options = {}) {
     setColor(hex) {
       this.colorHex = hex;
       bodyMat.color.set(hex);
+    },
+    setEyeGaze(yawRad, pitchRad) {
+      eyesPivot.rotation.set(
+        THREE.MathUtils.clamp(pitchRad || 0, -0.44, 0.44),
+        THREE.MathUtils.clamp(yawRad || 0, -0.62, 0.62),
+        0
+      );
+    },
+    getEyeGaze() {
+      return { yaw: eyesPivot.rotation.y, pitch: eyesPivot.rotation.x };
+    },
+    updateBubble(curEl) {
+      const topName = (curEl && curEl.name) || el.name || 'Person';
+      const subText = formatExpressionBubble(curEl ? curEl.expression : el.expression);
+      const col = (curEl && curEl.color) || this.colorHex;
+      bubbleStack.update(topName, subText, col);
+      this.repositionBubble();
+    },
+    repositionBubble() {
+      this.root.updateMatrixWorld(true);
+      const box = new THREE.Box3();
+      bodyMeshes.forEach((m) => box.expandByObject(m));
+      const worldTopY = Number.isFinite(box.max.y) ? box.max.y : this.heightM;
+      const localTopY = (worldTopY - this.root.position.y) / (this.root.scale.y || 1);
+      bubbleStack.sprite.position.set(0, localTopY + 0.24, 0);
+    },
+    setBubbleVisible(visible) {
+      bubbleStack.sprite.visible = Boolean(visible);
+    },
+    getTargetPartWorldPosition(partKey = 'head', target = new THREE.Vector3()) {
+      this.root.updateMatrixWorld(true);
+      const a = new THREE.Vector3();
+      const b = new THREE.Vector3();
+      switch (partKey) {
+        case 'torso': return torsoMesh.getWorldPosition(target);
+        case 'hips': return hips.getWorldPosition(target);
+        case 'l_hand': return anchors.l_hand.getWorldPosition(target);
+        case 'r_hand': return anchors.r_hand.getWorldPosition(target);
+        case 'hands':
+          anchors.l_hand.getWorldPosition(a);
+          anchors.r_hand.getWorldPosition(b);
+          return target.addVectors(a, b).multiplyScalar(0.5);
+        case 'legs':
+          joints.l_knee.getWorldPosition(a);
+          joints.r_knee.getWorldPosition(b);
+          return target.addVectors(a, b).multiplyScalar(0.5);
+        case 'feet':
+          anchors.l_foot.getWorldPosition(a);
+          anchors.r_foot.getWorldPosition(b);
+          return target.addVectors(a, b).multiplyScalar(0.5);
+        case 'head':
+        default:
+          return anchors.head.getWorldPosition(target);
+      }
     },
     setTranslucent(enabled) {
       this.translucent = Boolean(enabled);
@@ -644,6 +825,7 @@ export function createBipedRig(el, options = {}) {
     getPose3D() {
       const out = {
         _hipsOffsetY: { x: 0, y: Number((hips.position.y - p.hipsRestY).toFixed(4)), z: 0 },
+        _eyes: { x: Number(eyesPivot.rotation.x.toFixed(4)), y: Number(eyesPivot.rotation.y.toFixed(4)), z: 0 },
       };
       BIPED_JOINT_NAMES.forEach((name) => {
         const j = joints[name];
@@ -658,6 +840,7 @@ export function createBipedRig(el, options = {}) {
     },
     applyPose3D(pose3d) {
       hips.position.set(0, p.hipsRestY, 0);
+      eyesPivot.rotation.set(0, 0, 0);
       BIPED_JOINT_NAMES.forEach((name) => {
         const j = joints[name];
         if (j) j.rotation.set(0, 0, 0);
@@ -665,6 +848,9 @@ export function createBipedRig(el, options = {}) {
       if (!pose3d || typeof pose3d !== 'object') return;
       if (pose3d._hipsOffsetY && typeof pose3d._hipsOffsetY.y === 'number') {
         hips.position.y = p.hipsRestY + pose3d._hipsOffsetY.y;
+      }
+      if (pose3d._eyes) {
+        this.setEyeGaze(pose3d._eyes.y || 0, pose3d._eyes.x || 0);
       }
       BIPED_JOINT_NAMES.forEach((name) => {
         const rot = pose3d[name];
@@ -674,6 +860,7 @@ export function createBipedRig(el, options = {}) {
         }
       });
       this.syncIKHandles();
+      this.repositionBubble();
     },
     getHeadWorldPosition(target = new THREE.Vector3()) {
       this.root.updateMatrixWorld(true);
@@ -688,6 +875,7 @@ export function createBipedRig(el, options = {}) {
       bodyMat.dispose();
       eyeMat.dispose();
       eyeGeo.dispose();
+      bubbleStack.dispose();
       selectionRing.geometry.dispose();
       selectionRing.material.dispose();
       Object.values(ikHandles).forEach((h) => {
@@ -697,12 +885,13 @@ export function createBipedRig(el, options = {}) {
     },
   };
 
+  rig.repositionBubble();
   return rig;
 }
 
 export function createQuadrupedRig(el, options = {}) {
   const elementId = el.id;
-  const colorHex = el.color || PASTEL_PALETTE[options.colorIndex % PASTEL_PALETTE.length] || '#cbb07e';
+  const colorHex = el.color || GENDER_COLORS.quadruped;
   const translucent = Boolean(options.translucent);
   const heightM = parsePhysicalHeightMeters(el.physicalHeight, getDefaultHeightCmForElement(el));
   const p = getQuadrupedProportions(el.species);
@@ -785,15 +974,20 @@ export function createQuadrupedRig(el, options = {}) {
     bodyMeshes.push(ear);
   });
 
-  // Crisp dark eyes
+  // Independent eyesPivot centered at quadruped head sphere center
+  const eyesPivot = new THREE.Group();
+  eyesPivot.name = 'eyesPivot';
+  eyesPivot.position.set(0, p.headR * 0.4, 0.04);
+  head.add(eyesPivot);
+
   const eyeGeo = new THREE.SphereGeometry(p.headR * 0.16, 12, 10);
   [-1, 1].forEach((side) => {
     const eye = new THREE.Mesh(eyeGeo, eyeMat);
-    eye.position.set(side * p.headR * 0.44, p.headR * 0.55, p.headR * 0.86);
+    eye.position.set(side * p.headR * 0.44, p.headR * 0.15, p.headR * 0.84);
     eye.scale.set(1, 1.05, 0.6);
     eye.renderOrder = 6;
     eye.userData = { elementId, jointName: 'head', isMannequinPart: true, isEye: true };
-    head.add(eye);
+    eyesPivot.add(eye);
   });
 
   anchors.head = new THREE.Object3D();
@@ -854,7 +1048,12 @@ export function createQuadrupedRig(el, options = {}) {
   const selectionRing = createSelectionRing(Math.max(0.45, p.bodyL * 0.56 * scaleFactor));
   root.add(selectionRing);
 
-  return {
+  const spLabel = (el.species || 'Dog').trim();
+  const bubbleStack = createCharacterBubbleStack();
+  bubbleStack.update(el.name || 'Quadruped A', spLabel.charAt(0).toUpperCase() + spLabel.slice(1), colorHex);
+  root.add(bubbleStack.sprite);
+
+  const quadRig = {
     elementId,
     skeletonType: 'quadruped',
     root,
@@ -862,6 +1061,8 @@ export function createQuadrupedRig(el, options = {}) {
     hips: body,
     joints,
     anchors,
+    eyesPivot,
+    bubbleStack,
     proportions: p,
     heightM,
     colorHex,
@@ -876,6 +1077,42 @@ export function createQuadrupedRig(el, options = {}) {
     setColor(hex) {
       this.colorHex = hex;
       bodyMat.color.set(hex);
+    },
+    setEyeGaze(yawRad, pitchRad) {
+      eyesPivot.rotation.set(
+        THREE.MathUtils.clamp(pitchRad || 0, -0.44, 0.44),
+        THREE.MathUtils.clamp(yawRad || 0, -0.62, 0.62),
+        0
+      );
+    },
+    getEyeGaze() {
+      return { yaw: eyesPivot.rotation.y, pitch: eyesPivot.rotation.x };
+    },
+    updateBubble(curEl) {
+      const topName = (curEl && curEl.name) || el.name || 'Quadruped';
+      const rawSp = ((curEl && curEl.species) || el.species || 'Dog').trim();
+      const subText = rawSp.charAt(0).toUpperCase() + rawSp.slice(1);
+      const col = (curEl && curEl.color) || this.colorHex;
+      bubbleStack.update(topName, subText, col);
+      this.repositionBubble();
+    },
+    repositionBubble() {
+      this.root.updateMatrixWorld(true);
+      const box = new THREE.Box3();
+      bodyMeshes.forEach((m) => box.expandByObject(m));
+      const worldTopY = Number.isFinite(box.max.y) ? box.max.y : this.heightM;
+      const localTopY = (worldTopY - this.root.position.y) / (this.root.scale.y || 1);
+      bubbleStack.sprite.position.set(0, localTopY + 0.24, 0);
+    },
+    setBubbleVisible(visible) {
+      bubbleStack.sprite.visible = Boolean(visible);
+    },
+    getTargetPartWorldPosition(partKey = 'head', target = new THREE.Vector3()) {
+      this.root.updateMatrixWorld(true);
+      if (partKey === 'torso' || partKey === 'body' || partKey === 'hips') {
+        return bodyMesh.getWorldPosition(target);
+      }
+      return anchors.head.getWorldPosition(target);
     },
     setTranslucent(enabled) {
       this.translucent = Boolean(enabled);
@@ -963,10 +1200,13 @@ export function createQuadrupedRig(el, options = {}) {
       bodyMat.dispose();
       eyeMat.dispose();
       eyeGeo.dispose();
+      bubbleStack.dispose();
       selectionRing.geometry.dispose();
       selectionRing.material.dispose();
     },
   };
+  quadRig.repositionBubble();
+  return quadRig;
 }
 
 export function createCharacterRig(el, options = {}) {

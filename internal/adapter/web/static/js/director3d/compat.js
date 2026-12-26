@@ -1,4 +1,4 @@
-import { PASTEL_PALETTE, getDefaultHeightCmForElement } from './mannequin.js';
+import { getGenderDefaultColor, getDefaultHeightCmForElement } from './mannequin.js';
 import { resolvePose3DByName, posePresetToPose3D } from './poses3d.js';
 import { computeCameraCinematography, projectElementsForManifest } from './projection.js';
 
@@ -39,7 +39,9 @@ export function normalizeLegacyElement(el, idx = 0, canvasW = 1024) {
       if (!out.name) out.name = `Person ${idx + 1}`;
     }
     if (!out.physicalHeight) out.physicalHeight = `${getDefaultHeightCmForElement(out)} cm`;
-    if (!out.color) out.color = PASTEL_PALETTE[idx % PASTEL_PALETTE.length];
+    if (!out.color) out.color = getGenderDefaultColor(out);
+    if (!out.gazeMode) out.gazeMode = 'eyes_only';
+    if (!out.lookingAtPart) out.lookingAtPart = 'head';
     if (!out.pose3d) {
       const preset = resolvePose3DByName(out.poseName, out.skeletonType === 'quadruped');
       out.pose3d = posePresetToPose3D(preset);

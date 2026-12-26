@@ -1326,6 +1326,9 @@ type SceneElementDTO struct {
 	TargetBodyPart    string                 `json:"targetBodyPart,omitempty"`    // e.g. "Left Arm", "Right Knee", "Head / Face"
 	LookingAtID       string                 `json:"lookingAtId,omitempty"`
 	LookingAtName     string                 `json:"lookingAtName,omitempty"`
+	LookingAtPart     string                 `json:"lookingAtPart,omitempty"` // "head", "torso", "hips", "hands", "l_hand", "r_hand", "legs", "feet"
+	GazeMode          string                 `json:"gazeMode,omitempty"`      // "eyes_only" or "head_and_eyes"
+	EyeGaze           *Vec3DTO               `json:"eyeGaze,omitempty"`       // x: yawDeg, y: pitchDeg
 	LightType         string                 `json:"lightType,omitempty"`
 	Color             string                 `json:"color,omitempty"`
 	Angle             string                 `json:"angle,omitempty"`
@@ -1736,6 +1739,29 @@ func resolveCharacterDisplayName(el SceneElementDTO) string {
 	return "Person / Character"
 }
 
+func formatLookAtPart(part string) string {
+	switch strings.ToLower(strings.TrimSpace(part)) {
+	case "", "head", "face":
+		return "face/head"
+	case "torso", "chest":
+		return "torso"
+	case "hips", "waist":
+		return "hips"
+	case "hands":
+		return "hands"
+	case "l_hand", "left_hand":
+		return "left hand"
+	case "r_hand", "right_hand":
+		return "right hand"
+	case "legs", "knees":
+		return "legs"
+	case "feet":
+		return "feet"
+	default:
+		return strings.TrimSpace(part)
+	}
+}
+
 func formatCamera3DSummary(cam *Camera3DDTO) string {
 	if cam == nil {
 		return "Cinematic standard framing, eye-level angle."
@@ -2036,19 +2062,44 @@ func (s *CatalogService) CompileSceneDirectorManifest(ctx context.Context, scene
 
 			gazeTarget := strings.TrimSpace(el.LookingAtName)
 			if gazeTarget == "" && el.LookingAtID != "" {
-				for _, other := range elements {
-					if other.ID == el.LookingAtID {
-						if other.Type == "prop" {
-							gazeTarget = resolvePropDisplayName(other)
-						} else {
-							gazeTarget = resolveCharacterDisplayName(other)
+				if el.LookingAtID == "__camera__" {
+					gazeTarget = "Camera"
+				} else {
+					for _, other := range elements {
+						if other.ID == el.LookingAtID {
+							if other.Type == "prop" {
+								gazeTarget = resolvePropDisplayName(other)
+							} else {
+								gazeTarget = resolveCharacterDisplayName(other)
+							}
+							break
 						}
-						break
 					}
 				}
 			}
 			if gazeTarget != "" {
-				charTraits = append(charTraits, "gaze: looking directly at ["+gazeTarget+"]")
+				partLabel := formatLookAtPart(el.LookingAtPart)
+				gazeClause := fmt.Sprintf("gaze: looking directly at [%s]", gazeTarget)
+				if partLabel != "" && el.LookingAtID != "__camera__" {
+					gazeClause = fmt.Sprintf("gaze: looking directly at [%s]'s %s", gazeTarget, partLabel)
+				}
+				if el.GazeMode == "eyes_only" {
+					gazeClause += " (eyes shifted independently while head remains oriented separately)"
+				}
+				charTraits = append(charTraits, gazeClause)
+			} else if el.EyeGaze != nil && (math.Abs(el.EyeGaze.X) >= 5 || math.Abs(el.EyeGaze.Y) >= 5) {
+				var dirs []string
+				if el.EyeGaze.X >= 5 {
+					dirs = append(dirs, "left")
+				} else if el.EyeGaze.X <= -5 {
+					dirs = append(dirs, "right")
+				}
+				if el.EyeGaze.Y >= 5 {
+					dirs = append(dirs, "down")
+				} else if el.EyeGaze.Y <= -5 {
+					dirs = append(dirs, "up")
+				}
+				charTraits = append(charTraits, fmt.Sprintf("gaze: eyes glancing %s (head independent)", strings.Join(dirs, " and ")))
 			}
 			if feats, ok := charFeatures[el.ID]; ok && len(feats) > 0 {
 				for _, f := range feats {

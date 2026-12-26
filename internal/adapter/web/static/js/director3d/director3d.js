@@ -1,6 +1,8 @@
 import { Director3DEngine } from './engine.js';
 import {
   PASTEL_PALETTE,
+  GENDER_COLORS,
+  getGenderDefaultColor,
   BIPED_JOINT_NAMES,
   QUADRUPED_JOINT_NAMES,
   getDefaultHeightCmForElement,
@@ -73,6 +75,9 @@ function initDirector3D() {
     onSceneMutated: () => {
       syncTransformInputs();
       syncJointSlidersFromRig();
+      syncHeadEyeSlidersFromRig();
+      const el = getSelectedElement();
+      if (el?.type === 'character') engine.nodeMap.get(el.id)?.repositionBubble?.();
       updateManifestPreview();
     },
     onTransformEnd: () => {
@@ -189,6 +194,20 @@ function initDirector3D() {
     });
   }
 
+  function isValidPose3D(obj) {
+    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return false;
+    // Reject legacy 2D percentage-coordinate poses (values like x: 50, y: 28)
+    for (const [k, val] of Object.entries(obj)) {
+      if (k === '_hipsOffsetY') continue;
+      if (!val || typeof val !== 'object') return false;
+      if (Math.abs(val.x || 0) > 6.5 || Math.abs(val.y || 0) > 6.5 || Math.abs(val.z || 0) > 6.5) {
+        return false;
+      }
+      if (val.z === undefined) return false;
+    }
+    return true;
+  }
+
   // --- Pose Application & Shelves ---
   function applyPoseByName(poseName) {
     const el = getSelectedElement();
@@ -197,13 +216,17 @@ function initDirector3D() {
       return;
     }
     const isQuad = el.skeletonType === 'quadruped';
-    const customMatch = customPosesCache.find((p) => p.name === poseName);
+    const builtInDict = isQuad ? QUADRUPED_POSES_3D : BIPED_POSES_3D;
     let pose3d = null;
-    if (customMatch) {
-      try {
-        const parsed = JSON.parse(customMatch.pose_json);
-        if (parsed && typeof parsed === 'object') pose3d = parsed;
-      } catch (_) {}
+    // Prefer built-in 3D pose definitions over legacy 2D seeded DB poses with matching names
+    if (!builtInDict[poseName]) {
+      const customMatch = customPosesCache.find((p) => p.name === poseName);
+      if (customMatch) {
+        try {
+          const parsed = JSON.parse(customMatch.pose_json);
+          if (isValidPose3D(parsed)) pose3d = parsed;
+        } catch (_) {}
+      }
     }
     if (!pose3d) {
       const preset = resolvePose3DByName(poseName, isQuad);
@@ -217,6 +240,7 @@ function initDirector3D() {
       node.applyPose3D(pose3d);
       if (!poseName.toLowerCase().includes('hang')) node.snapToFloor?.();
       node.syncIKHandles?.();
+      node.repositionBubble?.();
     }
     const poseInput = document.getElementById('charPoseInput');
     if (poseInput) poseInput.value = poseName;
@@ -224,6 +248,7 @@ function initDirector3D() {
     if (sel) sel.value = poseName;
     engine.updateAllGazeTargets();
     syncJointSlidersFromRig();
+    syncHeadEyeSlidersFromRig();
     updateManifestPreview();
   }
 
@@ -338,35 +363,45 @@ function initDirector3D() {
 
     if (type === 'character') {
       const isQuad = subtype === 'quadruped';
-      const defaultColor = PASTEL_PALETTE[charCount % PASTEL_PALETTE.length];
       if (isQuad) {
+        const quadIdx = state.elements.filter((e) => e.type === 'character' && e.skeletonType === 'quadruped').length;
+        const letter = String.fromCharCode(65 + (quadIdx % 26));
         el = {
           ...el,
           subtype: 'quadruped',
           skeletonType: 'quadruped',
           species: 'dog',
-          name: `Quadruped ${charCount + 1}`,
+          name: `Quadruped ${letter}`,
           physicalHeight: '75 cm',
-          color: defaultColor,
+          color: GENDER_COLORS.quadruped,
           poseName: 'Quadruped: Standing Alert',
           pose3d: posePresetToPose3D(QUADRUPED_POSES_3D['Quadruped: Standing Alert']),
-          pos3d: { x: staggerX || 0.85, y: 0, z: 0.25 },
+          gazeMode: 'eyes_only',
+          lookingAtPart: 'head',
+          eyeGaze: { x: 0, y: 0, z: 0 },
+          pos3d: { x: staggerX || 0.95, y: 0, z: 0.25 },
         };
       } else {
-        const defaultName = charCount === 0 ? 'Figure A' : (charCount === 1 ? 'Figure B' : `Person ${charCount + 1}`);
-        const defaultHeight = charCount === 1 ? '168 cm' : '180 cm';
+        const bipedIdx = state.elements.filter((e) => e.type === 'character' && e.skeletonType !== 'quadruped').length;
+        const letter = String.fromCharCode(65 + (bipedIdx % 26));
+        const gender = bipedIdx % 2 === 1 ? 'female' : 'male';
+        const defaultHeight = gender === 'female' ? '168 cm' : '180 cm';
         el = {
           ...el,
           subtype: 'person',
           skeletonType: 'biped',
-          gender: charCount === 1 ? 'female' : 'male',
+          gender,
           stature: 'average',
-          name: defaultName,
+          name: `Person ${letter}`,
+          expression: '',
           physicalHeight: defaultHeight,
-          color: defaultColor,
+          color: getGenderDefaultColor({ gender }),
           poseName: 'Standing Idle',
           pose3d: posePresetToPose3D(BIPED_POSES_3D['Standing Idle']),
-          pos3d: { x: charCount === 0 ? -0.32 : (charCount === 1 ? 0.32 : staggerX), y: 0, z: 0 },
+          gazeMode: 'eyes_only',
+          lookingAtPart: 'head',
+          eyeGaze: { x: 0, y: 0, z: 0 },
+          pos3d: { x: bipedIdx === 0 ? -0.34 : (bipedIdx === 1 ? 0.34 : staggerX), y: 0, z: 0 },
         };
       }
     } else if (type === 'prop') {
@@ -508,6 +543,56 @@ function initDirector3D() {
     if (posZ) posZ.value = node.root.position.z.toFixed(2);
   }
 
+  function syncHeadEyeSlidersFromRig() {
+    const el = getSelectedElement();
+    if (!el || el.type !== 'character') return;
+    const node = engine.nodeMap.get(el.id);
+    if (!node) return;
+    const toDeg = (rad) => Math.round((rad * 180) / Math.PI);
+    const head = node.joints?.head;
+    if (head) {
+      const hy = Math.max(-75, Math.min(75, toDeg(head.rotation.y)));
+      const hp = Math.max(-40, Math.min(45, toDeg(head.rotation.x)));
+      const hr = Math.max(-30, Math.min(30, toDeg(head.rotation.z)));
+      const setS = (id, valId, v) => {
+        const s = document.getElementById(id);
+        const l = document.getElementById(valId);
+        if (s) s.value = String(v);
+        if (l) l.textContent = `${v}°`;
+      };
+      setS('headYawSlider', 'headYawVal', hy);
+      setS('headPitchSlider', 'headPitchVal', hp);
+      setS('headRollSlider', 'headRollVal', hr);
+    }
+    if (node.getEyeGaze) {
+      const eg = node.getEyeGaze();
+      const ey = Math.max(-35, Math.min(35, toDeg(eg.yaw)));
+      const ep = Math.max(-25, Math.min(25, toDeg(eg.pitch)));
+      const sY = document.getElementById('eyeYawSlider');
+      const vY = document.getElementById('eyeYawVal');
+      const sP = document.getElementById('eyePitchSlider');
+      const vP = document.getElementById('eyePitchVal');
+      if (sY) sY.value = String(ey);
+      if (vY) vY.textContent = `${ey}°`;
+      if (sP) sP.value = String(ep);
+      if (vP) vP.textContent = `${ep}°`;
+    }
+  }
+
+  function updateLookAtPartVisibility(el) {
+    const wrap = document.getElementById('charLookingAtPartWrap');
+    const sel = document.getElementById('charLookingAtPartSelect');
+    if (!wrap || !el) return;
+    if (!el.lookingAtId || el.lookingAtId === '__camera__') {
+      wrap.style.display = 'none';
+      return;
+    }
+    const target = state.elements.find((x) => x.id === el.lookingAtId);
+    const isBipedTarget = target && target.type === 'character' && target.skeletonType !== 'quadruped';
+    wrap.style.display = isBipedTarget ? 'flex' : 'none';
+    if (sel) sel.value = el.lookingAtPart || 'head';
+  }
+
   function updateInspector() {
     const el = getSelectedElement();
     const noSel = document.getElementById('noSelectionMsg');
@@ -515,6 +600,7 @@ function initDirector3D() {
     const badge = document.getElementById('charSelectedBadge');
     const facingGrp = document.getElementById('facingControlGroup');
     const lookingGrp = document.getElementById('lookingAtControlGroup');
+    const headEyeGrp = document.getElementById('headEyeControlGroup');
     const poseGrp = document.getElementById('poseControlGroup');
     const fkGrp = document.getElementById('fkJointControlGroup');
     const charPanel = document.getElementById('charCustomizationPanel');
@@ -545,6 +631,7 @@ function initDirector3D() {
     const isQuad = isChar && el.skeletonType === 'quadruped';
     if (facingGrp) facingGrp.style.display = isChar ? 'flex' : 'none';
     if (lookingGrp) lookingGrp.style.display = isChar ? 'flex' : 'none';
+    if (headEyeGrp) headEyeGrp.style.display = isChar ? 'flex' : 'none';
     if (poseGrp) poseGrp.style.display = isChar ? 'flex' : 'none';
     if (fkGrp) fkGrp.style.display = isChar ? 'flex' : 'none';
     if (charPanel) charPanel.style.display = isChar ? 'flex' : 'none';
@@ -584,7 +671,7 @@ function initDirector3D() {
 
       const lookSel = document.getElementById('charLookingAtSelect');
       if (lookSel) {
-        lookSel.innerHTML = '<option value="">-- Neutral / Straight Ahead --</option><option value="__camera__">📷 Camera Lens</option>';
+        lookSel.innerHTML = '<option value="">-- Manual Eyes --</option><option value="__camera__">📷 Camera Lens</option>';
         state.elements.forEach((other) => {
           if (other.id === el.id || other.type === 'note') return;
           const opt = document.createElement('option');
@@ -594,9 +681,13 @@ function initDirector3D() {
         });
         lookSel.value = el.lookingAtId || '';
       }
-
+      document.querySelectorAll('.gaze-mode-btn').forEach((b) => {
+        b.classList.toggle('active', b.getAttribute('data-gaze-mode') === (el.gazeMode || 'eyes_only'));
+      });
+      updateLookAtPartVisibility(el);
       populateJointSelector(el);
       syncJointSlidersFromRig();
+      syncHeadEyeSlidersFromRig();
     } else if (el.type === 'prop') {
       const subSel = document.getElementById('propSubtypeSelect');
       const specIn = document.getElementById('propSpecificTypeInput');
@@ -737,6 +828,12 @@ function initDirector3D() {
     e.currentTarget.classList.toggle('active', state.translucent);
   });
 
+  document.getElementById('btnToggleBubbles')?.addEventListener('click', (e) => {
+    const next = !engine.showBubbles;
+    engine.setShowBubbles(next);
+    e.currentTarget.classList.toggle('active', next);
+  });
+
   document.getElementById('btnToggleStudioTheme')?.addEventListener('click', (e) => {
     state.studioTheme = state.studioTheme === 'light' ? 'dark' : 'light';
     engine.setStudioTheme(state.studioTheme);
@@ -844,7 +941,9 @@ function initDirector3D() {
     const el = getSelectedElement();
     if (!el) return;
     el.color = e.target.value;
-    engine.nodeMap.get(el.id)?.setColor?.(el.color);
+    const node = engine.nodeMap.get(el.id);
+    node?.setColor?.(el.color);
+    node?.updateBubble?.(el);
   });
   document.querySelectorAll('.pastel-swatch-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -852,7 +951,9 @@ function initDirector3D() {
       if (!el) return;
       const c = btn.getAttribute('data-color');
       el.color = c;
-      engine.nodeMap.get(el.id)?.setColor?.(c);
+      const node = engine.nodeMap.get(el.id);
+      node?.setColor?.(c);
+      node?.updateBubble?.(el);
       const cp = document.getElementById('elColorPicker');
       if (cp) cp.value = c;
     });
@@ -996,6 +1097,9 @@ function initDirector3D() {
       const el = getSelectedElement();
       if (!el || el.type !== 'character') return;
       el.gender = btn.getAttribute('data-gender');
+      el.color = getGenderDefaultColor(el);
+      const cp = document.getElementById('elColorPicker');
+      if (cp) cp.value = el.color;
       document.querySelectorAll('.char-gender-btn').forEach((b) => b.classList.toggle('active', b === btn));
       engine.rebuildElementNode(el);
       updateManifestPreview();
@@ -1032,6 +1136,7 @@ function initDirector3D() {
   bindCharInput('charNameInput', 'name', (el, val) => {
     const b = document.getElementById('charSelectedBadge');
     if (b) b.textContent = val || el.type;
+    engine.nodeMap.get(el.id)?.updateBubble?.(el);
   });
   bindCharInput('charAgeInput', 'age');
   bindCharInput('charHeightInput', 'physicalHeight', (el, val) => {
@@ -1040,17 +1145,33 @@ function initDirector3D() {
       node.setPhysicalHeight(val);
       node.snapToFloor?.();
       node.syncIKHandles?.();
+      node.repositionBubble?.();
     }
   });
   bindCharInput('charPhysiqueInput', 'physique');
   bindCharInput('charPoseInput', 'poseName');
   bindCharInput('charAnatomyInput', 'anatomy');
-  bindCharInput('charExpressionInput', 'expression');
+  bindCharInput('charExpressionInput', 'expression', (el) => {
+    engine.nodeMap.get(el.id)?.updateBubble?.(el);
+  });
   bindCharInput('charHairInput', 'hair');
   bindCharInput('charClothingInput', 'clothing');
   bindCharInput('charDetailsInput', 'details');
   bindCharInput('charSpeciesInput', 'species', (el) => {
     engine.rebuildElementNode(el);
+  });
+
+  document.querySelectorAll('.mood-chip-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const el = getSelectedElement();
+      if (!el || el.type !== 'character') return;
+      const mood = btn.getAttribute('data-mood') || '';
+      el.expression = mood;
+      const expIn = document.getElementById('charExpressionInput');
+      if (expIn) expIn.value = mood;
+      engine.nodeMap.get(el.id)?.updateBubble?.(el);
+      updateManifestPreview();
+    });
   });
 
   document.querySelectorAll('.species-preset-btn').forEach((btn) => {
@@ -1091,6 +1212,102 @@ function initDirector3D() {
     const el = getSelectedElement();
     if (!el || el.type !== 'character') return;
     el.lookingAtId = e.target.value;
+    if (!el.lookingAtPart) el.lookingAtPart = 'head';
+    if (!el.gazeMode) el.gazeMode = 'eyes_only';
+    updateLookAtPartVisibility(el);
+    engine.updateAllGazeTargets();
+    syncHeadEyeSlidersFromRig();
+    updateManifestPreview();
+  });
+
+  document.getElementById('charLookingAtPartSelect')?.addEventListener('change', (e) => {
+    const el = getSelectedElement();
+    if (!el || el.type !== 'character') return;
+    el.lookingAtPart = e.target.value || 'head';
+    engine.updateAllGazeTargets();
+    syncHeadEyeSlidersFromRig();
+    updateManifestPreview();
+  });
+
+  document.querySelectorAll('.gaze-mode-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const el = getSelectedElement();
+      if (!el || el.type !== 'character') return;
+      el.gazeMode = btn.getAttribute('data-gaze-mode') || 'eyes_only';
+      document.querySelectorAll('.gaze-mode-btn').forEach((b) => b.classList.toggle('active', b === btn));
+      engine.updateAllGazeTargets();
+      syncHeadEyeSlidersFromRig();
+      updateManifestPreview();
+    });
+  });
+
+  // Realistic Head Rotation sliders (independent of eyes!)
+  const bindHeadSlider = (sliderId, valId, axis) => {
+    document.getElementById(sliderId)?.addEventListener('input', (e) => {
+      const el = getSelectedElement();
+      const node = el && engine.nodeMap.get(el.id);
+      const head = node?.joints?.head;
+      if (!head) return;
+      const deg = Number(e.target.value);
+      const lbl = document.getElementById(valId);
+      if (lbl) lbl.textContent = `${deg}°`;
+      head.rotation[axis] = (deg * Math.PI) / 180;
+      clampJointEuler('head', head.rotation);
+      // If looking at a target in Eyes-Only mode, re-aim eyes smoothly while keeping the new head angle
+      if (el.lookingAtId && (el.gazeMode || 'eyes_only') === 'eyes_only') {
+        engine.updateAllGazeTargets();
+      }
+      syncJointSlidersFromRig();
+      updateManifestPreview();
+    });
+  };
+  bindHeadSlider('headYawSlider', 'headYawVal', 'y');
+  bindHeadSlider('headPitchSlider', 'headPitchVal', 'x');
+  bindHeadSlider('headRollSlider', 'headRollVal', 'z');
+
+  document.getElementById('btnResetHead')?.addEventListener('click', () => {
+    const el = getSelectedElement();
+    const node = el && engine.nodeMap.get(el.id);
+    if (!node?.joints?.head) return;
+    node.joints.head.rotation.set(0, 0, 0);
+    if (node.joints.neck) node.joints.neck.rotation.set(0, 0, 0);
+    if (el.lookingAtId) engine.updateAllGazeTargets();
+    syncHeadEyeSlidersFromRig();
+    syncJointSlidersFromRig();
+    updateManifestPreview();
+  });
+
+  // Independent Eye Direction sliders (does NOT rotate head!)
+  const onManualEyeChange = () => {
+    const el = getSelectedElement();
+    const node = el && engine.nodeMap.get(el.id);
+    if (!el || !node?.setEyeGaze) return;
+    const yawDeg = Number(document.getElementById('eyeYawSlider')?.value || 0);
+    const pitchDeg = Number(document.getElementById('eyePitchSlider')?.value || 0);
+    document.getElementById('eyeYawVal').textContent = `${yawDeg}°`;
+    document.getElementById('eyePitchVal').textContent = `${pitchDeg}°`;
+    el.lookingAtId = '';
+    el.eyeGaze = { x: yawDeg, y: pitchDeg, z: 0 };
+    const lookSel = document.getElementById('charLookingAtSelect');
+    if (lookSel) lookSel.value = '';
+    updateLookAtPartVisibility(el);
+    node.setEyeGaze((yawDeg * Math.PI) / 180, (pitchDeg * Math.PI) / 180);
+    engine.updateAllGazeTargets();
+    updateManifestPreview();
+  };
+  document.getElementById('eyeYawSlider')?.addEventListener('input', onManualEyeChange);
+  document.getElementById('eyePitchSlider')?.addEventListener('input', onManualEyeChange);
+  document.getElementById('btnCenterEyes')?.addEventListener('click', () => {
+    const el = getSelectedElement();
+    const node = el && engine.nodeMap.get(el.id);
+    if (!el || !node?.setEyeGaze) return;
+    el.eyeGaze = { x: 0, y: 0, z: 0 };
+    el.lookingAtId = '';
+    const lookSel = document.getElementById('charLookingAtSelect');
+    if (lookSel) lookSel.value = '';
+    updateLookAtPartVisibility(el);
+    node.setEyeGaze(0, 0);
+    syncHeadEyeSlidersFromRig();
     engine.updateAllGazeTargets();
     updateManifestPreview();
   });
@@ -1592,18 +1809,28 @@ function initDirector3D() {
       updateEnvironmentHUD();
       updateManifestPreview();
     },
-    onCharacterFieldChanged: () => updateManifestPreview(),
+    onCharacterFieldChanged: () => {
+      const el = getSelectedElement();
+      if (el?.type === 'character') engine.nodeMap.get(el.id)?.updateBubble?.(el);
+      updateManifestPreview();
+    },
     showToast: notify,
   });
   document.getElementById('btnRandomizeEnvironment')?.addEventListener('click', presetsUI.randomizeEnvironment);
   document.getElementById('btnRandomizeChar')?.addEventListener('click', presetsUI.randomizeCharacter);
 
-  // Load saved custom poses from server
+    // Load saved custom poses from server (filter out legacy 2D percentage-coordinate poses)
   fetch('/api/poses')
     .then((r) => (r.ok ? r.json() : []))
     .then((list) => {
       if (Array.isArray(list)) {
-        customPosesCache = list;
+        customPosesCache = list.filter((p) => {
+          try {
+            return isValidPose3D(JSON.parse(p.pose_json));
+          } catch (_) {
+            return false;
+          }
+        });
         populatePoseDropdownAndShelves();
       }
     })

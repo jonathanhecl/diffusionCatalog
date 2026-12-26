@@ -1767,3 +1767,59 @@ func TestCompileSceneDirectorManifest3DAndVisionHint(t *testing.T) {
 	}
 }
 
+func TestCompileSceneDirectorManifestGranularGaze(t *testing.T) {
+	ctx := context.Background()
+	tmpDir := t.TempDir()
+	db, err := sqlite.Open(ctx, filepath.Join(tmpDir, "test_gaze.db"))
+	if err != nil {
+		t.Fatalf("failed to open sqlite: %v", err)
+	}
+	defer db.Close()
+
+	catalogSvc := NewCatalogService(tmpDir, sqlite.NewRepository(db), nil)
+	sceneJSON := `{
+		"sceneVersion": 2,
+		"aspectRatio": "4:3",
+		"canvasWidth": 1024,
+		"canvasHeight": 768,
+		"elements": [
+			{
+				"id": "a",
+				"type": "character",
+				"subtype": "person",
+				"skeletonType": "biped",
+				"name": "Person A",
+				"gender": "male",
+				"expression": "happy",
+				"lookingAtId": "b",
+				"lookingAtPart": "hands",
+				"gazeMode": "eyes_only"
+			},
+			{
+				"id": "b",
+				"type": "character",
+				"subtype": "person",
+				"skeletonType": "biped",
+				"name": "Person B",
+				"gender": "female",
+				"expression": "smirk",
+				"eyeGaze": {"x": 28, "y": 12, "z": 0}
+			}
+		]
+	}`
+
+	manifest, err := catalogSvc.CompileSceneDirectorManifest(ctx, sceneJSON)
+	if err != nil {
+		t.Fatalf("CompileSceneDirectorManifest failed: %v", err)
+	}
+	for _, want := range []string{
+		"looking directly at [Person B]'s hands",
+		"eyes shifted independently while head remains oriented separately",
+		"eyes glancing left and down (head independent)",
+	} {
+		if !strings.Contains(manifest, want) {
+			t.Errorf("expected manifest to contain %q, got:\n%s", want, manifest)
+		}
+	}
+}
+

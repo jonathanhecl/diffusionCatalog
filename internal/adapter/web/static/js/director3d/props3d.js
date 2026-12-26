@@ -53,6 +53,12 @@ function addPart(group, geo, mat, x, y, z, elementId, meshes) {
 function buildPropGeometry(group, category, specificType, mat, accentMat, elementId, meshes) {
   const kw = `${specificType || ''} ${category || ''}`.toLowerCase();
 
+  if (kw.includes('block') || kw.includes('cube') || kw.includes('box') || kw.includes('plinth')) {
+    const blockMat = makePropMat('#dfd9d2', false);
+    addPart(group, new RoundedBoxGeometry(0.75, 0.50, 0.68, 2, 0.015), blockMat, 0, 0.25, 0, elementId, meshes);
+    return 0.52;
+  }
+
   if (kw.includes('sofa') || kw.includes('couch') || kw.includes('loveseat')) {
     addPart(group, new RoundedBoxGeometry(1.9, 0.36, 0.82, 3, 0.04), mat, 0, 0.24, 0, elementId, meshes);
     addPart(group, new RoundedBoxGeometry(1.9, 0.46, 0.18, 3, 0.04), mat, 0, 0.60, -0.32, elementId, meshes);

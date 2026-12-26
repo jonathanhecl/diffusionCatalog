@@ -1838,6 +1838,7 @@
 
                 <div class="director3d-toolbar-group">
                   <button type="button" id="btnToggleTranslucent" class="director3d-tool-btn" title="Toggle semi-translucent X-ray mannequins">Translucent</button>
+                  <button type="button" id="btnToggleBubbles" class="director3d-tool-btn active" title="Toggle floating name &amp; expression/species bubbles">Labels</button>
                   <button type="button" id="btnToggleStudioTheme" class="director3d-tool-btn" title="Toggle warm light / dark studio backdrop">&#9728; Studio</button>
                   <button type="button" id="btnToggleGrid" class="director3d-tool-btn active" title="Toggle floor grid">Grid</button>
                   <button type="button" id="btnToggleCameraLock" class="director3d-tool-btn" title="Lock/unlock camera orbit">&#128275; Orbit</button>
@@ -2077,12 +2078,69 @@
                 </div>
               </div>
 
-              <!-- Looking At Gaze Target -->
-              <div id="lookingAtControlGroup" style="display:none;flex-direction:column;gap:3px;">
-                <span style="font-size:11px;color:var(--text-secondary);font-weight:600;" title="Object or character this figure is looking at">👀 Looking At:</span>
+              <!-- Looking At Gaze Target & Mode -->
+              <div id="lookingAtControlGroup" style="display:none;flex-direction:column;gap:5px;background:var(--bg-input);border:1px solid var(--border-navy);border-radius:6px;padding:7px 8px;">
+                <div style="display:flex;justify-content:space-between;align-items:center;">
+                  <span style="font-size:11px;color:var(--text-secondary);font-weight:600;" title="Target this character is looking at">👀 Looking At:</span>
+                  <div id="gazeModeGroup" style="display:inline-flex;gap:2px;background:var(--bg-surface);border:1px solid var(--border-navy);border-radius:4px;padding:1px;">
+                    <button type="button" class="director3d-tool-btn gaze-mode-btn active" data-gaze-mode="eyes_only" style="padding:2px 6px;font-size:9.5px;" title="Move only the eyes while keeping head rotation independent">Eyes Only</button>
+                    <button type="button" class="director3d-tool-btn gaze-mode-btn" data-gaze-mode="head_and_eyes" style="padding:2px 6px;font-size:9.5px;" title="Turn head realistically and aim eyes at target">Head + Eyes</button>
+                  </div>
+                </div>
                 <select id="charLookingAtSelect" class="director-select" style="width:100%;">
-                  <option value="">-- Camera / Neutral --</option>
+                  <option value="">-- Manual Eyes --</option>
                 </select>
+                <div id="charLookingAtPartWrap" style="display:none;align-items:center;gap:6px;">
+                  <span style="font-size:10px;color:var(--text-muted);white-space:nowrap;">Target part:</span>
+                  <select id="charLookingAtPartSelect" class="director-select" style="flex:1;font-size:10.5px;">
+                    <option value="head">Face / Head</option>
+                    <option value="torso">Torso / Chest</option>
+                    <option value="hips">Hips / Waist</option>
+                    <option value="hands">Hands</option>
+                    <option value="l_hand">Left Hand</option>
+                    <option value="r_hand">Right Hand</option>
+                    <option value="legs">Legs / Knees</option>
+                    <option value="feet">Feet</option>
+                  </select>
+                </div>
+              </div>
+
+              <!-- Realistic Head Rotation & Independent Eye Direction -->
+              <div id="headEyeControlGroup" style="display:none;flex-direction:column;gap:6px;background:var(--bg-input);border:1px solid var(--border-navy);border-radius:6px;padding:7px 8px;">
+                <div style="display:flex;justify-content:space-between;align-items:center;">
+                  <span style="font-size:10.5px;font-weight:600;color:var(--text-secondary);">Head Rotation</span>
+                  <button type="button" id="btnResetHead" class="btn-ghost" style="padding:1px 6px;font-size:9.5px;" title="Reset head to straight forward">Reset</button>
+                </div>
+                <label style="font-size:9.5px;color:var(--text-muted);display:flex;align-items:center;gap:6px;">
+                  <span style="min-width:52px;">Turn L/R</span>
+                  <input type="range" id="headYawSlider" min="-75" max="75" value="0" style="flex:1;accent-color:#4ade80;" />
+                  <span id="headYawVal" style="min-width:30px;text-align:right;font-family:monospace;">0°</span>
+                </label>
+                <label style="font-size:9.5px;color:var(--text-muted);display:flex;align-items:center;gap:6px;">
+                  <span style="min-width:52px;">Up/Down</span>
+                  <input type="range" id="headPitchSlider" min="-40" max="45" value="0" style="flex:1;accent-color:#f87171;" />
+                  <span id="headPitchVal" style="min-width:30px;text-align:right;font-family:monospace;">0°</span>
+                </label>
+                <label style="font-size:9.5px;color:var(--text-muted);display:flex;align-items:center;gap:6px;">
+                  <span style="min-width:52px;">Tilt</span>
+                  <input type="range" id="headRollSlider" min="-30" max="30" value="0" style="flex:1;accent-color:#60a5fa;" />
+                  <span id="headRollVal" style="min-width:30px;text-align:right;font-family:monospace;">0°</span>
+                </label>
+
+                <div style="display:flex;justify-content:space-between;align-items:center;border-top:1px solid var(--border-subtle);padding-top:5px;margin-top:2px;">
+                  <span style="font-size:10.5px;font-weight:600;color:var(--text-secondary);">Eye Direction (Independent)</span>
+                  <button type="button" id="btnCenterEyes" class="btn-ghost" style="padding:1px 6px;font-size:9.5px;" title="Center eyes straight ahead">Center</button>
+                </div>
+                <label style="font-size:9.5px;color:var(--text-muted);display:flex;align-items:center;gap:6px;">
+                  <span style="min-width:52px;">Eyes L/R</span>
+                  <input type="range" id="eyeYawSlider" min="-35" max="35" value="0" style="flex:1;accent-color:#38bdf8;" />
+                  <span id="eyeYawVal" style="min-width:30px;text-align:right;font-family:monospace;">0°</span>
+                </label>
+                <label style="font-size:9.5px;color:var(--text-muted);display:flex;align-items:center;gap:6px;">
+                  <span style="min-width:52px;">Eyes U/D</span>
+                  <input type="range" id="eyePitchSlider" min="-25" max="25" value="0" style="flex:1;accent-color:#fbbf24;" />
+                  <span id="eyePitchVal" style="min-width:30px;text-align:right;font-family:monospace;">0°</span>
+                </label>
               </div>
 
               <!-- Pose & Stance Group -->
@@ -2330,8 +2388,20 @@
                       </button>
                     </div>
                   </div>
-                  <input type="text" id="charExpressionInput" placeholder="e.g. confident smirk, warm smile..." 
+                  <input type="text" id="charExpressionInput" placeholder="e.g. happy, confident smirk, warm smile..." 
                          style="width:100%;background:var(--bg-input);border:1px solid var(--border-navy);border-radius:5px;padding:4px 6px;color:var(--text-main);font-size:11px;" />
+                  <div class="director-chip-row" style="margin-top:4px;">
+                    <button type="button" class="director-chip-btn mood-chip-btn" data-mood="">Neutral</button>
+                    <button type="button" class="director-chip-btn mood-chip-btn" data-mood="happy">Happy</button>
+                    <button type="button" class="director-chip-btn mood-chip-btn" data-mood="smiling">Smiling</button>
+                    <button type="button" class="director-chip-btn mood-chip-btn" data-mood="smirk">Smirk</button>
+                    <button type="button" class="director-chip-btn mood-chip-btn" data-mood="sad">Sad</button>
+                    <button type="button" class="director-chip-btn mood-chip-btn" data-mood="angry">Angry</button>
+                    <button type="button" class="director-chip-btn mood-chip-btn" data-mood="surprised">Surprised</button>
+                    <button type="button" class="director-chip-btn mood-chip-btn" data-mood="shy">Shy</button>
+                    <button type="button" class="director-chip-btn mood-chip-btn" data-mood="focused">Focused</button>
+                    <button type="button" class="director-chip-btn mood-chip-btn" data-mood="scared">Scared</button>
+                  </div>
                   <select id="charExpressionSelect" style="display:none;">
                           <option value="">Presets...</option>
                           <optgroup label="Positive &amp; Warm">

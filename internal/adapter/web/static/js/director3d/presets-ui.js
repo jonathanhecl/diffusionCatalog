@@ -36,8 +36,8 @@ export const PROP_CATEGORY_META = {
   furniture: {
     label: 'Furniture / Seat',
     shortLabel: 'Furniture',
-    placeholder: 'e.g. sofa, chair, table, bed, bench...',
-    examples: ['sofa', 'chair', 'table', 'bed'],
+    placeholder: 'e.g. seat block, sofa, chair, table, bed, bench...',
+    examples: ['seat block', 'sofa', 'chair', 'table', 'bed'],
   },
   nature: {
     label: 'Nature / Terrain',
