@@ -378,6 +378,7 @@ export function solveInteractions(interactions, nodeMap, elementRefs, opts = {})
   if (!Array.isArray(interactions) || interactions.length === 0) return;
 
   const allowPostureAdapt = opts.allowPostureAdapt !== false;
+  const allowHorizontalNudge = opts.allowHorizontalNudge !== false;
   const tmpTarget = new THREE.Vector3();
   const tmpSource = new THREE.Vector3();
   const tmpShoulder = new THREE.Vector3();
@@ -499,7 +500,9 @@ export function solveInteractions(interactions, nodeMap, elementRefs, opts = {})
         // Only commit a non-Base adaptation if it actually improved reach or met the vertical envelope
         if (bestCand && bestCand.label !== 'Base') {
           applyCandidatePosture(srcNode, srcEl, bestCand, false);
-          approachHorizontallyXZ(srcNode, srcNode, tPos, env.maxReach * 0.65, minClearance, srcEl, dstNode, bodyClearance);
+          if (allowHorizontalNudge) {
+            approachHorizontallyXZ(srcNode, srcNode, tPos, env.maxReach * 0.65, minClearance, srcEl, dstNode, bodyClearance);
+          }
           adaptedIds.add(srcEl.id);
           srcEl._wasAdapted = true;
           att.adaptation = 'source_adapted';
@@ -544,7 +547,7 @@ export function solveInteractions(interactions, nodeMap, elementRefs, opts = {})
             if (bestCand && bestCand.label !== 'Base') {
               applyCandidatePosture(dstNode, dstEl, bestCand, false);
               const finalTPos = computeTargetWorldPos(att, nodeMap, tmpTarget);
-              if (finalTPos && !srcMounted) {
+              if (allowHorizontalNudge && finalTPos && !srcMounted) {
                 approachHorizontallyXZ(srcNode, srcNode, finalTPos, curSrcEnv.maxReach * 0.65, minClearance, srcEl, dstNode, bodyClearance);
               }
               adaptedIds.add(dstEl.id);
@@ -569,7 +572,9 @@ export function solveInteractions(interactions, nodeMap, elementRefs, opts = {})
           if (liftY > 0.01) {
             srcNode.root.position.y += liftY;
             srcNode.root.updateMatrixWorld(true);
-            approachHorizontallyXZ(srcNode, srcNode, curTPos, curSrcEnv.maxReach * 0.62, minClearance, srcEl, dstNode, bodyClearance);
+            if (allowHorizontalNudge) {
+              approachHorizontallyXZ(srcNode, srcNode, curTPos, curSrcEnv.maxReach * 0.62, minClearance, srcEl, dstNode, bodyClearance);
+            }
             srcNode.syncIKHandles?.();
             srcNode.repositionBubble?.();
             srcEl._wasElevated = true;

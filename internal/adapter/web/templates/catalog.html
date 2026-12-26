@@ -2157,6 +2157,10 @@
                     <button type="button" class="director3d-tool-btn pose-policy-btn" data-pose-policy="fixed" style="padding:2px 7px;font-size:9.5px;" title="Keep base posture locked; other entity adapts or this character elevates if unreachable">Fixed (Locked)</button>
                   </div>
                 </div>
+                <label style="display:flex;align-items:center;gap:5px;font-size:9.5px;color:var(--text-muted);cursor:pointer;" title="When checked, moving or rotating one attached entity also moves/rotates all linked entities as a rigid group">
+                  <input type="checkbox" id="chkLinkGroupTransform" style="margin:0;accent-color:#38bdf8;" />
+                  <span>Move/rotate linked group together</span>
+                </label>
                 <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px;">
                   <select id="attachSourcePartSelect" class="director-select" style="font-size:10px;" title="Part of this character to attach"></select>
                   <select id="attachTargetSelect" class="director-select" style="font-size:10px;" title="Target entity to attach to"></select>

@@ -75,6 +75,7 @@ export class Director3DEngine {
     this.nodeMap = new Map();
     this.elementRefs = new Map();
     this.interactions = [];
+    this.linkGroupTransforms = false;
     this._groupDrag = null;
     this.ikGroup = new THREE.Group();
     this.ikGroup.name = 'activeIKHandles';
@@ -145,12 +146,16 @@ export class Director3DEngine {
     this.transformControls.addEventListener('dragging-changed', (ev) => {
       this.controls.enabled = !ev.value && !this.cameraLocked;
       if (ev.value) {
-        if (this.interactionMode === 'object' && this.selectedId && (this.transformMode === 'translate' || this.transformMode === 'rotate')) {
+        if (this.linkGroupTransforms && this.interactionMode === 'object' && this.selectedId && (this.transformMode === 'translate' || this.transformMode === 'rotate')) {
           this._beginGroupDrag(this.selectedId);
         }
       } else {
         this._groupDrag = null;
-        this.runInteractions();
+        if (this.interactionMode === 'object' && (this.transformMode === 'translate' || this.transformMode === 'rotate')) {
+          this.runInteractions({ allowPostureAdapt: true, allowHorizontalNudge: false });
+        } else {
+          this.runInteractions({ allowPostureAdapt: true });
+        }
         if (this.callbacks.onTransformEnd) {
           this.callbacks.onTransformEnd();
         }
@@ -341,7 +346,9 @@ export class Director3DEngine {
     if (this._groupDrag && this._groupDrag.leaderId === el.id) {
       this._applyGroupDragDelta();
     } else if (this.transformMode === 'scale') {
-      this.runInteractions();
+      this.runInteractions({ allowPostureAdapt: true, allowHorizontalNudge: false });
+    } else {
+      this.runInteractions({ allowPostureAdapt: false });
     }
     if (el.type === 'character' && node.syncIKHandles) {
       node.syncIKHandles();
@@ -399,8 +406,17 @@ export class Director3DEngine {
     }
   }
 
+  setLinkGroupTransforms(enabled) {
+    this.linkGroupTransforms = Boolean(enabled);
+    if (!this.linkGroupTransforms) this._groupDrag = null;
+  }
+
   applyRigidGroupTransformToElement(leaderId, mutateFn) {
-    this._beginGroupDrag(leaderId);
+    if (this.linkGroupTransforms) {
+      this._beginGroupDrag(leaderId);
+    } else {
+      this._groupDrag = null;
+    }
     const leaderNode = this.nodeMap.get(leaderId);
     if (!leaderNode) {
       this._groupDrag = null;
@@ -410,13 +426,13 @@ export class Director3DEngine {
     const leaderEl = this.elementRefs.get(leaderId);
     if (leaderEl) leaderEl._basePosXZ = null;
     leaderNode.root.updateMatrixWorld(true);
-    if (this._groupDrag) {
+    if (this.linkGroupTransforms && this._groupDrag) {
       this._applyGroupDragDelta();
       this._groupDrag = null;
     }
     leaderNode.syncIKHandles?.();
     leaderNode.repositionBubble?.();
-    this.runInteractions();
+    this.runInteractions({ allowPostureAdapt: false });
   }
 
   setInteractions(list) {
@@ -1031,7 +1047,7 @@ export class Director3DEngine {
     };
     node.root.rotation.y = camYaw + (offsets[facingKey] ?? 0);
     node.syncIKHandles?.();
-    this.updateAllGazeTargets();
+    this.runInteractions({ allowPostureAdapt: false });
     if (this.callbacks.onSceneMutated) this.callbacks.onSceneMutated(elId);
   }
 

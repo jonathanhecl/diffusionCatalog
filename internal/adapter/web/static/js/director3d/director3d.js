@@ -1499,6 +1499,10 @@ function initDirector3D() {
     });
   });
 
+  document.getElementById('chkLinkGroupTransform')?.addEventListener('change', (e) => {
+    engine.setLinkGroupTransforms(e.target.checked);
+  });
+
   document.getElementById('attachTargetSelect')?.addEventListener('change', populateAttachTargetParts);
   document.getElementById('attachTargetPartSelect')?.addEventListener('change', populateAttachSpots);
   document.getElementById('btnAddAttach')?.addEventListener('click', () => {
