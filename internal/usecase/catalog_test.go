@@ -1823,3 +1823,44 @@ func TestCompileSceneDirectorManifestGranularGaze(t *testing.T) {
 	}
 }
 
+func TestCompileSceneDirectorManifestInteractions(t *testing.T) {
+	ctx := context.Background()
+	tmpDir := t.TempDir()
+	db, err := sqlite.Open(ctx, filepath.Join(tmpDir, "test_interactions.db"))
+	if err != nil {
+		t.Fatalf("failed to open sqlite: %v", err)
+	}
+	defer db.Close()
+
+	catalogSvc := NewCatalogService(tmpDir, sqlite.NewRepository(db), nil)
+	sceneJSON := `{
+		"sceneVersion": 2,
+		"aspectRatio": "16:9",
+		"canvasWidth": 1280,
+		"canvasHeight": 720,
+		"elements": [
+			{"id": "a", "type": "character", "subtype": "person", "skeletonType": "biped", "name": "Person A", "gender": "male"},
+			{"id": "b", "type": "character", "subtype": "person", "skeletonType": "biped", "name": "Person B", "gender": "female"},
+			{"id": "h", "type": "character", "subtype": "quadruped", "skeletonType": "quadruped", "name": "Quadruped A", "species": "horse"}
+		],
+		"interactions": [
+			{"id": "i1", "sourceId": "a", "sourcePart": "r_hand", "targetId": "b", "targetPart": "head", "targetSpot": "nose", "kind": "limb", "actionLabel": "booping"},
+			{"id": "i2", "sourceId": "b", "sourcePart": "hips", "targetId": "h", "targetPart": "back", "targetSpot": "saddle", "kind": "mount"}
+		]
+	}`
+
+	manifest, err := catalogSvc.CompileSceneDirectorManifest(ctx, sceneJSON)
+	if err != nil {
+		t.Fatalf("CompileSceneDirectorManifest failed: %v", err)
+	}
+	for _, want := range []string{
+		"Entity Interactions & Physical Attachments:",
+		"[Person A]'s right hand booping [Person B]'s head (nose).",
+		"[Person B] riding/seated on [Quadruped A]'s back (saddle).",
+	} {
+		if !strings.Contains(manifest, want) {
+			t.Errorf("expected manifest to contain %q, got:\n%s", want, manifest)
+		}
+	}
+}
+

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { formatInteractionDescription } from './interactions3d.js';
 
 export const DEPTH_PLANE_META = {
   extreme_foreground: { label: 'Close-Up', fullLabel: 'Extreme Foreground (Close-Up)', short: 'CLOSE', dist: 10, color: '#38bdf8', border: '#0284c7' },
@@ -239,6 +240,12 @@ export function buildLocalManifestText(state, cameraMeta, directorHint = '') {
     out += 'Staged Elements: Empty 3D scene. Add a Person, Quadruped, or Prop to compose your shot.\n';
   }
   if (subjects.length) out += `Subjects (Front-to-Back):\n${subjects.join('\n')}\n\n`;
+  if (Array.isArray(state.interactions) && state.interactions.length > 0) {
+    const intLines = state.interactions
+      .map((att) => `- ${formatInteractionDescription(att, state.elements)}${att.status === 'stretched' ? ' [out of reach]' : ''}`)
+      .filter(Boolean);
+    if (intLines.length) out += `Interactions & Attachments:\n${intLines.join('\n')}\n\n`;
+  }
   if (featureLines.length) out += `Targeted Body Features:\n${featureLines.join('\n')}\n\n`;
   if (props.length) out += `Props & Environment:\n${props.join('\n')}\n\n`;
   if (lights.length) out += `Lights:\n${lights.join('\n')}\n\n`;

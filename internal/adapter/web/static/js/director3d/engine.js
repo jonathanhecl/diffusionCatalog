@@ -4,6 +4,15 @@ import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { createCharacterRig, PASTEL_PALETTE } from './mannequin.js';
 import { createPropNode, createLightNode, createNoteNode } from './props3d.js';
 import { solveTwoBoneIK, applyEyesLookAt, applyHeadAndEyesLookAt, clampJointEuler } from './poses3d.js';
+import {
+  getConnectedComponent,
+  isMountedSource,
+  captureExactLocalOffset,
+  computeTargetWorldPos,
+  getSourceAnchorWorldPos,
+  solveInteractions,
+  classifyAttachmentKind,
+} from './interactions3d.js';
 import { computeCameraCinematography } from './projection.js';
 
 const STUDIO_THEMES = {
@@ -65,8 +74,13 @@ export class Director3DEngine {
 
     this.nodeMap = new Map();
     this.elementRefs = new Map();
+    this.interactions = [];
+    this._groupDrag = null;
     this.ikGroup = new THREE.Group();
     this.ikGroup.name = 'activeIKHandles';
+    this.interactionHelperGroup = new THREE.Group();
+    this.interactionHelperGroup.name = 'interactionHelpers';
+    this.interactionHelperGroup.userData.isHelper = true;
 
     this.raycaster = new THREE.Raycaster();
     this.pointerNDC = new THREE.Vector2();
@@ -130,8 +144,16 @@ export class Director3DEngine {
 
     this.transformControls.addEventListener('dragging-changed', (ev) => {
       this.controls.enabled = !ev.value && !this.cameraLocked;
-      if (!ev.value && this.callbacks.onTransformEnd) {
-        this.callbacks.onTransformEnd();
+      if (ev.value) {
+        if (this.interactionMode === 'object' && this.selectedId && (this.transformMode === 'translate' || this.transformMode === 'rotate')) {
+          this._beginGroupDrag(this.selectedId);
+        }
+      } else {
+        this._groupDrag = null;
+        this.runInteractions();
+        if (this.callbacks.onTransformEnd) {
+          this.callbacks.onTransformEnd();
+        }
       }
     });
 
@@ -184,6 +206,7 @@ export class Director3DEngine {
     this.scene.add(this.gridHelper);
 
     this.scene.add(this.ikGroup);
+    this.scene.add(this.interactionHelperGroup);
 
     // Editor-only dashed cyan sightline showing active character's Look-At target
     const gazeGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]);
@@ -287,24 +310,161 @@ export class Director3DEngine {
       if (this.selectedIKName && node.ikHandles?.[this.selectedIKName]) {
         const handle = node.ikHandles[this.selectedIKName];
         solveTwoBoneIK(node, this.selectedIKName, handle.position);
+        // If this limb is pinned via an attachment, live-update its exact local contact spot on the target
+        const linked = this.interactions.find(
+          (a) => a && a.sourceId === el.id && a.sourcePart === this.selectedIKName && (a.kind || classifyAttachmentKind(a.sourcePart)) === 'limb'
+        );
+        if (linked) {
+          const targetNode = this.nodeMap.get(linked.targetId);
+          if (targetNode) {
+            linked.localOffset = captureExactLocalOffset(node, linked.sourcePart, targetNode, linked.targetPart);
+            linked.targetSpot = 'exact';
+          }
+        }
       } else if (this.selectedJointName && node.joints?.[this.selectedJointName]) {
         const joint = node.joints[this.selectedJointName];
         clampJointEuler(this.selectedJointName, joint.rotation);
         node.syncIKHandles?.();
       }
+      this.runInteractions();
       if (this.callbacks.onSceneMutated) this.callbacks.onSceneMutated(el.id);
       return;
     }
 
-    // Object mode: keep non-light/note/marker grounded >= 0 unless floating pose
-    if (el.type === 'character' || (el.type === 'prop' && el.markerRole !== 'character_feature' && el.subtype !== 'marker')) {
+    // Object mode: keep unmounted non-light/note/marker grounded >= 0 unless floating pose
+    if (!isMountedSource(el.id, this.interactions) && (el.type === 'character' || (el.type === 'prop' && el.markerRole !== 'character_feature' && el.subtype !== 'marker'))) {
       if (node.root.position.y < 0) node.root.position.y = 0;
+    }
+    if (this._groupDrag && this._groupDrag.leaderId === el.id) {
+      this._applyGroupDragDelta();
+    } else if (this.transformMode === 'scale') {
+      this.runInteractions();
     }
     if (el.type === 'character' && node.syncIKHandles) {
       node.syncIKHandles();
     }
     this.updateAllGazeTargets();
+    this._updateInteractionHelpers();
     if (this.callbacks.onSceneMutated) this.callbacks.onSceneMutated(el.id);
+  }
+
+  _beginGroupDrag(leaderId) {
+    const leaderNode = this.nodeMap.get(leaderId);
+    if (!leaderNode) {
+      this._groupDrag = null;
+      return;
+    }
+    const cluster = getConnectedComponent(leaderId, this.interactions);
+    if (cluster.size <= 1) {
+      this._groupDrag = null;
+      return;
+    }
+    leaderNode.root.updateMatrixWorld(true);
+    const invLeaderStart = leaderNode.root.matrixWorld.clone().invert();
+    const members = [];
+    cluster.forEach((id) => {
+      if (id === leaderId) return;
+      const n = this.nodeMap.get(id);
+      if (!n) return;
+      n.root.updateMatrixWorld(true);
+      members.push({ id, node: n, startMatrix: n.root.matrixWorld.clone() });
+    });
+    this._groupDrag = { leaderId, invLeaderStart, members };
+  }
+
+  _applyGroupDragDelta() {
+    if (!this._groupDrag) return;
+    const leaderNode = this.nodeMap.get(this._groupDrag.leaderId);
+    if (!leaderNode) return;
+    leaderNode.root.updateMatrixWorld(true);
+    const deltaMat = new THREE.Matrix4().multiplyMatrices(leaderNode.root.matrixWorld, this._groupDrag.invLeaderStart);
+    const nextMat = new THREE.Matrix4();
+    const pos = new THREE.Vector3();
+    const quat = new THREE.Quaternion();
+    const scl = new THREE.Vector3();
+    for (const m of this._groupDrag.members) {
+      nextMat.multiplyMatrices(deltaMat, m.startMatrix);
+      nextMat.decompose(pos, quat, scl);
+      m.node.root.position.copy(pos);
+      m.node.root.quaternion.copy(quat);
+      m.node.root.scale.copy(scl);
+      m.node.root.updateMatrixWorld(true);
+      m.node.syncIKHandles?.();
+      m.node.repositionBubble?.();
+    }
+  }
+
+  applyRigidGroupTransformToElement(leaderId, mutateFn) {
+    this._beginGroupDrag(leaderId);
+    const leaderNode = this.nodeMap.get(leaderId);
+    if (!leaderNode) {
+      this._groupDrag = null;
+      return;
+    }
+    mutateFn(leaderNode);
+    leaderNode.root.updateMatrixWorld(true);
+    if (this._groupDrag) {
+      this._applyGroupDragDelta();
+      this._groupDrag = null;
+    }
+    leaderNode.syncIKHandles?.();
+    leaderNode.repositionBubble?.();
+    this.runInteractions();
+  }
+
+  setInteractions(list) {
+    this.interactions = Array.isArray(list) ? list : [];
+    this.runInteractions();
+  }
+
+  runInteractions() {
+    solveInteractions(this.interactions, this.nodeMap, this.elementRefs);
+    this._updateInteractionHelpers();
+    this.updateAllGazeTargets();
+    if (this.callbacks.onInteractionsSolved) {
+      this.callbacks.onInteractionsSolved();
+    }
+  }
+
+  _clearInteractionHelpers() {
+    while (this.interactionHelperGroup.children.length > 0) {
+      const child = this.interactionHelperGroup.children.pop();
+      child.geometry?.dispose();
+      child.material?.dispose();
+    }
+  }
+
+  _updateInteractionHelpers() {
+    this._clearInteractionHelpers();
+    if (!this.interactions || !this.interactions.length) return;
+    const tPos = new THREE.Vector3();
+    const sPos = new THREE.Vector3();
+    for (const att of this.interactions) {
+      const sNode = this.nodeMap.get(att.sourceId);
+      const tNode = this.nodeMap.get(att.targetId);
+      if (!sNode || !tNode) continue;
+      if (!computeTargetWorldPos(att, this.nodeMap, tPos)) continue;
+      getSourceAnchorWorldPos(sNode, att.sourcePart, sPos);
+      const color = att.status === 'stretched' ? 0xf59e0b : 0x10b981;
+
+      const pin = new THREE.Mesh(
+        new THREE.SphereGeometry(0.032, 12, 10),
+        new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9, depthTest: false })
+      );
+      pin.position.copy(tPos);
+      pin.renderOrder = 24;
+      pin.userData.isHelper = true;
+      this.interactionHelperGroup.add(pin);
+
+      if (sPos.distanceToSquared(tPos) > 0.0009) {
+        const lineGeo = new THREE.BufferGeometry().setFromPoints([sPos.clone(), tPos.clone()]);
+        const lineMat = new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.72, depthTest: false });
+        const line = new THREE.Line(lineGeo, lineMat);
+        line.renderOrder = 23;
+        line.userData.isHelper = true;
+        this.interactionHelperGroup.add(line);
+      }
+    }
   }
 
   _attachActiveGizmo() {
@@ -385,7 +545,7 @@ export class Director3DEngine {
         if (el.color && node.colorHex !== el.color) node.setColor(el.color);
         node.setTranslucent(this.translucent);
         if (el.pose3d) node.applyPose3D(el.pose3d);
-        if (!el.pose3d || !el.poseName?.toLowerCase().includes('hang')) {
+        if (!isMountedSource(el.id, this.interactions) && (!el.pose3d || !el.poseName?.toLowerCase().includes('hang'))) {
           node.snapToFloor?.();
           node.syncIKHandles?.();
         }
@@ -403,7 +563,7 @@ export class Director3DEngine {
     // Attach bone markers onto target characters after all nodes exist
     this.reattachAllMarkers(elements);
     this._rebalanceStudioLights();
-    this.updateAllGazeTargets();
+    this.runInteractions();
     this._attachActiveGizmo();
   }
 
@@ -441,7 +601,7 @@ export class Director3DEngine {
     node.root.scale.copy(savedScale);
     if (el.type === 'character' && savedPose) {
       node.applyPose3D(savedPose);
-      node.snapToFloor?.();
+      if (!isMountedSource(el.id, this.interactions)) node.snapToFloor?.();
     }
     if (el.type === 'character') {
       node.updateBubble?.(el);
@@ -760,12 +920,14 @@ export class Director3DEngine {
     const prevIKVis = this.ikGroup.visible;
     const prevGridVis = this.gridHelper.visible;
     const prevGazeVis = this.gazeLine ? this.gazeLine.visible : false;
+    const prevIntVis = this.interactionHelperGroup.visible;
     const prevSize = new THREE.Vector2();
     this.renderer.getSize(prevSize);
     const prevAspect = this.camera.aspect;
 
     this.transformHelper.visible = false;
     this.ikGroup.visible = false;
+    this.interactionHelperGroup.visible = false;
     if (this.gazeLine) this.gazeLine.visible = false;
     if (opts.hideGrid !== false) this.gridHelper.visible = false;
 
@@ -797,6 +959,7 @@ export class Director3DEngine {
     this.renderer.setSize(prevSize.x, prevSize.y, false);
     this.transformHelper.visible = prevTransformVis;
     this.ikGroup.visible = prevIKVis;
+    this.interactionHelperGroup.visible = prevIntVis;
     this.gridHelper.visible = prevGridVis;
     if (this.gazeLine) this.gazeLine.visible = prevGazeVis;
     hiddenHelpers.forEach((obj) => {

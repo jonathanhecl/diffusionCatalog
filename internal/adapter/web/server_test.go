@@ -1134,6 +1134,7 @@ func TestEmbeddedStaticThreeJSAssets(t *testing.T) {
 		"/static/js/director3d/mannequin.js",
 		"/static/js/director3d/poses3d.js",
 		"/static/js/director3d/props3d.js",
+		"/static/js/director3d/interactions3d.js",
 		"/static/js/director3d/engine.js",
 		"/static/js/director3d/projection.js",
 		"/static/js/director3d/compat.js",

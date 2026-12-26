@@ -805,6 +805,55 @@ export function createBipedRig(el, options = {}) {
           return anchors.head.getWorldPosition(target);
       }
     },
+    getAttachJoint(partKey) {
+      switch (partKey) {
+        case 'head': return joints.head;
+        case 'neck': return joints.neck;
+        case 'torso': return joints.torso;
+        case 'hips': return joints.hips;
+        case 'l_shoulder': return joints.l_shoulder;
+        case 'r_shoulder': return joints.r_shoulder;
+        case 'l_hand': return anchors.l_hand;
+        case 'r_hand': return anchors.r_hand;
+        case 'l_knee': return joints.l_knee;
+        case 'r_knee': return joints.r_knee;
+        case 'l_foot': return anchors.l_foot;
+        case 'r_foot': return anchors.r_foot;
+        default: return joints.torso;
+      }
+    },
+    getPresetLocalOffset(partKey, spotKey = 'center') {
+      if (partKey === 'head') {
+        switch (spotKey) {
+          case 'top': return { x: 0, y: p.headR * 1.98, z: 0 };
+          case 'nose': return { x: 0, y: p.headR * 0.90, z: p.headR * 1.18 };
+          case 'chin': return { x: 0, y: p.headR * 0.14, z: p.headR * 0.68 };
+          case 'back': return { x: 0, y: p.headR * 0.98, z: -p.headR * 1.02 };
+          case 'l_cheek': return { x: p.headR * 0.92, y: p.headR * 0.88, z: p.headR * 0.35 };
+          case 'r_cheek': return { x: -p.headR * 0.92, y: p.headR * 0.88, z: p.headR * 0.35 };
+          case 'center':
+          default: return { x: 0, y: p.headR * 0.96, z: 0 };
+        }
+      }
+      if (partKey === 'torso') {
+        switch (spotKey) {
+          case 'front': return { x: 0, y: p.torsoH * 0.58, z: p.torsoD * 0.54 };
+          case 'back': return { x: 0, y: p.torsoH * 0.58, z: -p.torsoD * 0.54 };
+          case 'l_shoulder': return { x: p.torsoW * 0.52, y: p.torsoH * 0.96, z: 0 };
+          case 'r_shoulder': return { x: -p.torsoW * 0.52, y: p.torsoH * 0.96, z: 0 };
+          case 'center':
+          default: return { x: 0, y: p.torsoH * 0.50, z: 0 };
+        }
+      }
+      if (partKey === 'hips') {
+        switch (spotKey) {
+          case 'front': return { x: 0, y: 0, z: p.torsoD * 0.52 };
+          case 'back': return { x: 0, y: 0, z: -p.torsoD * 0.52 };
+          default: return { x: 0, y: 0, z: 0 };
+        }
+      }
+      return { x: 0, y: 0, z: 0 };
+    },
     setTranslucent(enabled) {
       this.translucent = Boolean(enabled);
       bodyMat.transparent = this.translucent;
@@ -1167,6 +1216,38 @@ export function createQuadrupedRig(el, options = {}) {
         return bodyMesh.getWorldPosition(target);
       }
       return anchors.head.getWorldPosition(target);
+    },
+    getAttachJoint(partKey) {
+      switch (partKey) {
+        case 'head': return joints.head;
+        case 'neck': return joints.neck;
+        case 'tail': return joints.tail_base;
+        case 'back':
+        case 'torso':
+        case 'body':
+        case 'hips':
+        default:
+          return joints.body;
+      }
+    },
+    getPresetLocalOffset(partKey, spotKey = 'center') {
+      if (partKey === 'back' || partKey === 'torso' || partKey === 'body' || partKey === 'hips') {
+        switch (spotKey) {
+          case 'saddle':
+          case 'top': return { x: 0, y: p.bodyH * 0.54, z: 0.04 };
+          case 'neck': return { x: 0, y: p.bodyH * 0.48, z: p.bodyL * 0.36 };
+          default: return { x: 0, y: 0, z: 0 };
+        }
+      }
+      if (partKey === 'head') {
+        switch (spotKey) {
+          case 'top': return { x: 0, y: p.headR * 1.42, z: 0.04 };
+          case 'nose':
+          case 'snout': return { x: 0, y: p.headR * 0.25, z: p.headR * 0.82 + p.snoutL * 0.82 };
+          default: return { x: 0, y: p.headR * 0.4, z: 0.04 };
+        }
+      }
+      return { x: 0, y: 0, z: 0 };
     },
     setTranslucent(enabled) {
       this.translucent = Boolean(enabled);

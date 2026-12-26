@@ -23,6 +23,16 @@ import {
   buildLocalManifestText,
 } from './projection.js';
 import { initPresetsUI, PROP_CATEGORY_META, STATURE_PRESETS, AGE_GROUP_LABELS, inferAgeGroup } from './presets-ui.js';
+import {
+  SOURCE_PARTS_BIPED,
+  SOURCE_PARTS_QUAD,
+  TARGET_PARTS_BY_KIND,
+  SPOTS_BY_PART,
+  classifyAttachmentKind,
+  getTargetKindForElement,
+  captureExactLocalOffset,
+  formatInteractionDescription,
+} from './interactions3d.js';
 
 const ASPECT_DIMENSIONS = {
   '4:3': [1024, 768],
@@ -59,6 +69,7 @@ function initDirector3D() {
     environment: '',
     timeOfDay: '',
     elements: [],
+    interactions: [],
     selectedId: null,
     theaterMode: false,
   };
@@ -82,7 +93,11 @@ function initDirector3D() {
     },
     onTransformEnd: () => {
       syncStateFromEngine();
+      renderActiveAttachments();
       updateManifestPreview();
+    },
+    onInteractionsSolved: () => {
+      renderActiveAttachments();
     },
     onCameraChange: (camMeta) => {
       updateCameraHUD(camMeta);
@@ -444,10 +459,13 @@ function initDirector3D() {
 
   function deleteSelectedElement() {
     if (!state.selectedId) return;
-    const idx = state.elements.findIndex((e) => e.id === state.selectedId);
+    const deletedId = state.selectedId;
+    const idx = state.elements.findIndex((e) => e.id === deletedId);
     if (idx === -1) return;
     state.elements.splice(idx, 1);
+    state.interactions = state.interactions.filter((a) => a.sourceId !== deletedId && a.targetId !== deletedId);
     state.selectedId = null;
+    engine.setInteractions(state.interactions);
     engine.syncElements(state.elements);
     updateEmptyHint();
     updateInspector();
@@ -602,6 +620,7 @@ function initDirector3D() {
     const facingGrp = document.getElementById('facingControlGroup');
     const lookingGrp = document.getElementById('lookingAtControlGroup');
     const headEyeGrp = document.getElementById('headEyeControlGroup');
+    const attachGrp = document.getElementById('attachControlGroup');
     const poseGrp = document.getElementById('poseControlGroup');
     const fkGrp = document.getElementById('fkJointControlGroup');
     const charPanel = document.getElementById('charCustomizationPanel');
@@ -633,6 +652,7 @@ function initDirector3D() {
     if (facingGrp) facingGrp.style.display = isChar ? 'flex' : 'none';
     if (lookingGrp) lookingGrp.style.display = isChar ? 'flex' : 'none';
     if (headEyeGrp) headEyeGrp.style.display = isChar ? 'flex' : 'none';
+    if (attachGrp) attachGrp.style.display = isChar ? 'flex' : 'none';
     if (poseGrp) poseGrp.style.display = isChar ? 'flex' : 'none';
     if (fkGrp) fkGrp.style.display = isChar ? 'flex' : 'none';
     if (charPanel) charPanel.style.display = isChar ? 'flex' : 'none';
@@ -690,6 +710,8 @@ function initDirector3D() {
         b.classList.toggle('active', b.getAttribute('data-gaze-mode') === (el.gazeMode || 'eyes_only'));
       });
       updateLookAtPartVisibility(el);
+      populateAttachControls(el);
+      renderActiveAttachments();
       populateJointSelector(el);
       syncJointSlidersFromRig();
       syncHeadEyeSlidersFromRig();
@@ -768,9 +790,11 @@ function initDirector3D() {
   document.getElementById('btnNewScene')?.addEventListener('click', () => {
     state.compositionId = 0;
     state.elements = [];
+    state.interactions = [];
     state.selectedId = null;
     state.environment = '';
     state.timeOfDay = '';
+    engine.setInteractions([]);
     document.getElementById('sceneNameInput').value = 'Untitled 3D Scene';
     document.getElementById('sceneIdBadge').textContent = 'Unsaved Scene';
     document.getElementById('sceneEnvironmentInput').value = '';
@@ -967,14 +991,13 @@ function initDirector3D() {
   ['propPosX', 'propPosY', 'propPosZ'].forEach((id, idx) => {
     document.getElementById(id)?.addEventListener('input', (e) => {
       const el = getSelectedElement();
-      const node = el && engine.nodeMap.get(el.id);
-      if (!node) return;
+      if (!el || !engine.nodeMap.has(el.id)) return;
       const v = parseFloat(e.target.value) || 0;
-      if (idx === 0) node.root.position.x = v;
-      if (idx === 1) node.root.position.y = v;
-      if (idx === 2) node.root.position.z = v;
-      node.syncIKHandles?.();
-      engine.updateAllGazeTargets();
+      engine.applyRigidGroupTransformToElement(el.id, (node) => {
+        if (idx === 0) node.root.position.x = v;
+        if (idx === 1) node.root.position.y = v;
+        if (idx === 2) node.root.position.z = v;
+      });
       updateManifestPreview();
     });
   });
@@ -989,6 +1012,7 @@ function initDirector3D() {
     el.scale3d = { x: s, y: s, z: s };
     document.getElementById('propScaleVal').textContent = `${s.toFixed(2)}x`;
     node.syncIKHandles?.();
+    engine.runInteractions();
     updateManifestPreview();
   });
 
@@ -1009,13 +1033,12 @@ function initDirector3D() {
 
   document.getElementById('propRotateSlider')?.addEventListener('input', (e) => {
     const el = getSelectedElement();
-    const node = el && engine.nodeMap.get(el.id);
-    if (!node) return;
+    if (!el || !engine.nodeMap.has(el.id)) return;
     const deg = Number(e.target.value);
-    node.root.rotation.y = (deg * Math.PI) / 180;
     document.getElementById('propRotateVal').textContent = `${deg}°`;
-    node.syncIKHandles?.();
-    engine.updateAllGazeTargets();
+    engine.applyRigidGroupTransformToElement(el.id, (node) => {
+      node.root.rotation.y = (deg * Math.PI) / 180;
+    });
     updateManifestPreview();
   });
 
@@ -1171,6 +1194,7 @@ function initDirector3D() {
       node.snapToFloor?.();
       node.syncIKHandles?.();
       node.repositionBubble?.();
+      engine.runInteractions();
     }
   });
 
@@ -1187,6 +1211,7 @@ function initDirector3D() {
       node.snapToFloor?.();
       node.syncIKHandles?.();
       node.repositionBubble?.();
+      engine.runInteractions();
     }
     updateManifestPreview();
   });
@@ -1247,6 +1272,7 @@ function initDirector3D() {
       node.snapToFloor?.();
       node.syncIKHandles?.();
       node.repositionBubble?.();
+      engine.runInteractions();
     }
     updateManifestPreview();
   };
@@ -1284,6 +1310,173 @@ function initDirector3D() {
       syncHeadEyeSlidersFromRig();
       updateManifestPreview();
     });
+  });
+
+  // --- Entity Interactions & Attachments (Part 1) ---
+  function populateAttachControls(el) {
+    const srcSel = document.getElementById('attachSourcePartSelect');
+    const dstSel = document.getElementById('attachTargetSelect');
+    if (!srcSel || !dstSel || !el || el.type !== 'character') return;
+
+    const srcOpts = el.skeletonType === 'quadruped' ? SOURCE_PARTS_QUAD : SOURCE_PARTS_BIPED;
+    srcSel.innerHTML = '';
+    srcOpts.forEach((o) => {
+      const opt = document.createElement('option');
+      opt.value = o.value;
+      opt.textContent = o.label;
+      srcSel.appendChild(opt);
+    });
+
+    const prevDst = dstSel.value;
+    dstSel.innerHTML = '<option value="">-- Target --</option>';
+    state.elements.forEach((other) => {
+      if (other.id === el.id || other.type === 'light' || other.type === 'note') return;
+      const opt = document.createElement('option');
+      opt.value = other.id;
+      opt.textContent = other.name || other.specificType || other.label || other.subtype || other.type;
+      dstSel.appendChild(opt);
+    });
+    if (Array.from(dstSel.options).some((o) => o.value === prevDst)) dstSel.value = prevDst;
+    else if (dstSel.options.length > 1) dstSel.selectedIndex = 1;
+
+    populateAttachTargetParts();
+  }
+
+  function populateAttachTargetParts() {
+    const dstSel = document.getElementById('attachTargetSelect');
+    const partSel = document.getElementById('attachTargetPartSelect');
+    if (!dstSel || !partSel) return;
+    const dstEl = state.elements.find((x) => x.id === dstSel.value);
+    const kind = getTargetKindForElement(dstEl);
+    const opts = TARGET_PARTS_BY_KIND[kind] || TARGET_PARTS_BY_KIND.prop;
+    partSel.innerHTML = '';
+    opts.forEach((o) => {
+      const opt = document.createElement('option');
+      opt.value = o.value;
+      opt.textContent = o.label;
+      partSel.appendChild(opt);
+    });
+    populateAttachSpots();
+  }
+
+  function populateAttachSpots() {
+    const partSel = document.getElementById('attachTargetPartSelect');
+    const spotSel = document.getElementById('attachTargetSpotSelect');
+    if (!partSel || !spotSel) return;
+    const opts = SPOTS_BY_PART[partSel.value] || SPOTS_BY_PART.default;
+    spotSel.innerHTML = '';
+    opts.forEach((o) => {
+      const opt = document.createElement('option');
+      opt.value = o.value;
+      opt.textContent = o.label;
+      spotSel.appendChild(opt);
+    });
+  }
+
+  function renderActiveAttachments() {
+    const listEl = document.getElementById('activeAttachmentsList');
+    const countEl = document.getElementById('attachCountBadge');
+    const selEl = getSelectedElement();
+    if (!listEl || !selEl) return;
+
+    const relevant = state.interactions.filter((a) => a.sourceId === selEl.id || a.targetId === selEl.id);
+    if (countEl) countEl.textContent = String(relevant.length);
+    listEl.innerHTML = '';
+
+    relevant.forEach((att) => {
+      const row = document.createElement('div');
+      row.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:4px;background:var(--bg-surface);border:1px solid var(--border-navy);border-radius:4px;padding:4px 6px;font-size:9.5px;';
+      const desc = document.createElement('div');
+      desc.style.cssText = 'flex:1;min-width:0;line-height:1.25;color:var(--text-main);';
+      const statusBadge = att.status === 'stretched' ? '⚠ ' : '✓ ';
+      desc.textContent = statusBadge + formatInteractionDescription(att, state.elements);
+      if (att.status === 'stretched') desc.style.color = '#fbbf24';
+      row.appendChild(desc);
+
+      const btnPin = document.createElement('button');
+      btnPin.type = 'button';
+      btnPin.className = 'btn-ghost';
+      btnPin.style.cssText = 'padding:1px 5px;font-size:9.5px;';
+      btnPin.title = 'Re-pin exact current 3D contact spot on target';
+      btnPin.textContent = '📌';
+      btnPin.addEventListener('click', () => {
+        const sNode = engine.nodeMap.get(att.sourceId);
+        const tNode = engine.nodeMap.get(att.targetId);
+        if (!sNode || !tNode) return;
+        att.localOffset = captureExactLocalOffset(sNode, att.sourcePart, tNode, att.targetPart);
+        att.targetSpot = 'exact';
+        engine.runInteractions();
+        updateManifestPreview();
+        notify('Pinned exact contact spot!', 'success');
+      });
+      row.appendChild(btnPin);
+
+      const btnDetach = document.createElement('button');
+      btnDetach.type = 'button';
+      btnDetach.className = 'btn-danger';
+      btnDetach.style.cssText = 'padding:1px 5px;font-size:9.5px;';
+      btnDetach.title = 'Detach link';
+      btnDetach.textContent = '✕';
+      btnDetach.addEventListener('click', () => {
+        state.interactions = state.interactions.filter((a) => a.id !== att.id);
+        engine.setInteractions(state.interactions);
+        renderActiveAttachments();
+        updateManifestPreview();
+        notify('Detached', 'info');
+      });
+      row.appendChild(btnDetach);
+
+      listEl.appendChild(row);
+    });
+  }
+
+  document.getElementById('attachTargetSelect')?.addEventListener('change', populateAttachTargetParts);
+  document.getElementById('attachTargetPartSelect')?.addEventListener('change', populateAttachSpots);
+  document.getElementById('btnAddAttach')?.addEventListener('click', () => {
+    const srcEl = getSelectedElement();
+    if (!srcEl || srcEl.type !== 'character') return;
+    const sourcePart = document.getElementById('attachSourcePartSelect')?.value;
+    const targetId = document.getElementById('attachTargetSelect')?.value;
+    const targetPart = document.getElementById('attachTargetPartSelect')?.value || 'head';
+    const targetSpot = document.getElementById('attachTargetSpotSelect')?.value || 'top';
+    const actionLabel = document.getElementById('attachActionLabelInput')?.value.trim() || '';
+
+    if (!sourcePart || !targetId) {
+      notify('Choose a target entity to attach to.', 'info');
+      return;
+    }
+    const sourceNode = engine.nodeMap.get(srcEl.id);
+    const targetNode = engine.nodeMap.get(targetId);
+    if (!sourceNode || !targetNode) return;
+
+    const kind = classifyAttachmentKind(sourcePart);
+    const localOffset = targetSpot === 'exact'
+      ? captureExactLocalOffset(sourceNode, sourcePart, targetNode, targetPart)
+      : (targetNode.getPresetLocalOffset ? targetNode.getPresetLocalOffset(targetPart, targetSpot) : { x: 0, y: 0, z: 0 });
+
+    // Replace existing attachment using the same sourcePart on the same source character
+    state.interactions = state.interactions.filter(
+      (a) => !(a.sourceId === srcEl.id && a.sourcePart === sourcePart)
+    );
+    state.interactions.push({
+      id: `att_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+      sourceId: srcEl.id,
+      sourcePart,
+      targetId,
+      targetPart,
+      targetSpot,
+      localOffset,
+      kind,
+      actionLabel,
+      status: 'ok',
+    });
+
+    const actionIn = document.getElementById('attachActionLabelInput');
+    if (actionIn) actionIn.value = '';
+    engine.setInteractions(state.interactions);
+    renderActiveAttachments();
+    updateManifestPreview();
+    notify('Attached!', 'success');
   });
 
   // Realistic Head Rotation sliders (independent of eyes!)
@@ -1805,6 +1998,7 @@ function initDirector3D() {
     state.environment = hydrated.environment;
     state.timeOfDay = hydrated.timeOfDay;
     state.elements = hydrated.elements;
+    state.interactions = hydrated.interactions || [];
     state.selectedId = null;
 
     setAspectRatio(state.aspectRatio);
@@ -1824,6 +2018,7 @@ function initDirector3D() {
     const hintIn = document.getElementById('directorUserHint');
     if (hintIn && hydrated.directorNote) hintIn.value = hydrated.directorNote;
 
+    engine.interactions = state.interactions;
     engine.syncElements(state.elements);
     if (hydrated.camera3d) {
       engine.restoreCamera3D(hydrated.camera3d);

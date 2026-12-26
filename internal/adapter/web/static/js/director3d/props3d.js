@@ -302,6 +302,28 @@ export function createPropNode(el, options = {}) {
       if (!box.isEmpty()) return box.getCenter(target);
       return root.getWorldPosition(target);
     },
+    getAttachJoint() {
+      return root;
+    },
+    getPresetLocalOffset(partKey, spotKey = 'top') {
+      const localBox = new THREE.Box3();
+      meshes.forEach((m) => {
+        if (m.userData?.isHelper) return;
+        m.geometry?.computeBoundingBox();
+        if (m.geometry?.boundingBox) {
+          const b = m.geometry.boundingBox.clone();
+          b.translate(m.position);
+          localBox.union(b);
+        }
+      });
+      if (localBox.isEmpty()) return { x: 0, y: 0.4, z: 0 };
+      if (spotKey === 'center') {
+        const c = new THREE.Vector3();
+        localBox.getCenter(c);
+        return { x: c.x, y: c.y, z: c.z };
+      }
+      return { x: 0, y: localBox.max.y, z: 0 };
+    },
     dispose() {
       meshes.forEach((m) => m.geometry?.dispose());
       mat.dispose();

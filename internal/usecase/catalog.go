@@ -1337,20 +1337,35 @@ type SceneElementDTO struct {
 	Layer             int                    `json:"layer,omitempty"`
 }
 
+// SceneInteractionDTO represents a physical attachment or mount constraint between two scene entities.
+type SceneInteractionDTO struct {
+	ID          string   `json:"id,omitempty"`
+	SourceID    string   `json:"sourceId"`
+	SourcePart  string   `json:"sourcePart"`
+	TargetID    string   `json:"targetId"`
+	TargetPart  string   `json:"targetPart"`
+	TargetSpot  string   `json:"targetSpot,omitempty"`
+	LocalOffset *Vec3DTO `json:"localOffset,omitempty"`
+	Kind        string   `json:"kind,omitempty"` // "mount" or "limb"
+	ActionLabel string   `json:"actionLabel,omitempty"`
+	Status      string   `json:"status,omitempty"` // "ok" or "stretched"
+}
+
 type SceneDirectorDTO struct {
-	SceneVersion    int               `json:"sceneVersion,omitempty"`
-	AspectRatio     string            `json:"aspectRatio"`
-	CanvasWidth     float64           `json:"canvasWidth"`
-	CanvasHeight    float64           `json:"canvasHeight"`
-	Perspective     string            `json:"perspective,omitempty"`     // "front" or "side"
-	StudioTheme     string            `json:"studioTheme,omitempty"`     // "light" or "dark"
-	Translucent     bool              `json:"translucent,omitempty"`
-	Camera3D        *Camera3DDTO      `json:"camera3d,omitempty"`
-	EnvironmentType string            `json:"environmentType,omitempty"` // "any", "indoor", "outdoor"
-	Environment     string            `json:"environment,omitempty"`
-	TimeOfDay       string            `json:"timeOfDay,omitempty"`
-	Elements        []SceneElementDTO `json:"elements"`
-	DirectorNote    string            `json:"directorNote,omitempty"`
+	SceneVersion    int                   `json:"sceneVersion,omitempty"`
+	AspectRatio     string                `json:"aspectRatio"`
+	CanvasWidth     float64               `json:"canvasWidth"`
+	CanvasHeight    float64               `json:"canvasHeight"`
+	Perspective     string                `json:"perspective,omitempty"`     // "front" or "side"
+	StudioTheme     string                `json:"studioTheme,omitempty"`     // "light" or "dark"
+	Translucent     bool                  `json:"translucent,omitempty"`
+	Camera3D        *Camera3DDTO          `json:"camera3d,omitempty"`
+	EnvironmentType string                `json:"environmentType,omitempty"` // "any", "indoor", "outdoor"
+	Environment     string                `json:"environment,omitempty"`
+	TimeOfDay       string                `json:"timeOfDay,omitempty"`
+	Elements        []SceneElementDTO     `json:"elements"`
+	Interactions    []SceneInteractionDTO `json:"interactions,omitempty"`
+	DirectorNote    string                `json:"directorNote,omitempty"`
 }
 
 func clampCameraDistance(d float64) float64 {
@@ -1737,6 +1752,34 @@ func resolveCharacterDisplayName(el SceneElementDTO) string {
 		return "Quadruped Creature"
 	}
 	return "Person / Character"
+}
+
+func resolveElementNameForManifest(el SceneElementDTO) string {
+	if el.Type == "prop" {
+		return resolvePropDisplayName(el)
+	}
+	return resolveCharacterDisplayName(el)
+}
+
+func formatAttachmentPart(part string) string {
+	switch strings.ToLower(strings.TrimSpace(part)) {
+	case "l_hand":
+		return "left hand"
+	case "r_hand":
+		return "right hand"
+	case "l_foot":
+		return "left foot"
+	case "r_foot":
+		return "right foot"
+	case "l_knee":
+		return "left knee"
+	case "r_knee":
+		return "right knee"
+	case "":
+		return "body"
+	default:
+		return strings.ReplaceAll(strings.TrimSpace(part), "_", " ")
+	}
 }
 
 func formatLookAtPart(part string) string {
@@ -2220,6 +2263,53 @@ func (s *CatalogService) CompileSceneDirectorManifest(ctx context.Context, scene
 	if len(featureLines) > 0 {
 		sb.WriteString("Character Targeted Features & Body Modifications:\n")
 		sb.WriteString(strings.Join(featureLines, "\n") + "\n")
+	}
+
+	if len(scene.Interactions) > 0 {
+		elNames := make(map[string]SceneElementDTO, len(elements))
+		for _, el := range elements {
+			elNames[el.ID] = el
+		}
+		var intLines []string
+		for _, att := range scene.Interactions {
+			src, okS := elNames[att.SourceID]
+			dst, okD := elNames[att.TargetID]
+			if !okS || !okD {
+				continue
+			}
+			srcName := resolveElementNameForManifest(src)
+			dstName := resolveElementNameForManifest(dst)
+			dstPart := formatAttachmentPart(att.TargetPart)
+			spotSuffix := ""
+			if sp := strings.TrimSpace(att.TargetSpot); sp != "" && sp != "center" {
+				if sp == "exact" {
+					spotSuffix = " (pinned spot)"
+				} else {
+					spotSuffix = fmt.Sprintf(" (%s)", strings.ReplaceAll(sp, "_", " "))
+				}
+			}
+			action := strings.TrimSpace(att.ActionLabel)
+			if att.Kind == "mount" || att.SourcePart == "hips" || att.SourcePart == "torso" || att.SourcePart == "body" {
+				if action == "" {
+					if dst.Subtype == "quadruped" || dst.SkeletonType == "quadruped" {
+						action = "riding/seated on"
+					} else {
+						action = "seated/mounted on"
+					}
+				}
+				intLines = append(intLines, fmt.Sprintf("- [%s] %s [%s]'s %s%s.", srcName, action, dstName, dstPart, spotSuffix))
+			} else {
+				if action == "" {
+					action = "touching/attached to"
+				}
+				srcPart := formatAttachmentPart(att.SourcePart)
+				intLines = append(intLines, fmt.Sprintf("- [%s]'s %s %s [%s]'s %s%s.", srcName, srcPart, action, dstName, dstPart, spotSuffix))
+			}
+		}
+		if len(intLines) > 0 {
+			sb.WriteString("Entity Interactions & Physical Attachments:\n")
+			sb.WriteString(strings.Join(intLines, "\n") + "\n")
+		}
 	}
 
 	if len(propLines) > 0 {

@@ -139,6 +139,11 @@ export function hydrateSceneTo3D(rawScene) {
     .filter((e) => e && typeof e === 'object' && e.type !== 'camera')
     .map((e, i) => normalizeLegacyElement(e, i, canvasW));
 
+  const validIds = new Set(elements.map((e) => e.id));
+  const interactions = Array.isArray(rawScene.interactions)
+    ? rawScene.interactions.filter((a) => a && validIds.has(a.sourceId) && validIds.has(a.targetId))
+    : [];
+
   return {
     aspectRatio: rawScene.aspectRatio || '4:3',
     width: canvasW,
@@ -151,6 +156,7 @@ export function hydrateSceneTo3D(rawScene) {
     directorNote: rawScene.directorNote || '',
     camera3d: rawScene.camera3d || null,
     elements,
+    interactions,
   };
 }
 
@@ -193,5 +199,6 @@ export function serializeScene3D(state, engine, directorNote = '') {
     timeOfDay: state.timeOfDay || '',
     directorNote: directorNote || '',
     elements: state.elements.map((el) => ({ ...el })),
+    interactions: Array.isArray(state.interactions) ? state.interactions.map((a) => ({ ...a })) : [],
   };
 }
