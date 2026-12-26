@@ -665,6 +665,7 @@ function initDirector3D() {
       setVal('charSpeciesInput', el.species);
       setVal('charNameInput', el.name);
       setVal('charHeightInput', el.physicalHeight);
+      syncHeightSlider(el);
       setVal('charPhysiqueInput', el.physique);
       setVal('charPoseInput', el.poseName);
       setVal('charAnatomyInput', el.anatomy);
@@ -1131,6 +1132,7 @@ function initDirector3D() {
         el.physicalHeight = `${STATURE_PRESETS[st].cm} cm`;
         const hIn = document.getElementById('charHeightInput');
         if (hIn) hIn.value = el.physicalHeight;
+        syncHeightSlider(el);
       }
       document.querySelectorAll('.char-stature-btn').forEach((b) => b.classList.toggle('active', b === btn));
       const sum = document.getElementById('charStatureSummary');
@@ -1154,7 +1156,15 @@ function initDirector3D() {
     if (b) b.textContent = val || el.type;
     engine.nodeMap.get(el.id)?.updateBubble?.(el);
   });
+  function syncHeightSlider(el) {
+    const sl = document.getElementById('charHeightSlider');
+    if (!sl || !el) return;
+    const cm = Math.round(parsePhysicalHeightMeters(el.physicalHeight, getDefaultHeightCmForElement(el)) * 100);
+    sl.value = String(Math.max(50, Math.min(200, cm)));
+  }
+
   bindCharInput('charHeightInput', 'physicalHeight', (el, val) => {
+    syncHeightSlider(el);
     const node = engine.nodeMap.get(el.id);
     if (node?.setPhysicalHeight) {
       node.setPhysicalHeight(val);
@@ -1162,6 +1172,23 @@ function initDirector3D() {
       node.syncIKHandles?.();
       node.repositionBubble?.();
     }
+  });
+
+  document.getElementById('charHeightSlider')?.addEventListener('input', (e) => {
+    const el = getSelectedElement();
+    if (!el || el.type !== 'character') return;
+    const cm = Number(e.target.value);
+    el.physicalHeight = `${cm} cm`;
+    const hIn = document.getElementById('charHeightInput');
+    if (hIn) hIn.value = el.physicalHeight;
+    const node = engine.nodeMap.get(el.id);
+    if (node?.setPhysicalHeight) {
+      node.setPhysicalHeight(cm);
+      node.snapToFloor?.();
+      node.syncIKHandles?.();
+      node.repositionBubble?.();
+    }
+    updateManifestPreview();
   });
   bindCharInput('charPhysiqueInput', 'physique');
   bindCharInput('charPoseInput', 'poseName');
@@ -1199,6 +1226,7 @@ function initDirector3D() {
       el.physicalHeight = `${getDefaultHeightCmForElement(el)} cm`;
       const hIn = document.getElementById('charHeightInput');
       if (hIn) hIn.value = el.physicalHeight;
+      syncHeightSlider(el);
       engine.rebuildElementNode(el);
       updateManifestPreview();
     });
@@ -1212,11 +1240,13 @@ function initDirector3D() {
     el.physicalHeight = `${nextCm} cm`;
     const hIn = document.getElementById('charHeightInput');
     if (hIn) hIn.value = el.physicalHeight;
+    syncHeightSlider(el);
     const node = engine.nodeMap.get(el.id);
     if (node?.setPhysicalHeight) {
       node.setPhysicalHeight(nextCm);
       node.snapToFloor?.();
       node.syncIKHandles?.();
+      node.repositionBubble?.();
     }
     updateManifestPreview();
   };

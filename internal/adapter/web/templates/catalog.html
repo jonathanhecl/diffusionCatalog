@@ -2254,50 +2254,40 @@
                          style="width:100%;background:var(--bg-input);border:1px solid var(--border-navy);border-radius:5px;padding:4px 6px;color:var(--text-main);font-size:11px;font-weight:600;" />
                 </div>
 
-                <!-- Stature & Build: Height & Structure (2 Columns) -->
-                <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
-                  <div>
-                    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:2px;">
-                      <label style="font-size:10.5px;font-weight:600;color:var(--text-muted);" title="Real physical stature in cm">Height (Real):</label>
-                      <div style="display:flex;align-items:center;gap:2px;">
-                        <button type="button" id="btnHeightDown" class="btn-ghost" style="padding:0 5px;font-size:10px;line-height:1.2;" title="Decrease physical height (-5 cm)">-</button>
-                        <button type="button" id="btnHeightUp" class="btn-ghost" style="padding:0 5px;font-size:10px;line-height:1.2;" title="Increase physical height (+5 cm)">+</button>
-                      </div>
+                <!-- Height (Real) Range Slider + Free Input -->
+                <div style="display:flex;flex-direction:column;gap:4px;background:var(--bg-input);border:1px solid var(--border-navy);border-radius:6px;padding:6px 8px;">
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+                    <label for="charHeightInput" style="font-size:10.5px;font-weight:600;color:var(--text-muted);" title="Real physical height in cm (range slider 50-200 cm, or type any custom height)">Height (Real):</label>
+                    <div style="display:flex;align-items:center;gap:3px;">
+                      <button type="button" id="btnHeightDown" class="btn-ghost" style="padding:1px 6px;font-size:10px;line-height:1.2;" title="Decrease physical height (-5 cm)">-</button>
+                      <input type="text" id="charHeightInput" placeholder="e.g. 170 cm"
+                             style="width:92px;background:var(--bg-surface);border:1px solid var(--border-navy);border-radius:4px;padding:2px 6px;color:var(--text-main);font-size:11px;font-weight:600;font-family:monospace;text-align:right;" />
+                      <button type="button" id="btnHeightUp" class="btn-ghost" style="padding:1px 6px;font-size:10px;line-height:1.2;" title="Increase physical height (+5 cm)">+</button>
                     </div>
-                    <input type="text" id="charHeightInput" list="charHeightDatalist" placeholder="e.g. 180 cm, 230 cm, 75 cm..." 
-                           style="width:100%;background:var(--bg-input);border:1px solid var(--border-navy);border-radius:5px;padding:4px 6px;color:var(--text-main);font-size:11px;font-weight:500;" />
-                    <datalist id="charHeightDatalist">
-                      <option value="35 cm domestic cat stature"></option>
-                      <option value="75 cm medium dog stature"></option>
-                      <option value="95 cm wolf / large dog stature"></option>
-                      <option value="115 cm dwarf / gnome stature"></option>
-                      <option value="120 cm child stature"></option>
-                      <option value="155 cm short / petite human stature"></option>
-                      <option value="165 cm average female height"></option>
-                      <option value="175 cm average human height"></option>
-                      <option value="180 cm average male height"></option>
-                      <option value="195 cm tall athletic stature"></option>
-                      <option value="235 cm towering giant stature"></option>
-                      <option value="220 cm horse / equine stature"></option>
-                      <option value="300 cm fantasy mount / dragon stature"></option>
-                    </datalist>
                   </div>
-                  <div>
-                    <label style="display:block;font-size:10.5px;font-weight:600;color:var(--text-muted);margin-bottom:2px;">Structure / Build:</label>
-                    <input type="text" id="charPhysiqueInput" list="charPhysiqueDatalist" placeholder="e.g. muscular, lean..." 
-                           style="width:100%;background:var(--bg-input);border:1px solid var(--border-navy);border-radius:5px;padding:4px 6px;color:var(--text-main);font-size:11px;font-weight:500;" />
-                    <datalist id="charPhysiqueDatalist">
-                      <option value="athletic muscular build with broad defined shoulders"></option>
-                      <option value="lean slender agile athletic runner build"></option>
-                      <option value="burly stocky broad-shouldered powerhouse build"></option>
-                      <option value="curvy hourglass feminine silhouette with graceful poise"></option>
-                      <option value="tall slender elegant fashion model stature"></option>
-                      <option value="youthful slender child frame with lively posture"></option>
-                      <option value="healthy athletic quadruped canine build, balanced proportion"></option>
-                      <option value="tall majestic equine build, arched muscular neck, powerful hindquarters"></option>
-                      <option value="graceful lithe feline build with flexible spine, slender agile limbs"></option>
-                    </datalist>
+                  <div style="display:flex;align-items:center;gap:6px;">
+                    <span style="font-size:9.5px;color:var(--text-dim);font-family:monospace;">50 cm</span>
+                    <input type="range" id="charHeightSlider" min="50" max="200" step="1" value="170" style="flex:1;accent-color:#38bdf8;" title="Quick height slider (50-200 cm)" />
+                    <span style="font-size:9.5px;color:var(--text-dim);font-family:monospace;">200 cm</span>
                   </div>
+                </div>
+
+                <!-- Structure / Build -->
+                <div>
+                  <label style="display:block;font-size:10.5px;font-weight:600;color:var(--text-muted);margin-bottom:2px;">Structure / Build:</label>
+                  <input type="text" id="charPhysiqueInput" list="charPhysiqueDatalist" placeholder="e.g. muscular, lean..." 
+                         style="width:100%;background:var(--bg-input);border:1px solid var(--border-navy);border-radius:5px;padding:4px 6px;color:var(--text-main);font-size:11px;font-weight:500;" />
+                  <datalist id="charPhysiqueDatalist">
+                    <option value="athletic muscular build with broad defined shoulders"></option>
+                    <option value="lean slender agile athletic runner build"></option>
+                    <option value="burly stocky broad-shouldered powerhouse build"></option>
+                    <option value="curvy hourglass feminine silhouette with graceful poise"></option>
+                    <option value="tall slender elegant fashion model stature"></option>
+                    <option value="youthful slender child frame with lively posture"></option>
+                    <option value="healthy athletic quadruped canine build, balanced proportion"></option>
+                    <option value="tall majestic equine build, arched muscular neck, powerful hindquarters"></option>
+                    <option value="graceful lithe feline build with flexible spine, slender agile limbs"></option>
+                  </datalist>
                 </div>
 
                 <!-- Pose / Stance Description -->
