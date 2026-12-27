@@ -9,6 +9,8 @@ const FACING_TO_YAW = {
   three_quarter_right: Math.PI / 5,
   left: -Math.PI / 2,
   right: Math.PI / 2,
+  back_three_quarter_left: -Math.PI * 0.75,
+  back_three_quarter_right: Math.PI * 0.75,
   back: Math.PI,
 };
 

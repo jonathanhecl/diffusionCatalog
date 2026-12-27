@@ -1897,3 +1897,120 @@ func TestCompileSceneDirectorManifestInteractions(t *testing.T) {
 	}
 }
 
+func TestCompileSceneDirectorManifestCharacterRelativeOrientations(t *testing.T) {
+	ctx := context.Background()
+	tmpDir := t.TempDir()
+	db, err := sqlite.Open(ctx, filepath.Join(tmpDir, "test_rel.db"))
+	if err != nil {
+		t.Fatalf("failed to open sqlite: %v", err)
+	}
+	defer db.Close()
+
+	catalogSvc := NewCatalogService(tmpDir, sqlite.NewRepository(db), nil)
+
+	tests := []struct {
+		name      string
+		sceneJSON string
+		wants     []string
+	}{
+		{
+			name: "face to face",
+			sceneJSON: `{
+				"sceneVersion": 2,
+				"canvasWidth": 1000,
+				"canvasHeight": 750,
+				"elements": [
+					{"id": "a", "type": "character", "name": "A", "x": 300, "y": 400, "pos3d": {"x": -1, "y": 0, "z": 0}, "rot3d": {"x": 0, "y": 1.5708, "z": 0}},
+					{"id": "b", "type": "character", "name": "B", "x": 700, "y": 400, "pos3d": {"x": 1, "y": 0, "z": 0}, "rot3d": {"x": 0, "y": -1.5708, "z": 0}}
+				]
+			}`,
+			wants: []string{
+				"Character Relative Orientations & Spatial Relationships:",
+				"[A] and [B] are facing each other (face-to-face)",
+				"2.0m apart (conversational distance)",
+				"[A] on viewer's left, [B] on viewer's right",
+			},
+		},
+		{
+			name: "facing another character back",
+			sceneJSON: `{
+				"sceneVersion": 2,
+				"canvasWidth": 1000,
+				"canvasHeight": 750,
+				"elements": [
+					{"id": "a", "type": "character", "name": "A", "x": 300, "y": 400, "pos3d": {"x": -1, "y": 0, "z": 0}, "rot3d": {"x": 0, "y": 1.5708, "z": 0}},
+					{"id": "b", "type": "character", "name": "B", "x": 700, "y": 400, "pos3d": {"x": 1, "y": 0, "z": 0}, "rot3d": {"x": 0, "y": 1.5708, "z": 0}}
+				]
+			}`,
+			wants: []string{
+				"[A] is facing [B]'s back ([B] has their back turned away from [A])",
+			},
+		},
+		{
+			name: "back to back",
+			sceneJSON: `{
+				"sceneVersion": 2,
+				"canvasWidth": 1000,
+				"canvasHeight": 750,
+				"elements": [
+					{"id": "a", "type": "character", "name": "A", "x": 300, "y": 400, "pos3d": {"x": -1, "y": 0, "z": 0}, "rot3d": {"x": 0, "y": -1.5708, "z": 0}},
+					{"id": "b", "type": "character", "name": "B", "x": 700, "y": 400, "pos3d": {"x": 1, "y": 0, "z": 0}, "rot3d": {"x": 0, "y": 1.5708, "z": 0}}
+				]
+			}`,
+			wants: []string{
+				"[A] and [B] are back-to-back (facing away from each other)",
+			},
+		},
+		{
+			name: "side by side facing same direction",
+			sceneJSON: `{
+				"sceneVersion": 2,
+				"canvasWidth": 1000,
+				"canvasHeight": 750,
+				"elements": [
+					{"id": "a", "type": "character", "name": "A", "x": 350, "y": 400, "pos3d": {"x": -0.5, "y": 0, "z": 0}, "rot3d": {"x": 0, "y": 0, "z": 0}},
+					{"id": "b", "type": "character", "name": "B", "x": 650, "y": 400, "pos3d": {"x": 0.5, "y": 0, "z": 0}, "rot3d": {"x": 0, "y": 0, "z": 0}}
+				]
+			}`,
+			wants: []string{
+				"[A] and [B] are side-by-side facing the same direction",
+				"1.0m apart (close proximity)",
+			},
+		},
+		{
+			name: "back three quarter facing labels",
+			sceneJSON: `{
+				"sceneVersion": 2,
+				"canvasWidth": 1000,
+				"canvasHeight": 750,
+				"elements": [
+					{"id": "a", "type": "character", "name": "A", "facing": "back_three_quarter_left", "x": 300, "y": 400},
+					{"id": "b", "type": "character", "name": "B", "facing": "back_three_quarter_right", "x": 700, "y": 400}
+				]
+			}`,
+			wants: []string{
+				"back three-quarter view angled away toward viewer's left (back/rear mostly visible)",
+				"back three-quarter view angled away toward viewer's right (back/rear mostly visible)",
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			manifest, err := catalogSvc.CompileSceneDirectorManifest(ctx, tt.sceneJSON)
+			if err != nil {
+				t.Fatalf("CompileSceneDirectorManifest failed: %v", err)
+			}
+			for _, want := range tt.wants {
+				if !strings.Contains(manifest, want) {
+					t.Errorf("expected manifest to contain %q, got:\n%s", want, manifest)
+				}
+			}
+		})
+	}
+
+	if !strings.Contains(sceneStagingReferenceSystemDirective, "Character Relative Orientations & Spatial Relationships") {
+		t.Errorf("expected sceneStagingReferenceSystemDirective to reference Character Relative Orientations & Spatial Relationships")
+	}
+}
+

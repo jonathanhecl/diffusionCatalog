@@ -77,7 +77,115 @@ function computeCameraRelativeFacing(rigRoot, camera) {
   if (dot >= 0.80) return 'front';
   if (dot <= -0.75) return 'back';
   if (Math.abs(dot) <= 0.35) return sideDot >= 0 ? 'right' : 'left';
+  if (dot < -0.35) return sideDot >= 0 ? 'back_three_quarter_right' : 'back_three_quarter_left';
   return sideDot >= 0 ? 'three_quarter_right' : 'three_quarter_left';
+}
+
+export function buildCharacterRelativeRelations(elements, canvasW = 1024) {
+  const chars = (Array.isArray(elements) ? elements : []).filter(
+    (el) => el && el.type === 'character' && el.pos3d && typeof el.pos3d.x === 'number' && el.rot3d && typeof el.rot3d.y === 'number'
+  );
+  if (chars.length < 2) return [];
+
+  const getName = (el) => el.name || (el.skeletonType === 'quadruped' || el.subtype === 'quadruped' ? 'Quadruped' : 'Person');
+  const pairKeys = new Set();
+  const pairs = [];
+
+  if (chars.length <= 6) {
+    for (let i = 0; i < chars.length; i += 1) {
+      for (let j = i + 1; j < chars.length; j += 1) {
+        pairs.push([i, j]);
+      }
+    }
+  } else {
+    for (let i = 0; i < chars.length; i += 1) {
+      const neighbors = [];
+      for (let j = 0; j < chars.length; j += 1) {
+        if (i === j) continue;
+        const dx = (chars[j].pos3d.x || 0) - (chars[i].pos3d.x || 0);
+        const dz = (chars[j].pos3d.z || 0) - (chars[i].pos3d.z || 0);
+        neighbors.push({ j, d: Math.hypot(dx, dz) });
+      }
+      neighbors.sort((a, b) => a.d - b.d);
+      neighbors.slice(0, 2).forEach(({ j }) => {
+        const lo = Math.min(i, j);
+        const hi = Math.max(i, j);
+        const key = `${lo}:${hi}`;
+        if (!pairKeys.has(key)) {
+          pairKeys.add(key);
+          pairs.push([lo, hi]);
+        }
+      });
+    }
+  }
+
+  return pairs.map(([i, j]) => {
+    const elA = chars[i];
+    const elB = chars[j];
+    const nameA = getName(elA);
+    const nameB = getName(elB);
+    const yawA = Number(elA.rot3d.y) || 0;
+    const yawB = Number(elB.rot3d.y) || 0;
+    const fwdA = { x: Math.sin(yawA), z: Math.cos(yawA) };
+    const fwdB = { x: Math.sin(yawB), z: Math.cos(yawB) };
+    const headingDot = fwdA.x * fwdB.x + fwdA.z * fwdB.z;
+
+    const dx = (Number(elB.pos3d.x) || 0) - (Number(elA.pos3d.x) || 0);
+    const dz = (Number(elB.pos3d.z) || 0) - (Number(elA.pos3d.z) || 0);
+    const dist = Math.hypot(dx, dz);
+
+    let relation;
+    let distClause;
+    if (dist < 0.05) {
+      if (headingDot >= 0.65) relation = `[${nameA}] and [${nameB}] are facing the same direction`;
+      else if (headingDot <= -0.65) relation = `[${nameA}] and [${nameB}] are facing opposite directions`;
+      else relation = `[${nameA}] and [${nameB}] are angled differently`;
+      distClause = 'same position / overlapping';
+    } else {
+      const dirX = dx / dist;
+      const dirZ = dz / dist;
+      const dotA = fwdA.x * dirX + fwdA.z * dirZ;
+      const dotB = fwdB.x * (-dirX) + fwdB.z * (-dirZ);
+
+      if (dotA >= 0.65 && dotB >= 0.65) {
+        relation = `[${nameA}] and [${nameB}] are facing each other (face-to-face)`;
+      } else if (dotA <= -0.65 && dotB <= -0.65) {
+        relation = `[${nameA}] and [${nameB}] are back-to-back (facing away from each other)`;
+      } else if (dotA >= 0.65 && dotB <= -0.65) {
+        relation = `[${nameA}] is facing [${nameB}]'s back ([${nameB}] has their back turned away from [${nameA}])`;
+      } else if (dotB >= 0.65 && dotA <= -0.65) {
+        relation = `[${nameB}] is facing [${nameA}]'s back ([${nameA}] has their back turned away from [${nameB}])`;
+      } else if (dotA >= 0.65) {
+        relation = `[${nameA}] is facing [${nameB}]'s side ([${nameB}] is turned sideways relative to [${nameA}])`;
+      } else if (dotB >= 0.65) {
+        relation = `[${nameB}] is facing [${nameA}]'s side ([${nameA}] is turned sideways relative to [${nameB}])`;
+      } else if (dotA <= -0.65) {
+        relation = `[${nameA}] has their back turned to [${nameB}], while [${nameB}] is turned sideways relative to [${nameA}]`;
+      } else if (dotB <= -0.65) {
+        relation = `[${nameB}] has their back turned to [${nameA}], while [${nameA}] is turned sideways relative to [${nameB}]`;
+      } else if (headingDot >= 0.65) {
+        relation = `[${nameA}] and [${nameB}] are side-by-side facing the same direction`;
+      } else if (headingDot <= -0.65) {
+        relation = `[${nameA}] and [${nameB}] are side-by-side facing opposite directions`;
+      } else {
+        relation = `[${nameA}] and [${nameB}] are positioned side-by-side angled differently`;
+      }
+
+      const proximity = dist <= 1.1 ? 'close proximity' : (dist <= 2.4 ? 'conversational distance' : 'separated');
+      distClause = `${dist.toFixed(1)}m apart (${proximity})`;
+    }
+
+    let orderClause = '';
+    const xA = Number(elA.x ?? 0);
+    const xB = Number(elB.x ?? 0);
+    if (Math.abs(xA - xB) >= canvasW * 0.06) {
+      const leftName = xA < xB ? nameA : nameB;
+      const rightName = xA < xB ? nameB : nameA;
+      orderClause = `; [${leftName}] on viewer's left, [${rightName}] on viewer's right`;
+    }
+
+    return `- ${relation}; ${distClause}${orderClause}.`;
+  });
 }
 
 export function projectElementsForManifest(elements, nodeMap, camera, canvasW, canvasH) {
@@ -150,14 +258,16 @@ export function buildLocalManifestText(state, cameraMeta, directorHint = '') {
 
     if (el.type === 'character') {
       const facingMap = {
-        front: 'FACING CAMERA',
-        back: 'FACING AWAY FROM CAMERA',
-        left: 'PROFILE FACING LEFT',
-        right: 'PROFILE FACING RIGHT',
-        three_quarter_left: 'THREE-QUARTER VIEW FACING LEFT',
-        three_quarter_right: 'THREE-QUARTER VIEW FACING RIGHT',
+        front: 'FACING DIRECTLY TOWARD CAMERA (front view, chest and face visible)',
+        back: 'FACING AWAY FROM CAMERA / BACK TO VIEWER (rear view)',
+        left: "SIDE PROFILE FACING VIEWER'S LEFT (chest pointing left, back toward right)",
+        right: "SIDE PROFILE FACING VIEWER'S RIGHT (chest pointing right, back toward left)",
+        three_quarter_left: "FRONT THREE-QUARTER VIEW ANGLED LEFT (front/chest mostly visible)",
+        three_quarter_right: "FRONT THREE-QUARTER VIEW ANGLED RIGHT (front/chest mostly visible)",
+        back_three_quarter_left: "BACK THREE-QUARTER VIEW ANGLED AWAY LEFT (back/rear mostly visible)",
+        back_three_quarter_right: "BACK THREE-QUARTER VIEW ANGLED AWAY RIGHT (back/rear mostly visible)",
       };
-      const facingDesc = facingMap[el.facing] || 'FACING CAMERA';
+      const facingDesc = facingMap[el.facing] || facingMap.front;
       const isQuad = el.skeletonType === 'quadruped' || el.subtype === 'quadruped';
       const specs = [];
       if (isQuad && el.species) specs.push(`Species: ${el.species}`);
@@ -240,6 +350,8 @@ export function buildLocalManifestText(state, cameraMeta, directorHint = '') {
     out += 'Staged Elements: Empty 3D scene. Add a Person, Quadruped, or Prop to compose your shot.\n';
   }
   if (subjects.length) out += `Subjects (Front-to-Back):\n${subjects.join('\n')}\n\n`;
+  const relLines = buildCharacterRelativeRelations(state.elements, w);
+  if (relLines.length) out += `Character Relative Orientations & Spatial Relationships:\n${relLines.join('\n')}\n\n`;
   if (Array.isArray(state.interactions) && state.interactions.length > 0) {
     const intLines = state.interactions
       .map((att) => `- ${formatInteractionDescription(att, state.elements)}${att.status === 'stretched' ? ' [out of reach]' : ''}`)

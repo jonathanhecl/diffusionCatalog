@@ -2009,18 +2009,23 @@ func (s *CatalogService) CompileSceneDirectorManifest(ctx context.Context, scene
 		case "character", "silhouette":
 			isQuad := el.Subtype == "quadruped" || el.SkeletonType == "quadruped"
 
-			facingDesc := "facing camera forward"
-			switch el.Facing {
+			resolvedFacing := resolveCameraRelativeFacing3D(el, scene.Camera3D)
+			facingDesc := "facing directly toward camera (front view, chest and face visible)"
+			switch resolvedFacing {
 			case "back":
-				facingDesc = "facing away / back to viewer"
+				facingDesc = "facing away from camera / back directly to viewer (rear view)"
 			case "left":
-				facingDesc = "profile facing left"
+				facingDesc = "side profile facing viewer's left (chest pointing left, back toward right)"
 			case "right":
-				facingDesc = "profile facing right"
+				facingDesc = "side profile facing viewer's right (chest pointing right, back toward left)"
 			case "three_quarter_left":
-				facingDesc = "three-quarters view looking left"
+				facingDesc = "front three-quarter view angled toward viewer's left (front/chest mostly visible)"
 			case "three_quarter_right":
-				facingDesc = "three-quarters view looking right"
+				facingDesc = "front three-quarter view angled toward viewer's right (front/chest mostly visible)"
+			case "back_three_quarter_left":
+				facingDesc = "back three-quarter view angled away toward viewer's left (back/rear mostly visible)"
+			case "back_three_quarter_right":
+				facingDesc = "back three-quarter view angled away toward viewer's right (back/rear mostly visible)"
 			}
 
 			mirrorDesc := ""
@@ -2263,6 +2268,11 @@ func (s *CatalogService) CompileSceneDirectorManifest(ctx context.Context, scene
 		sb.WriteString("Subjects & Characters:\n- No characters or creatures placed (prop and environment-focused composition).\n")
 	}
 
+	if relLines := buildCharacterRelativeRelations(elements, width); len(relLines) > 0 {
+		sb.WriteString("Character Relative Orientations & Spatial Relationships:\n")
+		sb.WriteString(strings.Join(relLines, "\n") + "\n")
+	}
+
 	if len(featureLines) > 0 {
 		sb.WriteString("Character Targeted Features & Body Modifications:\n")
 		sb.WriteString(strings.Join(featureLines, "\n") + "\n")
@@ -2400,9 +2410,217 @@ const sceneStagingReferenceSystemDirective = `CRITICAL VISUAL REFERENCE RULES (S
 - Colored mannequins (blue, red, pink, rose, purple, green, grey, pastel, etc.), smooth plastic/clay/blocky bodies, simple geometric prop placeholders, floating name/expression bubbles, and the blank studio floor/background are STRICTLY schematic color-coding used to distinguish subjects and spatial layout.
 - NEVER describe subjects as mannequins, dolls, 3D models, statues, or blue/red/pink/green/colored figures, and NEVER transfer placeholder mannequin colors onto skin, hair, clothing, fur, or props unless the Spatial Layout Manifest or Style Directives explicitly request those colors.
 - USE the reference image ONLY to read spatial geometry and composition: exact body poses, limb angles, hand/contact interactions, head orientation and eye gaze direction, relative distances, depth planes (foreground/midground/background), relative character heights/scale, prop placement, camera angle, framing, perspective, and light direction.
+- ALWAYS trust the manifest's explicit front/back orientation labels (front view vs rear view / back three-quarter view) and the "Character Relative Orientations & Spatial Relationships" section (face-to-face, back-to-back, facing another character's back, side-by-side) rather than guessing which side of a mannequin is front vs back.
 - TAKE ALL visual identity, realism/art style, skin tone, anatomy, hair, clothing, expressions, materials, environment, and atmosphere from the Spatial Layout Manifest and Style Directives — rendering every subject as a real/intended living character and every placeholder prop as the described real object inside the described setting.`
 
 const sceneCaptionFallbackSystemPrompt = "You are an expert prompt writer. The attached image is ONLY a spatial blocking reference with color-coded 3D/2D mannequins (blue, red, green, etc.) and placeholder props — NEVER mention mannequins, dolls, 3D renders, floating text bubbles, studio floors, or placeholder blue/red/green colors. Use the image strictly for poses, relative positions, distances, gaze, and camera angle, and combine them with the provided Spatial Layout Manifest to write one cohesive, production-ready diffusion prompt describing real characters, clothing, objects, lighting, and setting. Output only the final prompt without preamble."
+
+// resolveCameraRelativeFacing3D returns the element's explicit facing, or computes an
+// 8-way camera-relative facing from 3D world position/yaw and camera placement.
+func resolveCameraRelativeFacing3D(el SceneElementDTO, cam *Camera3DDTO) string {
+	if strings.TrimSpace(el.Facing) != "" {
+		return strings.TrimSpace(el.Facing)
+	}
+	if cam == nil || el.Pos3D == nil || el.Rot3D == nil {
+		return "front"
+	}
+
+	fwdX := math.Sin(el.Rot3D.Y)
+	fwdZ := math.Cos(el.Rot3D.Y)
+
+	toCamX := cam.Position.X - el.Pos3D.X
+	toCamZ := cam.Position.Z - el.Pos3D.Z
+	toCamLen := math.Hypot(toCamX, toCamZ)
+	if toCamLen < 1e-6 {
+		return "front"
+	}
+	toCamX /= toCamLen
+	toCamZ /= toCamLen
+
+	dot := fwdX*toCamX + fwdZ*toCamZ
+	if dot > 1 {
+		dot = 1
+	} else if dot < -1 {
+		dot = -1
+	}
+
+	// Camera forward on XZ plane: from camera position toward camera target.
+	camFwdX := cam.Target.X - cam.Position.X
+	camFwdZ := cam.Target.Z - cam.Position.Z
+	camFwdLen := math.Hypot(camFwdX, camFwdZ)
+	if camFwdLen < 1e-6 {
+		camFwdX, camFwdZ = 0, -1
+	} else {
+		camFwdX /= camFwdLen
+		camFwdZ /= camFwdLen
+	}
+	// Camera right vector = camFwd x worldUp(0,1,0) = (-camFwdZ, 0, camFwdX).
+	camRightX := -camFwdZ
+	camRightZ := camFwdX
+	sideDot := fwdX*camRightX + fwdZ*camRightZ
+
+	if dot >= 0.80 {
+		return "front"
+	}
+	if dot <= -0.75 {
+		return "back"
+	}
+	if math.Abs(dot) <= 0.35 {
+		if sideDot >= 0 {
+			return "right"
+		}
+		return "left"
+	}
+	if dot < -0.35 {
+		if sideDot >= 0 {
+			return "back_three_quarter_right"
+		}
+		return "back_three_quarter_left"
+	}
+	if sideDot >= 0 {
+		return "three_quarter_right"
+	}
+	return "three_quarter_left"
+}
+
+// buildCharacterRelativeRelations derives explicit pairwise facing and proximity
+// statements between staged 3D characters so models do not confuse front vs back.
+func buildCharacterRelativeRelations(elements []SceneElementDTO, canvasWidth float64) []string {
+	type char3D struct {
+		el   SceneElementDTO
+		name string
+	}
+	var chars []char3D
+	for _, el := range elements {
+		if (el.Type == "character" || el.Type == "silhouette") && el.Pos3D != nil && el.Rot3D != nil {
+			chars = append(chars, char3D{
+				el:   el,
+				name: resolveCharacterDisplayName(el),
+			})
+		}
+	}
+	if len(chars) < 2 {
+		return nil
+	}
+
+	type pair struct{ i, j int }
+	var pairs []pair
+	if len(chars) <= 6 {
+		for i := 0; i < len(chars); i++ {
+			for j := i + 1; j < len(chars); j++ {
+				pairs = append(pairs, pair{i, j})
+			}
+		}
+	} else {
+		seen := make(map[[2]int]bool)
+		type neighbor struct {
+			j int
+			d float64
+		}
+		for i := 0; i < len(chars); i++ {
+			var neighbors []neighbor
+			for j := 0; j < len(chars); j++ {
+				if i == j {
+					continue
+				}
+				dx := chars[j].el.Pos3D.X - chars[i].el.Pos3D.X
+				dz := chars[j].el.Pos3D.Z - chars[i].el.Pos3D.Z
+				neighbors = append(neighbors, neighbor{j: j, d: math.Hypot(dx, dz)})
+			}
+			sort.Slice(neighbors, func(a, b int) bool { return neighbors[a].d < neighbors[b].d })
+			limit := 2
+			if len(neighbors) < limit {
+				limit = len(neighbors)
+			}
+			for _, n := range neighbors[:limit] {
+				lo, hi := i, n.j
+				if lo > hi {
+					lo, hi = hi, lo
+				}
+				key := [2]int{lo, hi}
+				if !seen[key] {
+					seen[key] = true
+					pairs = append(pairs, pair{lo, hi})
+				}
+			}
+		}
+	}
+
+	lines := make([]string, 0, len(pairs))
+	for _, p := range pairs {
+		a := chars[p.i]
+		b := chars[p.j]
+		fwdAX, fwdAZ := math.Sin(a.el.Rot3D.Y), math.Cos(a.el.Rot3D.Y)
+		fwdBX, fwdBZ := math.Sin(b.el.Rot3D.Y), math.Cos(b.el.Rot3D.Y)
+		headingDot := fwdAX*fwdBX + fwdAZ*fwdBZ
+
+		dx := b.el.Pos3D.X - a.el.Pos3D.X
+		dz := b.el.Pos3D.Z - a.el.Pos3D.Z
+		dist := math.Hypot(dx, dz)
+
+		var relation string
+		var distClause string
+		if dist < 0.05 {
+			if headingDot >= 0.65 {
+				relation = fmt.Sprintf("[%s] and [%s] are facing the same direction", a.name, b.name)
+			} else if headingDot <= -0.65 {
+				relation = fmt.Sprintf("[%s] and [%s] are facing opposite directions", a.name, b.name)
+			} else {
+				relation = fmt.Sprintf("[%s] and [%s] are angled differently", a.name, b.name)
+			}
+			distClause = "same position / overlapping"
+		} else {
+			dirX, dirZ := dx/dist, dz/dist
+			dotA := fwdAX*dirX + fwdAZ*dirZ
+			dotB := fwdBX*(-dirX) + fwdBZ*(-dirZ)
+
+			switch {
+			case dotA >= 0.65 && dotB >= 0.65:
+				relation = fmt.Sprintf("[%s] and [%s] are facing each other (face-to-face)", a.name, b.name)
+			case dotA <= -0.65 && dotB <= -0.65:
+				relation = fmt.Sprintf("[%s] and [%s] are back-to-back (facing away from each other)", a.name, b.name)
+			case dotA >= 0.65 && dotB <= -0.65:
+				relation = fmt.Sprintf("[%s] is facing [%s]'s back ([%s] has their back turned away from [%s])", a.name, b.name, b.name, a.name)
+			case dotB >= 0.65 && dotA <= -0.65:
+				relation = fmt.Sprintf("[%s] is facing [%s]'s back ([%s] has their back turned away from [%s])", b.name, a.name, a.name, b.name)
+			case dotA >= 0.65:
+				relation = fmt.Sprintf("[%s] is facing [%s]'s side ([%s] is turned sideways relative to [%s])", a.name, b.name, b.name, a.name)
+			case dotB >= 0.65:
+				relation = fmt.Sprintf("[%s] is facing [%s]'s side ([%s] is turned sideways relative to [%s])", b.name, a.name, a.name, b.name)
+			case dotA <= -0.65:
+				relation = fmt.Sprintf("[%s] has their back turned to [%s], while [%s] is turned sideways relative to [%s]", a.name, b.name, b.name, a.name)
+			case dotB <= -0.65:
+				relation = fmt.Sprintf("[%s] has their back turned to [%s], while [%s] is turned sideways relative to [%s]", b.name, a.name, a.name, b.name)
+			case headingDot >= 0.65:
+				relation = fmt.Sprintf("[%s] and [%s] are side-by-side facing the same direction", a.name, b.name)
+			case headingDot <= -0.65:
+				relation = fmt.Sprintf("[%s] and [%s] are side-by-side facing opposite directions", a.name, b.name)
+			default:
+				relation = fmt.Sprintf("[%s] and [%s] are positioned side-by-side angled differently", a.name, b.name)
+			}
+
+			proximity := "separated"
+			if dist <= 1.1 {
+				proximity = "close proximity"
+			} else if dist <= 2.4 {
+				proximity = "conversational distance"
+			}
+			distClause = fmt.Sprintf("%.1fm apart (%s)", dist, proximity)
+		}
+
+		orderClause := ""
+		if canvasWidth > 0 && math.Abs(a.el.X-b.el.X) >= canvasWidth*0.06 {
+			leftName, rightName := a.name, b.name
+			if a.el.X > b.el.X {
+				leftName, rightName = b.name, a.name
+			}
+			orderClause = fmt.Sprintf("; [%s] on viewer's left, [%s] on viewer's right", leftName, rightName)
+		}
+
+		lines = append(lines, fmt.Sprintf("- %s; %s%s.", relation, distClause, orderClause))
+	}
+	return lines
+}
 
 // SynthesizeScenePrompt compiles the scene JSON into a spatial manifest and calls ImageToPrompt if a canvas screenshot (file path or in-memory data URL) is provided,
 // falling back to TextToPrompt.
