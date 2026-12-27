@@ -2753,95 +2753,142 @@ func normalizeEchoText(s string) string {
 	return strings.Join(strings.Fields(strings.ToLower(s)), " ")
 }
 
-// ImageToSceneSystemPrompt provides instructions for multimodal models to deconstruct an image into SceneDirector JSON.
-const ImageToSceneSystemPrompt = `You are an expert visual scene director and spatial composition analyst.
-Your task is to analyze the provided image/photo and deconstruct it into a 2D scene staging composition matching the SceneDirector JSON schema.
+// ImageToSceneSystemPrompt provides instructions for multimodal models to deconstruct an image into 3D SceneDirector JSON (sceneVersion 2).
+const ImageToSceneSystemPrompt = `You are an expert 3D visual scene director and spatial composition analyst.
+Your task is to analyze the provided image/photo and reconstruct it into a 3D SceneDirector staging JSON matching sceneVersion 2.
 
-Analyze:
-1. Aspect ratio: "16:9", "4:3", "1:1", "9:16", "3:4", or "21:9" based on image orientation.
-2. Canvas dimensions: canvasWidth=1024, canvasHeight=768 (or 1280x720 for 16:9, 720x1280 for 9:16, 900x900 for 1:1).
-3. Environment:
-   - environmentType: "indoor" or "outdoor"
-   - environment: vivid description of the background and surroundings (e.g., "cyberpunk alley with neon signage", "sunlit modern living room")
-   - timeOfDay: "day", "night", "golden hour", "dusk", "foggy morning", etc.
-   - perspective: "front" (default) or "side"
-4. Articulated Characters (People) & Quadrupeds (Four-legged Animals / Creatures):
-   For every visible person or humanoid figure:
-   - type: "character"
-   - subtype: "person"
-   - skeletonType: "biped"
-   - gender: "male", "female", or "androgynous"
-   - stature: "dwarf", "child", "short", "average", "tall", or "giant" (optional physicalHeight e.g. "175 cm")
-   - name: brief descriptive label (e.g. "Protagonist", "Woman in trenchcoat")
-   - x, y: center coordinates on canvas (0 to canvasWidth, 0 to canvasHeight)
-   - width: default 150 (scaled with character)
-   - height: default 270 (scaled with character)
-   - scale: 0.6 (distant background) to 1.5 (close foreground). Normal is 1.0.
-   - depthPlane: one of "extreme_foreground", "foreground", "midground", "background", "far_background"
-   - cameraDistance: integer 0 to 100 (0 = closest / extreme close-up, 25 = foreground, 50 = midground, 75 = background, 100 = far horizon)
-   - facing: one of "front", "back", "left", "right", "three_quarter_left", "three_quarter_right"
-   - poseName: CHOOSE THE CLOSEST MATCH from this list of standard poses:
-     "Standing Idle", "Walking / Striding", "Running / Sprint", "Sitting Relaxed",
-     "Crouching Action", "Arms Crossed", "Hands on Hips", "Reaching Dynamic",
-     "Lying Down", "Kneeling (Both Knees)", "Kneeling (One Knee)", "Crawling / All Fours",
-     "Hands Up (Surrender / Cheer)", "Pointing Forward", "Hands on Face (Shock)",
-     "Boxing Guard (Defense)", "Sitting Cross-Legged (Lotus)", "High Kick (Martial Arts)",
-     "Leaning Against Wall", "Victory (Chest Out)", "Defeated (Collapsed)", "Model Cross-Legged (Runway)",
-     "Standing Idle (Side)", "Walking (Side)", "Running (Side)", "Sitting (Side)", "Crouching (Side)"
-   - clothing: concise description of attire and colors
-   - expression: facial expression or mood
-   - hair: hair style and color
-   - anatomy: body build / posture notes
+=== 1. 3D WORLD COORDINATE SYSTEM (right-handed, Y-up, meters) ===
+- Floor plane is y = 0. Stage center is (0, 0, 0).
+- +X = viewer's right (typical stage range: -4.0 to +4.0).
+- +Y = up (0 = standing on floor, > 0 = airborne or elevated lights).
+- +Z = toward the default front camera (-5.0 = far background, 0 = midground, +2.5 = close foreground).
+- rot3d.y is in RADIANS (character's local front faces +Z when rot3d.y = 0):
+  * 0.00  = facing directly toward front camera (+Z)
+  * 1.57  = profile facing viewer's right (+X)
+  * -1.57 = profile facing viewer's left (-X)
+  * 3.14  = facing away from camera / back to viewer (-Z)
+  * 0.78  = front three-quarter right
+  * -0.78 = front three-quarter left
+  * 2.36  = back three-quarter right
+  * -2.36 = back three-quarter left
+- Multi-character orientation examples:
+  * Face-to-face: A at x=-0.8, rot3d.y=1.57; B at x=0.8, rot3d.y=-1.57.
+  * Back-to-back: A at x=-0.4, rot3d.y=-1.57; B at x=0.4, rot3d.y=1.57.
+  * A facing B's back: A at x=-0.9, rot3d.y=1.57; B at x=0.9, rot3d.y=1.57.
+  * Side-by-side facing camera: A at x=-0.6, rot3d.y=0; B at x=0.6, rot3d.y=0.
 
-   For every visible four-legged animal or quadruped creature:
-   - type: "character"
-   - subtype: "quadruped"
-   - skeletonType: "quadruped"
-   - species: specific animal or creature type in free text (e.g., "dog", "horse", "cat", "wolf", "bear", "stag", "dragon")
-   - name: brief descriptive label (e.g., "Timber Wolf", "Armored Warhorse")
-   - x, y, width (default 220), height (default 150), scale, depthPlane, cameraDistance, facing, details
-5. Generic Function-Based Props / Objects:
-   For major vehicles, architectural structures, furniture, natural terrain, or objects:
-   - type: "prop"
-   - subtype: choose ONE generic functional category from:
-     "vehicle" (vehicles & mounts),
-     "architecture" (buildings, porticos, arches, doors, windows, stairs, bridges),
-     "furniture" (seating, tables, beds, workbenches),
-     "nature" (trees, rocks, water, terrain, fire),
-     "object" (items, lamps, pedestals, portals, misc props),
-     "marker" (only for targeted anatomical body-feature markers on a character)
-   - specificType: concrete appearance / specific object identity (e.g. "horse-drawn stagecoach", "stone castle portico", "vintage leather sofa", "ancient oak tree", "brass street lantern")
-   - label: concise display name
-   - description: brief material, color, and styling details
-   - depthPlane: "extreme_foreground", "foreground", "midground", "background", or "far_background"
-   - cameraDistance: integer 0 to 100 (0 = closest to camera, 100 = farthest)
-   - x, y: center coordinates
-   - width, height: approximate proportional bounding size
-   - scale: 1.0 default
-6. Lighting:
-   Identify 1 or 2 key light sources:
-   - type: "light"
-   - lightType: "Key Light", "Rim Light", "Ambient Light", or "Neon Glow"
-   - x, y: position where the light source is located
-   - rotation: angle in degrees shining toward the subject (0-360)
-   - color: hex color code (e.g., "#fbbf24" for warm sunlight, "#38bdf8" for cool daylight, "#ec4899" for neon pink)
-7. Director Note:
-   - directorNote: concise cinematography guidance (camera framing, focal depth, lens, atmosphere)
+=== 2. ASPECT RATIO, CANVAS & CAMERA (camera3d) ===
+- aspectRatio: "16:9", "4:3", "1:1", "9:16", "3:4", or "21:9" matching image orientation.
+- canvasWidth / canvasHeight: 1280x720 (16:9), 1024x768 (4:3), 900x900 (1:1), 720x1280 (9:16), 768x1024 (3:4), 1440x617 (21:9).
+- camera3d:
+  * position: {"x": float, "y": float, "z": float}
+  * target:   {"x": float, "y": float, "z": float}
+  * focalLengthMm: integer (24 wide, 35 standard, 50 natural, 85 portrait, 135 telephoto)
+  * rollDeg: Dutch tilt degrees (-25 to +25, 0 = level)
+  * angleLabel: "Eye-Level", "Low Angle", "High Angle", "Bird's-Eye Overhead", or "Worm's-Eye Extreme Low"
+  Example camera setups:
+  * Eye-Level standard: position (0, 1.45, 4.4), target (0, 0.92, 0), focalLengthMm 35
+  * Low Angle hero:     position (0.6, 0.35, 3.8), target (0, 1.15, 0), focalLengthMm 28
+  * High Angle:         position (1.6, 3.2, 3.4), target (0, 0.75, 0), focalLengthMm 35
+  * Close-Up portrait:  position (0, 1.45, 2.2), target (0, 1.35, 0), focalLengthMm 85
 
-Output format:
-Return ONLY a valid, parseable JSON object matching this schema. Do not wrap in markdown or include conversational text.
+=== 3. ENVIRONMENT ===
+- environmentType: "indoor" or "outdoor"
+- environment: vivid description of the background and surroundings (e.g., "cyberpunk alley with neon signage", "sunlit modern living room")
+- timeOfDay: "day", "night", "golden hour", "dusk", "foggy morning", etc.
+- perspective: "front" (default) or "side"
+
+=== 4. CHARACTERS (BIPEDS & QUADRUPEDS) ===
+Assign every element a short unique "id" (e.g. "char_1", "char_2", "horse_1", "prop_1") so gaze and interactions can reference them.
+
+For every visible person or humanoid figure:
+- id: unique string
+- type: "character"
+- subtype: "person"
+- skeletonType: "biped"
+- gender: "male", "female", or "androgynous"
+- ageGroup: "kids", "young", "adult", or "senior"
+- stature: "dwarf", "child", "short", "average", "tall", or "giant"
+- physicalHeight: e.g. "175 cm"
+- name: concise label (e.g. "Protagonist", "Woman in trenchcoat")
+- pos3d: {"x": meters, "y": meters, "z": meters} (y=0 on floor, >0 if airborne/jumping/hanging)
+- rot3d: {"x": 0, "y": radians, "z": 0}
+- scale3d: {"x": 1, "y": 1, "z": 1}
+- facing: one of "front", "back", "left", "right", "three_quarter_left", "three_quarter_right", "back_three_quarter_left", "back_three_quarter_right"
+- depthPlane: one of "extreme_foreground", "foreground", "midground", "background", "far_background"
+- cameraDistance: integer 0 to 100 (0 = extreme close-up, 25 = foreground, 50 = midground, 75 = background, 100 = far horizon)
+- x, y: approximate 2D projection center within canvas bounds
+- lookingAtId: "__camera__" if looking at viewer, another element's "id", or omit
+- lookingAtPart: "head", "torso", "hips", "hands", "l_hand", "r_hand", "legs", or "feet"
+- gazeMode: "eyes_only" or "head_and_eyes"
+- poseName: CHOOSE THE EXACT CLOSEST MATCH from these 3D biped poses:
+  * Standing: "Standing Idle", "Arms Crossed", "Hands on Hips", "Victory (Chest Out)", "Model Runway", "Leaning Forward"
+  * Kneeling: "Kneeling (Both Knees)", "Kneeling (One Knee)", "Crawling / All Fours", "Kneeling on Heels"
+  * Sitting:  "Sitting Relaxed", "Sitting Cross-Legged (Lotus)", "Sitting Legs Forward", "Sitting: Horseback Riding", "Sitting: Hugging Knees"
+  * Lying:    "Lying Down", "Defeated (Collapsed)", "Lying on Side (Reclined)", "Lying Prone (Stomach)"
+  * Sports:   "Boxing Guard (Defense)", "High Kick (Martial Arts)", "Warrior II (Yoga Pose)", "Deep Squat (Gym)", "Soccer Kick"
+  * Couple:   "Holding Hand (Left)", "Holding Hand (Right)", "Pointing Forward", "Hands Up (Surrender / Cheer)", "Hands on Face (Shock)", "Standing Embrace (Hug)", "Handshake (Greeting)", "Waving Hello"
+  * Aerial:   "Hanging / Suspended", "Superhero Flight", "Mid-Air Jump / Leap", "Floating / Levitating"
+  * Action:   "Walking / Striding", "Running / Sprint", "Crouching Action", "Reaching Dynamic", "Hero Landing", "Combat Stance"
+- clothing, expression, hair, anatomy, physique, details: concise descriptions
+
+For every visible four-legged animal or quadruped creature:
+- id: unique string
+- type: "character"
+- subtype: "quadruped"
+- skeletonType: "quadruped"
+- species: free text (e.g. "dog", "horse", "cat", "wolf", "bear", "stag", "dragon")
+- physicalHeight: e.g. "75 cm" (dog), "165 cm" (horse)
+- name: concise label
+- pos3d, rot3d (radians), scale3d, facing, depthPlane, cameraDistance, x, y, details
+- poseName: CHOOSE THE EXACT CLOSEST MATCH from:
+  "Quadruped: Standing Alert", "Quadruped: Trotting / Walking", "Quadruped: Galloping / Running", "Quadruped: Sitting", "Quadruped: Lying Down / Resting", "Quadruped: Stalking / Pouncing"
+
+=== 5. PROPS & OBJECTS ===
+- id: unique string
+- type: "prop"
+- subtype: ONE of "vehicle", "architecture", "furniture", "nature", "object", "marker"
+  ("marker" is ONLY for targeted anatomical body-feature markers attached to a character, with markerRole: "character_feature", targetCharacterId, targetBodyPart)
+- specificType: concrete object identity (e.g. "vintage leather sofa", "stone castle portico", "horse-drawn stagecoach", "ancient oak tree")
+- label: short display name
+- description: material, color, and styling details
+- pos3d, rot3d (radians), scale3d, depthPlane, cameraDistance, x, y
+
+=== 6. PHYSICAL INTERACTIONS (OPTIONAL) ===
+When characters physically touch, hold hands, hug, sit on furniture, or ride an animal/vehicle, include entries in "interactions":
+- sourceId: element id of the acting character
+- sourcePart: "r_hand", "l_hand", "r_foot", "l_foot", "hips", or "torso"
+- targetId: element id of the target character/prop
+- targetPart: "head", "torso", "hips", "l_hand", "r_hand", "back", "body", or "surface"
+- targetSpot: "top", "front", "back", "saddle", "center", etc.
+- kind: "mount" (for hips/torso/body) or "limb" (for hands/feet)
+- actionLabel: short verb (e.g. "holding hand", "riding", "resting hand on")
+
+=== 7. LIGHTING & DIRECTOR NOTE ===
+- Lights: type "light", lightType ("Key Light", "Rim Light", "Ambient Light", "Neon Glow"), pos3d (e.g. {"x": 2.2, "y": 3.1, "z": 2.4}), color (hex), x, y, rotation (degrees).
+- directorNote: concise cinematography guidance (framing, focal depth, lens, atmosphere).
+
+=== OUTPUT FORMAT ===
+Return ONLY a valid, parseable JSON object (no markdown fences, no commentary):
 {
+  "sceneVersion": 2,
   "aspectRatio": "16:9",
   "canvasWidth": 1280,
   "canvasHeight": 720,
   "perspective": "front",
+  "camera3d": {
+    "position": {"x": 0, "y": 1.45, "z": 4.4},
+    "target": {"x": 0, "y": 0.92, "z": 0},
+    "focalLengthMm": 35,
+    "rollDeg": 0,
+    "angleLabel": "Eye-Level"
+  },
   "environmentType": "indoor",
   "environment": "...",
   "timeOfDay": "golden hour",
   "directorNote": "...",
-  "elements": [
-    ...
-  ]
+  "elements": [],
+  "interactions": []
 }`
 
 // cleanJSONResponse strips markdown fences and extracts the outermost JSON block.
@@ -2970,7 +3017,7 @@ func (s *CatalogService) ImageToScene(ctx context.Context, imageSource, userHint
 		}
 	}
 
-	userPrompt := fmt.Sprintf("Analyze this image and reconstruct it into the SceneDirector 2D staging JSON format according to your system prompt instructions.\n\nTARGET STAGING CANVAS:\n- Aspect Ratio: %s\n- Canvas Dimensions: %0.0fx%0.0f (width x height)\n- Coordinate System: all element coordinates (x, y) MUST be within x in [0, %0.0f] and y in [0, %0.0f].\n\nEnsure 'aspectRatio' in your JSON is '%s', 'canvasWidth' is %0.0f, and 'canvasHeight' is %0.0f. Return ONLY the JSON object.",
+	userPrompt := fmt.Sprintf("Analyze this image and reconstruct it into the SceneDirector 3D staging JSON format (sceneVersion: 2) according to your system prompt.\nInclude camera3d, pos3d (in meters, y=0 floor), rot3d (in RADIANS), scale3d, exact 3D poseName, 8-way facing, lookingAtId (when clear), and interactions (when subjects physically touch, hold hands, sit on furniture, or ride mounts).\n\nTARGET STAGING CANVAS:\n- Aspect Ratio: %s\n- Canvas Dimensions: %0.0fx%0.0f (width x height)\n- 2D Fallback Coordinate System: x in [0, %0.0f], y in [0, %0.0f].\n\nEnsure 'sceneVersion' is 2, 'aspectRatio' is '%s', 'canvasWidth' is %0.0f, and 'canvasHeight' is %0.0f. Return ONLY the JSON object.",
 		targetAspectRatio, canvasWidth, canvasHeight, canvasWidth, canvasHeight, targetAspectRatio, canvasWidth, canvasHeight)
 	if strings.TrimSpace(userHint) != "" {
 		userPrompt += "\nAdditional user directives / hints:\n" + strings.TrimSpace(userHint)
@@ -2987,21 +3034,28 @@ func (s *CatalogService) ImageToScene(ctx context.Context, imageSource, userHint
 		return cleaned, nil, fmt.Errorf("failed to parse generated scene JSON: %w", err)
 	}
 
-	// Validate, normalize into the unified Scene Director schema, and sanitize defaults
+	// Validate, normalize into the unified 3D Scene Director schema, and sanitize defaults
+	scene.SceneVersion = 2
 	scene.AspectRatio = targetAspectRatio
 	scene.CanvasWidth = canvasWidth
 	scene.CanvasHeight = canvasHeight
 	if scene.Perspective == "" {
 		scene.Perspective = "front"
 	}
+	if scene.Camera3D != nil {
+		sanitizeCamera3D(scene.Camera3D)
+	}
 	if scene.Elements == nil {
 		scene.Elements = []SceneElementDTO{}
 	}
+	validIDs := make(map[string]bool, len(scene.Elements))
 	for i := range scene.Elements {
 		el := normalizeSceneElement(scene.Elements[i])
 		if el.ID == "" {
 			el.ID = fmt.Sprintf("el_%d_%d", time.Now().UnixNano(), i)
 		}
+		validIDs[el.ID] = true
+		sanitizeElement3D(&el)
 		if el.Type == "character" || el.Type == "silhouette" {
 			isQuad := el.Subtype == "quadruped" || el.SkeletonType == "quadruped"
 			if el.Width <= 0 {
@@ -3022,10 +3076,18 @@ func (s *CatalogService) ImageToScene(ctx context.Context, imageSource, userHint
 				el.Scale = 1.0
 			}
 			if el.Facing == "" {
-				el.Facing = "front"
+				if el.Pos3D != nil && el.Rot3D != nil {
+					el.Facing = resolveCameraRelativeFacing3D(el, scene.Camera3D)
+				} else {
+					el.Facing = "front"
+				}
 			}
-			if !isQuad && el.PoseName == "" {
-				el.PoseName = "Standing Idle"
+			if el.PoseName == "" {
+				if isQuad {
+					el.PoseName = "Quadruped: Standing Alert"
+				} else {
+					el.PoseName = "Standing Idle"
+				}
 			}
 		}
 		if el.Type == "character" || el.Type == "silhouette" || (el.Type == "prop" && !isFeatureMarkerElement(el)) {
@@ -3040,10 +3102,102 @@ func (s *CatalogService) ImageToScene(ctx context.Context, imageSource, userHint
 		scene.Elements[i] = el
 	}
 
+	if len(scene.Interactions) > 0 {
+		cleanInts := make([]SceneInteractionDTO, 0, len(scene.Interactions))
+		for i, att := range scene.Interactions {
+			if att.SourceID == "" || att.TargetID == "" || att.SourceID == att.TargetID {
+				continue
+			}
+			if !validIDs[att.SourceID] || !validIDs[att.TargetID] {
+				continue
+			}
+			if att.ID == "" {
+				att.ID = fmt.Sprintf("att_%d_%d", time.Now().UnixNano(), i)
+			}
+			if att.Kind == "" {
+				switch strings.ToLower(strings.TrimSpace(att.SourcePart)) {
+				case "hips", "torso", "body", "back":
+					att.Kind = "mount"
+				default:
+					att.Kind = "limb"
+				}
+			}
+			if strings.TrimSpace(att.TargetSpot) == "" {
+				att.TargetSpot = "center"
+			}
+			cleanInts = append(cleanInts, att)
+		}
+		scene.Interactions = cleanInts
+	}
+
 	reencoded, err := json.Marshal(scene)
 	if err != nil {
 		return cleaned, &scene, nil
 	}
 
 	return string(reencoded), &scene, nil
+}
+
+func sanitizeCamera3D(cam *Camera3DDTO) {
+	if cam == nil {
+		return
+	}
+	if cam.FocalLengthMm <= 0 {
+		cam.FocalLengthMm = 35
+	} else if cam.FocalLengthMm < 14 {
+		cam.FocalLengthMm = 14
+	} else if cam.FocalLengthMm > 200 {
+		cam.FocalLengthMm = 200
+	}
+	if cam.FOV <= 0 || cam.FOV > 130 {
+		cam.FOV = math.Round(2*math.Atan(12.0/cam.FocalLengthMm)*(180.0/math.Pi)*10) / 10
+	}
+	if cam.RollDeg < -45 {
+		cam.RollDeg = -45
+	} else if cam.RollDeg > 45 {
+		cam.RollDeg = 45
+	}
+	if cam.Position == nil {
+		cam.Position = &Vec3DTO{X: 0, Y: 1.45, Z: 4.4}
+	}
+	if cam.Target == nil {
+		cam.Target = &Vec3DTO{X: 0, Y: 0.92, Z: 0}
+	}
+	outOfBounds := math.Abs(cam.Position.X) > 50 || math.Abs(cam.Position.Y) > 50 || math.Abs(cam.Position.Z) > 50 ||
+		math.Abs(cam.Target.X) > 50 || math.Abs(cam.Target.Y) > 50 || math.Abs(cam.Target.Z) > 50
+	dx := cam.Position.X - cam.Target.X
+	dy := cam.Position.Y - cam.Target.Y
+	dz := cam.Position.Z - cam.Target.Z
+	dist := math.Sqrt(dx*dx + dy*dy + dz*dz)
+	if outOfBounds || dist < 0.5 {
+		cam.Position = &Vec3DTO{X: 0, Y: 1.45, Z: 4.4}
+		cam.Target = &Vec3DTO{X: 0, Y: 0.92, Z: 0}
+	}
+}
+
+func sanitizeElement3D(el *SceneElementDTO) {
+	if el == nil {
+		return
+	}
+	if el.Pos3D != nil {
+		// Discard pixel-scale garbage so frontend compat.js hydrates cleanly from x/y/cameraDistance.
+		if math.Abs(el.Pos3D.X) > 20 || math.Abs(el.Pos3D.Z) > 20 || math.Abs(el.Pos3D.Y) > 15 {
+			el.Pos3D = nil
+		}
+	}
+	if el.Rot3D != nil {
+		// Convert accidental degree outputs into radians.
+		if math.Abs(el.Rot3D.X) > 6.5 || math.Abs(el.Rot3D.Y) > 6.5 || math.Abs(el.Rot3D.Z) > 6.5 {
+			el.Rot3D.X = el.Rot3D.X * math.Pi / 180.0
+			el.Rot3D.Y = el.Rot3D.Y * math.Pi / 180.0
+			el.Rot3D.Z = el.Rot3D.Z * math.Pi / 180.0
+		}
+	}
+	if el.Scale3D != nil {
+		if el.Scale3D.X <= 0.1 || el.Scale3D.X > 6.0 ||
+			el.Scale3D.Y <= 0.1 || el.Scale3D.Y > 6.0 ||
+			el.Scale3D.Z <= 0.1 || el.Scale3D.Z > 6.0 {
+			el.Scale3D = &Vec3DTO{X: 1, Y: 1, Z: 1}
+		}
+	}
 }

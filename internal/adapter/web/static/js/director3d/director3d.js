@@ -2116,25 +2116,66 @@ function initDirector3D() {
     if (img) img.src = dataUrl;
     document.getElementById('i2sPlaceholder').style.display = 'none';
     document.getElementById('i2sPreviewContainer').style.display = 'flex';
+    const status = document.getElementById('i2sStatusText');
+    if (status) status.textContent = '';
     if (i2sConfirm) i2sConfirm.disabled = !dataUrl;
   };
+  const loadI2SFile = (file) => {
+    if (!file || !file.type || !file.type.startsWith('image/')) return;
+    const reader = new FileReader();
+    reader.onload = () => setI2SImage(String(reader.result));
+    reader.readAsDataURL(file);
+  };
+  const i2sDropzone = document.getElementById('i2sDropzone');
   document.getElementById('btnImageToScene')?.addEventListener('click', () => {
+    const status = document.getElementById('i2sStatusText');
+    if (status) status.textContent = '';
     if (i2sModal) i2sModal.style.display = 'flex';
   });
-  document.getElementById('i2sDropzone')?.addEventListener('click', () => i2sInput?.click());
+  i2sDropzone?.addEventListener('click', () => i2sInput?.click());
+  i2sDropzone?.addEventListener('dragover', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    i2sDropzone.style.borderColor = 'var(--accent-primary)';
+  });
+  i2sDropzone?.addEventListener('dragleave', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    i2sDropzone.style.borderColor = 'var(--border-strong)';
+  });
+  i2sDropzone?.addEventListener('drop', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    i2sDropzone.style.borderColor = 'var(--border-strong)';
+    const file = e.dataTransfer?.files?.[0];
+    if (file) loadI2SFile(file);
+  });
+  window.addEventListener('paste', (e) => {
+    if (!i2sModal || i2sModal.style.display !== 'flex') return;
+    const items = e.clipboardData?.items;
+    if (!items) return;
+    for (let i = 0; i < items.length; i += 1) {
+      if (items[i].type && items[i].type.startsWith('image/')) {
+        const blob = items[i].getAsFile();
+        if (blob) {
+          e.preventDefault();
+          loadI2SFile(blob);
+          break;
+        }
+      }
+    }
+  });
   document.getElementById('i2sClearBtn')?.addEventListener('click', (e) => {
     e.stopPropagation();
     i2sImageData = '';
+    if (i2sInput) i2sInput.value = '';
     document.getElementById('i2sPlaceholder').style.display = 'block';
     document.getElementById('i2sPreviewContainer').style.display = 'none';
     if (i2sConfirm) i2sConfirm.disabled = true;
   });
   i2sInput?.addEventListener('change', (e) => {
     const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => setI2SImage(String(reader.result));
-    reader.readAsDataURL(file);
+    if (file) loadI2SFile(file);
   });
   i2sConfirm?.addEventListener('click', async () => {
     if (!i2sImageData) return;
@@ -2153,9 +2194,9 @@ function initDirector3D() {
           provider_id: document.getElementById('i2sProviderSelect')?.value || '',
           model: document.getElementById('i2sModelSelect')?.value || '',
           think_level: document.getElementById('i2sThinkSelect')?.value || '',
-          aspect_ratio: state.aspectRatio,
-          canvas_width: state.width,
-          canvas_height: state.height,
+          aspect_ratio: '',
+          canvas_width: 0,
+          canvas_height: 0,
         }),
       });
       const data = await res.json();
@@ -2401,6 +2442,10 @@ function initDirector3D() {
 
     engine.interactions = state.interactions;
     engine.syncElements(state.elements);
+    if (state.interactions.length > 0) {
+      engine.setInteractions(state.interactions);
+    }
+    engine.updateAllGazeTargets();
     if (hydrated.camera3d) {
       engine.restoreCamera3D(hydrated.camera3d);
       const lensSel = document.getElementById('camLensSelect');

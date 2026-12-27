@@ -3,6 +3,7 @@ package usecase
 import (
 	"context"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -1435,12 +1436,129 @@ func TestSceneDirectorOverhaulManifestAndNormalization(t *testing.T) {
 			t.Errorf("unexpected prop element: %+v", pr)
 		}
 
-		for _, promptToken := range []string{`"person"`, `"quadruped"`, `"vehicle"`, `"architecture"`, `"furniture"`, `"nature"`, `"object"`, `specificType`, `depthPlane`, `cameraDistance`} {
+		for _, promptToken := range []string{
+			`"person"`, `"quadruped"`, `"vehicle"`, `"architecture"`, `"furniture"`, `"nature"`, `"object"`,
+			`specificType`, `depthPlane`, `cameraDistance`,
+			`sceneVersion`, `camera3d`, `pos3d`, `rot3d`, `lookingAtId`, `interactions`,
+			`back_three_quarter_left`, `Quadruped: Standing Alert`, `Superhero Flight`, `Standing Embrace (Hug)`,
+		} {
 			if !strings.Contains(ImageToSceneSystemPrompt, promptToken) {
 				t.Errorf("expected ImageToSceneSystemPrompt to document %s", promptToken)
 			}
 		}
 	})
+}
+
+func TestImageToScene3DSanitization(t *testing.T) {
+	ctx := context.Background()
+	tmpDir := t.TempDir()
+	db, err := sqlite.Open(ctx, filepath.Join(tmpDir, "test_i2s_3d.db"))
+	if err != nil {
+		t.Fatalf("failed to open sqlite: %v", err)
+	}
+	defer db.Close()
+
+	mockOllama := &mockOllamaProvider{
+		analyzeResponse: `{
+			"aspectRatio": "16:9",
+			"canvasWidth": 1280,
+			"canvasHeight": 720,
+			"camera3d": {
+				"position": {"x": 0, "y": 1.6, "z": 4.2},
+				"target": {"x": 0, "y": 0.9, "z": 0},
+				"focalLengthMm": 300,
+				"rollDeg": 90
+			},
+			"elements": [
+				{
+					"id": "c1",
+					"type": "character",
+					"subtype": "person",
+					"name": "Hero",
+					"x": 400,
+					"y": 400,
+					"pos3d": {"x": -0.6, "y": 0, "z": 0.2},
+					"rot3d": {"x": 0, "y": 90, "z": 0},
+					"scale3d": {"x": 10, "y": 1, "z": 1}
+				},
+				{
+					"id": "c2",
+					"type": "character",
+					"subtype": "person",
+					"name": "PixelLeak",
+					"x": 850,
+					"y": 400,
+					"pos3d": {"x": 640, "y": 0, "z": 0},
+					"rot3d": {"x": 0, "y": -1.57, "z": 0}
+				},
+				{
+					"id": "q1",
+					"type": "character",
+					"subtype": "quadruped",
+					"species": "horse",
+					"name": "Steed",
+					"x": 600,
+					"y": 420
+				}
+			],
+			"interactions": [
+				{"sourceId": "c1", "sourcePart": "hips", "targetId": "q1", "targetPart": "back"},
+				{"sourceId": "c1", "sourcePart": "r_hand", "targetId": "c2", "targetPart": "l_hand"},
+				{"sourceId": "c1", "sourcePart": "r_hand", "targetId": "missing", "targetPart": "head"},
+				{"sourceId": "c1", "sourcePart": "r_hand", "targetId": "c1", "targetPart": "head"}
+			]
+		}`,
+	}
+	catalogSvc := NewCatalogService(tmpDir, sqlite.NewRepository(db), mockOllama)
+	dummyImage := "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+
+	_, scene, err := catalogSvc.ImageToScene(ctx, dummyImage, "", "16:9", 1280, 720, domain.PromptExecutionOverride{})
+	if err != nil {
+		t.Fatalf("ImageToScene failed: %v", err)
+	}
+	if scene.SceneVersion != 2 {
+		t.Errorf("expected sceneVersion=2, got %d", scene.SceneVersion)
+	}
+	if scene.Camera3D == nil {
+		t.Fatalf("expected camera3d to be preserved")
+	}
+	if scene.Camera3D.FocalLengthMm != 200 {
+		t.Errorf("expected clamped focalLengthMm=200, got %v", scene.Camera3D.FocalLengthMm)
+	}
+	if scene.Camera3D.FOV <= 0 || scene.Camera3D.FOV > 130 {
+		t.Errorf("expected derived valid FOV, got %v", scene.Camera3D.FOV)
+	}
+	if scene.Camera3D.RollDeg != 45 {
+		t.Errorf("expected clamped rollDeg=45, got %v", scene.Camera3D.RollDeg)
+	}
+
+	c1 := scene.Elements[0]
+	if c1.Rot3D == nil || math.Abs(c1.Rot3D.Y-math.Pi/2) > 0.02 {
+		t.Errorf("expected degree rot3d.y=90 converted to ~1.5708 rad, got %+v", c1.Rot3D)
+	}
+	if c1.Scale3D == nil || c1.Scale3D.X != 1 {
+		t.Errorf("expected invalid scale3d reset to 1, got %+v", c1.Scale3D)
+	}
+
+	c2 := scene.Elements[1]
+	if c2.Pos3D != nil {
+		t.Errorf("expected pixel-scale pos3d to be cleared to nil, got %+v", c2.Pos3D)
+	}
+
+	q1 := scene.Elements[2]
+	if q1.PoseName != "Quadruped: Standing Alert" {
+		t.Errorf("expected quadruped default poseName, got %q", q1.PoseName)
+	}
+
+	if len(scene.Interactions) != 2 {
+		t.Fatalf("expected 2 valid interactions after filtering, got %d: %+v", len(scene.Interactions), scene.Interactions)
+	}
+	if scene.Interactions[0].Kind != "mount" || scene.Interactions[0].TargetSpot != "center" {
+		t.Errorf("expected mount kind and default center spot, got %+v", scene.Interactions[0])
+	}
+	if scene.Interactions[1].Kind != "limb" {
+		t.Errorf("expected limb kind, got %+v", scene.Interactions[1])
+	}
 }
 
 func TestKnowledgeSnippetCRUDAndPromptInjection(t *testing.T) {
