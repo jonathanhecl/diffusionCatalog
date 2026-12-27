@@ -15,6 +15,8 @@ import {
   posePresetToPose3D,
   mirrorPose3D,
   clampJointEuler,
+  normalizePoseCategory,
+  createPose3DThumbnailSVG,
 } from './poses3d.js';
 import { hydrateSceneTo3D, serializeScene3D } from './compat.js';
 import {
@@ -228,7 +230,7 @@ function initDirector3D() {
     const el = getSelectedElement();
     if (!el || el.type !== 'character') {
       notify('Select a character first to apply a pose.', 'info');
-      return;
+      return false;
     }
     const isQuad = el.skeletonType === 'quadruped';
     const builtInDict = isQuad ? QUADRUPED_POSES_3D : BIPED_POSES_3D;
@@ -257,7 +259,8 @@ function initDirector3D() {
     const node = engine.nodeMap.get(el.id);
     if (node) {
       node.applyPose3D(pose3d);
-      if (!poseName.toLowerCase().includes('hang')) node.snapToFloor?.();
+      const isAirborne = (pose3d?._hipsOffsetY?.y || 0) > 0.05 || poseName.toLowerCase().includes('hang');
+      if (!isAirborne) node.snapToFloor?.();
       node.syncIKHandles?.();
       node.repositionBubble?.();
     }
@@ -269,6 +272,7 @@ function initDirector3D() {
     syncJointSlidersFromRig();
     syncHeadEyeSlidersFromRig();
     updateManifestPreview();
+    return true;
   }
 
   function populatePoseDropdownAndShelves() {
@@ -326,6 +330,21 @@ function initDirector3D() {
           .replace('Boxing Guard (Defense)', 'Boxing')
           .replace('Kneeling (Both Knees)', 'Kneel 2')
           .replace('Kneeling (One Knee)', 'Kneel 1')
+          .replace('Kneeling on Heels', 'Kneel Heels')
+          .replace('Sitting: Hugging Knees', 'Hug Knees')
+          .replace('Sitting: Horseback Riding', 'Horseback')
+          .replace('Lying on Side (Reclined)', 'Side Lie')
+          .replace('Lying Prone (Stomach)', 'Prone Lie')
+          .replace('Deep Squat (Gym)', 'Squat')
+          .replace('Soccer Kick', 'Kick')
+          .replace('Standing Embrace (Hug)', 'Hug')
+          .replace('Handshake (Greeting)', 'Handshake')
+          .replace('Waving Hello', 'Wave')
+          .replace('Superhero Flight', 'Flight')
+          .replace('Mid-Air Jump / Leap', 'Air Leap')
+          .replace('Floating / Levitating', 'Levitate')
+          .replace('Hero Landing', 'Hero Land')
+          .replace('Combat Stance', 'Combat')
           .replace('Crawling / All Fours', 'Crawl')
           .replace('High Kick (Martial Arts)', 'High Kick')
           .replace('Hanging / Suspended', 'Hang')
@@ -923,7 +942,31 @@ function initDirector3D() {
   });
 
   // Keyboard shortcuts
+  function hasOpenDirectorModal() {
+    return Array.from(document.querySelectorAll('.director-modal')).some(
+      (m) => m.style.display !== '' && m.style.display !== 'none'
+    );
+  }
+
+  function closeDirectorModal(modal) {
+    if (modal) modal.style.display = 'none';
+  }
+
+  function closeAllDirectorModals() {
+    document.querySelectorAll('.director-modal').forEach((m) => {
+      if (m.style.display !== '' && m.style.display !== 'none') {
+        m.style.display = 'none';
+      }
+    });
+  }
+
   window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && hasOpenDirectorModal()) {
+      e.preventDefault();
+      closeAllDirectorModals();
+      return;
+    }
+    if (hasOpenDirectorModal()) return;
     if (isTypingInInput(e.target)) return;
     const k = e.key.toLowerCase();
     if (k === 'w') {
@@ -1823,6 +1866,11 @@ function initDirector3D() {
     if (res.ok) {
       customPosesCache.push({ name, category, pose_json: poseJson });
       populatePoseDropdownAndShelves();
+      const galleryModal = document.getElementById('poseGalleryModal');
+      if (galleryModal && galleryModal.style.display === 'flex') {
+        const activeCat = document.querySelector('.pose-cat-btn.active')?.getAttribute('data-cat') || 'all';
+        renderPoseGallery(activeCat, document.getElementById('poseGallerySearch')?.value || '');
+      }
       document.getElementById('poseSaveModal').style.display = 'none';
       document.getElementById('poseSaveName').value = '';
       notify(`Pose "${name}" saved!`, 'success');
@@ -1830,46 +1878,205 @@ function initDirector3D() {
   });
 
   // --- Visual Pose Gallery Modal ---
+  function getPoseGalleryEntries() {
+    const entries = [];
+    Object.entries(BIPED_POSES_3D).forEach(([name, def]) => {
+      entries.push({
+        name,
+        label: name,
+        cat: normalizePoseCategory(def.category, false),
+        pose3d: def,
+        isQuad: false,
+        custom: false,
+      });
+    });
+    Object.entries(QUADRUPED_POSES_3D).forEach(([name, def]) => {
+      entries.push({
+        name,
+        label: name.replace('Quadruped: ', ''),
+        cat: 'quadruped',
+        pose3d: def,
+        isQuad: true,
+        custom: false,
+      });
+    });
+    customPosesCache.forEach((p) => {
+      let parsed = null;
+      try {
+        parsed = JSON.parse(p.pose_json);
+      } catch (_) {
+        parsed = null;
+      }
+      if (!parsed || !isValidPose3D(parsed)) return;
+      const isQuad = String(p.category || '').toLowerCase().includes('quad');
+      entries.push({
+        name: p.name,
+        label: p.name,
+        cat: normalizePoseCategory(p.category || 'custom', isQuad),
+        pose3d: parsed,
+        isQuad,
+        custom: true,
+      });
+    });
+    return entries;
+  }
+
+  function updatePoseGalleryCounts(entries) {
+    const counts = {
+      all: entries.length,
+      standing: 0,
+      kneeling: 0,
+      sitting: 0,
+      lying: 0,
+      sports: 0,
+      couple: 0,
+      aerial: 0,
+      action: 0,
+      quadruped: 0,
+      custom: 0,
+    };
+    entries.forEach((item) => {
+      if (Object.prototype.hasOwnProperty.call(counts, item.cat)) {
+        counts[item.cat] += 1;
+      }
+    });
+    Object.entries(counts).forEach(([cat, val]) => {
+      const span = document.getElementById(`pose-count-${cat}`);
+      if (span) span.textContent = String(val);
+    });
+    const customBtn = document.getElementById('poseCatCustomBtn');
+    if (customBtn) customBtn.style.display = counts.custom > 0 ? '' : 'none';
+  }
+
   function renderPoseGallery(filterCat = 'all', query = '') {
     const grid = document.getElementById('poseGalleryGrid');
     if (!grid) return;
     grid.innerHTML = '';
-    const q = query.trim().toLowerCase();
-    const entries = [
-      ...Object.entries(BIPED_POSES_3D).map(([name, def]) => ({ name, cat: (def.category || 'standing').toLowerCase(), isQuad: false })),
-      ...Object.entries(QUADRUPED_POSES_3D).map(([name]) => ({ name, cat: 'quadruped', isQuad: true })),
-      ...customPosesCache.map((p) => ({ name: p.name, cat: (p.category || 'custom').toLowerCase(), isQuad: false, custom: true })),
-    ];
 
-    const cntAll = document.getElementById('pose-count-all');
-    if (cntAll) cntAll.textContent = String(entries.length);
-    const cntQuad = document.getElementById('pose-count-quadruped');
-    if (cntQuad) cntQuad.textContent = String(Object.keys(QUADRUPED_POSES_3D).length);
+    const entries = getPoseGalleryEntries();
+    updatePoseGalleryCounts(entries);
 
+    const normalizedCat = String(filterCat || 'all').toLowerCase().trim();
+    const q = String(query || '').trim().toLowerCase();
+    const selectedEl = getSelectedElement();
+    const currentPoseName = selectedEl?.type === 'character' ? selectedEl.poseName : '';
+
+    let rendered = 0;
     entries.forEach((item) => {
-      if (filterCat !== 'all' && !item.cat.includes(filterCat) && !(filterCat === 'standing' && item.cat === 'interaction')) return;
-      if (q && !item.name.toLowerCase().includes(q)) return;
+      if (normalizedCat !== 'all' && item.cat !== normalizedCat) return;
+      if (
+        q &&
+        !item.name.toLowerCase().includes(q) &&
+        !item.label.toLowerCase().includes(q) &&
+        !item.cat.toLowerCase().includes(q)
+      ) {
+        return;
+      }
+      rendered += 1;
 
+      const isCurrent = Boolean(currentPoseName && currentPoseName === item.name);
       const card = document.createElement('button');
       card.type = 'button';
-      card.className = 'btn-ghost';
-      card.style.cssText = 'display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding:12px 8px;min-height:86px;border-radius:8px;text-align:center;';
-      card.innerHTML = `<span style="font-size:22px;">${item.isQuad ? '🐾' : (item.custom ? '⭐' : '🧍')}</span><span style="font-size:10.5px;font-weight:600;line-height:1.25;"></span>`;
-      card.querySelector('span:last-child').textContent = item.name.replace('Quadruped: ', '');
+      card.className = 'pose-gallery-card';
+      card.style.cssText = [
+        'cursor:pointer',
+        `background:${isCurrent ? '#1c1c20' : '#141416'}`,
+        `border:1px solid ${isCurrent ? '#ececef' : '#242428'}`,
+        'border-radius:8px',
+        'padding:8px',
+        'display:flex',
+        'flex-direction:column',
+        'align-items:center',
+        'gap:6px',
+        'text-align:center',
+        'position:relative',
+        'color:var(--text-main)',
+      ].join(';');
+
+      if (isCurrent) {
+        const badge = document.createElement('div');
+        badge.style.cssText = 'position:absolute;top:5px;right:5px;background:#ececef;color:#0b0b0c;font-size:8.5px;font-weight:700;padding:1px 4px;border-radius:3px;z-index:2;';
+        badge.textContent = 'CURRENT';
+        card.appendChild(badge);
+      } else if (item.custom || item.isQuad) {
+        const tag = document.createElement('div');
+        tag.style.cssText = item.isQuad
+          ? 'position:absolute;top:5px;left:5px;font-size:10px;z-index:2;'
+          : 'position:absolute;top:5px;left:5px;font-size:10px;z-index:2;';
+        tag.textContent = item.isQuad ? '🐾' : '⭐';
+        card.appendChild(tag);
+      }
+
+      const thumbWrap = document.createElement('div');
+      thumbWrap.style.cssText = 'width:100%;aspect-ratio:1/1;display:flex;align-items:center;justify-content:center;background:#0d0d0f;border-radius:6px;overflow:hidden;border:1px solid rgba(255,255,255,0.06);';
+      thumbWrap.innerHTML = createPose3DThumbnailSVG(item.pose3d, item.isQuad);
+      card.appendChild(thumbWrap);
+
+      const labelEl = document.createElement('div');
+      labelEl.style.cssText = 'font-size:10.5px;font-weight:600;line-height:1.25;max-width:100%;word-break:break-word;';
+      labelEl.textContent = item.label;
+      card.appendChild(labelEl);
+
       card.addEventListener('click', () => {
-        applyPoseByName(item.name);
+        const sel = getSelectedElement();
+        if (!sel || sel.type !== 'character') {
+          notify('Select a character on the stage first to apply a pose.', 'info');
+          return;
+        }
+        if (item.isQuad && sel.skeletonType !== 'quadruped') {
+          notify('Select a quadruped character to apply quadruped poses.', 'info');
+          return;
+        }
+        if (!item.isQuad && !item.custom && sel.skeletonType === 'quadruped') {
+          notify('Select a biped character to apply biped poses.', 'info');
+          return;
+        }
+        if (!applyPoseByName(item.name)) return;
+
+        const statusEl = document.getElementById('poseGalleryStatus');
+        if (statusEl) {
+          statusEl.textContent = `Pose "${item.label}" applied to ${sel.name || 'Selected Character'}`;
+        }
         if (!document.getElementById('chkKeepGalleryOpen')?.checked) {
-          document.getElementById('poseGalleryModal').style.display = 'none';
+          closeDirectorModal(document.getElementById('poseGalleryModal'));
+        } else {
+          renderPoseGallery(normalizedCat, query);
         }
       });
+
       grid.appendChild(card);
     });
+
+    if (rendered === 0) {
+      const empty = document.createElement('div');
+      empty.style.cssText = 'grid-column:1/-1;text-align:center;padding:40px 16px;color:var(--text-muted);font-size:13px;';
+      empty.textContent = 'No poses found matching your filter.';
+      grid.appendChild(empty);
+    }
   }
 
-  document.getElementById('btnOpenPoseGallery')?.addEventListener('click', () => {
+  function openPoseGallery() {
+    const modal = document.getElementById('poseGalleryModal');
+    if (!modal) return;
+    document.querySelectorAll('.pose-cat-btn').forEach((b) => {
+      b.classList.toggle('active', b.getAttribute('data-cat') === 'all');
+    });
+    const searchInput = document.getElementById('poseGallerySearch');
+    if (searchInput) searchInput.value = '';
+
+    const sel = getSelectedElement();
+    const statusEl = document.getElementById('poseGalleryStatus');
+    if (statusEl) {
+      statusEl.textContent = sel && sel.type === 'character'
+        ? `Applying pose to: ${sel.name || 'Selected Character'}`
+        : 'Select a character on the stage, then click a pose to apply.';
+    }
+
     renderPoseGallery('all', '');
-    document.getElementById('poseGalleryModal').style.display = 'flex';
-  });
+    modal.style.display = 'flex';
+  }
+
+  document.getElementById('btnOpenPoseGallery')?.addEventListener('click', openPoseGallery);
   document.querySelectorAll('.pose-cat-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       document.querySelectorAll('.pose-cat-btn').forEach((b) => b.classList.remove('active'));
@@ -1882,11 +2089,18 @@ function initDirector3D() {
     renderPoseGallery(activeCat, e.target.value);
   });
 
-  // Close buttons for all modals
+  // Close buttons & backdrop clicks for all Director modals
   document.querySelectorAll('.close-modal').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const m = btn.closest('div[style*="position:fixed"]');
-      if (m) m.style.display = 'none';
+    btn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const m = btn.closest('.director-modal, [data-director-modal], #poseGalleryModal, #scenesModal, #poseSaveModal, #imageToSceneModal');
+      closeDirectorModal(m);
+    });
+  });
+  document.querySelectorAll('.director-modal').forEach((modal) => {
+    modal.addEventListener('click', (e) => {
+      if (e.target === modal) closeDirectorModal(modal);
     });
   });
 
@@ -2145,6 +2359,11 @@ function initDirector3D() {
           }
         });
         populatePoseDropdownAndShelves();
+        const galleryModal = document.getElementById('poseGalleryModal');
+        if (galleryModal && galleryModal.style.display === 'flex') {
+          const activeCat = document.querySelector('.pose-cat-btn.active')?.getAttribute('data-cat') || 'all';
+          renderPoseGallery(activeCat, document.getElementById('poseGallerySearch')?.value || '');
+        }
       }
     })
     .catch(() => {});

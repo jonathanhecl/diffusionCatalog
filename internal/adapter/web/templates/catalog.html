@@ -2698,7 +2698,7 @@
       </div>
 
       <!-- Modal: Saved Compositions Drawer -->
-      <div id="scenesModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.8);z-index:9999;backdrop-filter:blur(4px);align-items:center;justify-content:center;">
+      <div id="scenesModal" class="director-modal" data-director-modal="true" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.8);z-index:9999;backdrop-filter:blur(4px);align-items:center;justify-content:center;">
         <div style="background:var(--bg-panel);border:1px solid var(--border-navy);border-radius:10px;width:90%;max-width:850px;max-height:85vh;display:flex;flex-direction:column;box-shadow:0 16px 48px rgba(0,0,0,0.85);overflow:hidden;">
           <div style="padding:14px 20px;border-bottom:1px solid var(--border-navy);display:flex;justify-content:space-between;align-items:center;">
             <div style="display:flex;align-items:center;gap:10px;">
@@ -2742,7 +2742,7 @@
       </div>
 
       <!-- Modal: Image to Scene Reconstructor -->
-      <div id="imageToSceneModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.8);z-index:9999;backdrop-filter:blur(4px);align-items:center;justify-content:center;">
+      <div id="imageToSceneModal" class="director-modal" data-director-modal="true" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.8);z-index:9999;backdrop-filter:blur(4px);align-items:center;justify-content:center;">
         <div style="background:var(--bg-panel);border:1px solid var(--border-navy);border-radius:10px;width:92%;max-width:540px;box-shadow:0 16px 48px rgba(0,0,0,0.85);overflow:hidden;">
           <div style="padding:14px 18px;border-bottom:1px solid var(--border-navy);display:flex;justify-content:space-between;align-items:center;">
             <div style="display:flex;align-items:center;gap:8px;">
@@ -2860,7 +2860,7 @@
       </div>
 
       <!-- Modal: Save Custom Pose Preset -->
-      <div id="poseSaveModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.8);z-index:9999;backdrop-filter:blur(4px);align-items:center;justify-content:center;">
+      <div id="poseSaveModal" class="director-modal" data-director-modal="true" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.8);z-index:9999;backdrop-filter:blur(4px);align-items:center;justify-content:center;">
         <div style="background:var(--bg-panel);border:1px solid var(--border-navy);border-radius:10px;width:90%;max-width:440px;box-shadow:0 16px 48px rgba(0,0,0,0.85);overflow:hidden;">
           <div style="padding:14px 18px;border-bottom:1px solid var(--border-navy);display:flex;justify-content:space-between;align-items:center;">
             <strong style="font-size:14px;color:var(--text-main);">&#128190; Save Pose Preset</strong>
@@ -2876,9 +2876,14 @@
               <label style="font-size:11.5px;color:var(--text-muted);display:block;margin-bottom:4px;">Category:</label>
               <select id="poseSaveCategory" class="director-select" style="width:100%;">
                 <option value="Standing">Standing</option>
+                <option value="Kneeling">Kneeling</option>
                 <option value="Sitting">Sitting</option>
-                <option value="Action">Action / Dynamic</option>
-                <option value="Lying">Lying Down</option>
+                <option value="Lying">Lying</option>
+                <option value="Sports">Sports</option>
+                <option value="Couple">Couple</option>
+                <option value="Aerial">Aerial</option>
+                <option value="Action">Action</option>
+                <option value="Quadruped">Quadruped</option>
                 <option value="Custom">Custom</option>
               </select>
             </div>
@@ -2907,7 +2912,7 @@
           box-shadow: none !important;
         }
       </style>
-      <div id="poseGalleryModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.85);z-index:9999;backdrop-filter:blur(6px);align-items:center;justify-content:center;padding:16px;">
+      <div id="poseGalleryModal" class="director-modal" data-director-modal="true" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.85);z-index:9999;backdrop-filter:blur(6px);align-items:center;justify-content:center;padding:16px;">
         <div style="background:var(--bg-panel);border:1px solid var(--border-navy);border-radius:10px;width:96%;max-width:980px;height:90vh;max-height:820px;display:flex;flex-direction:column;box-shadow:0 24px 60px rgba(0,0,0,0.9);overflow:hidden;">
           
           <!-- Modal Header -->
@@ -2937,6 +2942,7 @@
               <button type="button" class="btn-ghost pose-cat-btn" data-cat="aerial" style="padding:4px 10px;font-size:11px;border-radius:5px;">🕊️ Aerial &amp; Flight (<span id="pose-count-aerial">0</span>)</button>
               <button type="button" class="btn-ghost pose-cat-btn" data-cat="action" style="padding:4px 10px;font-size:11px;border-radius:5px;">⚡ Action (<span id="pose-count-action">0</span>)</button>
               <button type="button" class="btn-ghost pose-cat-btn" data-cat="quadruped" style="padding:4px 10px;font-size:11px;border-radius:5px;border-color:rgba(52,211,153,0.3);color:#34d399;">🐾 Quadrupeds (<span id="pose-count-quadruped">0</span>)</button>
+              <button type="button" id="poseCatCustomBtn" class="btn-ghost pose-cat-btn" data-cat="custom" style="display:none;padding:4px 10px;font-size:11px;border-radius:5px;">⭐ Custom (<span id="pose-count-custom">0</span>)</button>
             </div>
             <div style="position:relative;min-width:200px;">
               <input type="text" id="poseGallerySearch" placeholder="🔍 Filter poses..." 

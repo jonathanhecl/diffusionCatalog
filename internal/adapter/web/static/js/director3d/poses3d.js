@@ -22,7 +22,7 @@ export const BIPED_POSES_3D = {
     },
   },
   'Holding Hand (Left)': {
-    category: 'Interaction',
+    category: 'Couple',
     hipsOffsetY: 0,
     joints: {
       head: v(0, 0.25, 0),
@@ -33,7 +33,7 @@ export const BIPED_POSES_3D = {
     },
   },
   'Holding Hand (Right)': {
-    category: 'Interaction',
+    category: 'Couple',
     hipsOffsetY: 0,
     joints: {
       head: v(0, -0.25, 0),
@@ -182,7 +182,7 @@ export const BIPED_POSES_3D = {
     },
   },
   'Pointing Forward': {
-    category: 'Interaction',
+    category: 'Couple',
     hipsOffsetY: 0,
     joints: {
       torso: v(0, 0.12, 0),
@@ -194,7 +194,7 @@ export const BIPED_POSES_3D = {
     },
   },
   'Hands Up (Surrender / Cheer)': {
-    category: 'Interaction',
+    category: 'Couple',
     hipsOffsetY: 0,
     joints: {
       torso: v(-0.06, 0, 0),
@@ -205,7 +205,7 @@ export const BIPED_POSES_3D = {
     },
   },
   'Hands on Face (Shock)': {
-    category: 'Interaction',
+    category: 'Couple',
     hipsOffsetY: 0,
     joints: {
       torso: v(-0.08, 0, 0),
@@ -217,7 +217,7 @@ export const BIPED_POSES_3D = {
     },
   },
   'Boxing Guard (Defense)': {
-    category: 'Action',
+    category: 'Sports',
     hipsOffsetY: -0.04,
     joints: {
       torso: v(0.14, 0.25, 0),
@@ -233,7 +233,7 @@ export const BIPED_POSES_3D = {
     },
   },
   'Kneeling (Both Knees)': {
-    category: 'Floor',
+    category: 'Kneeling',
     hipsOffsetY: -0.22,
     joints: {
       l_hip: v(-0.08, 0, 0.04),
@@ -249,7 +249,7 @@ export const BIPED_POSES_3D = {
     },
   },
   'Kneeling (One Knee)': {
-    category: 'Floor',
+    category: 'Kneeling',
     hipsOffsetY: -0.20,
     joints: {
       torso: v(0.12, 0, 0),
@@ -283,7 +283,7 @@ export const BIPED_POSES_3D = {
     },
   },
   'Crawling / All Fours': {
-    category: 'Floor',
+    category: 'Kneeling',
     hipsOffsetY: -0.18,
     joints: {
       hips: v(0, 0, 0),
@@ -300,7 +300,7 @@ export const BIPED_POSES_3D = {
     },
   },
   'Lying Down': {
-    category: 'Floor',
+    category: 'Lying',
     hipsOffsetY: -0.37,
     joints: {
       hips: v(-1.55, 0, 0),
@@ -311,7 +311,7 @@ export const BIPED_POSES_3D = {
     },
   },
   'High Kick (Martial Arts)': {
-    category: 'Action',
+    category: 'Sports',
     hipsOffsetY: 0,
     joints: {
       torso: v(-0.18, -0.35, -0.18),
@@ -327,7 +327,7 @@ export const BIPED_POSES_3D = {
     },
   },
   'Hanging / Suspended': {
-    category: 'Action',
+    category: 'Aerial',
     hipsOffsetY: 0.35,
     joints: {
       l_shoulder: v(-2.95, 0, 0.12),
@@ -351,7 +351,7 @@ export const BIPED_POSES_3D = {
     },
   },
   'Warrior II (Yoga Pose)': {
-    category: 'Action',
+    category: 'Sports',
     hipsOffsetY: -0.09,
     joints: {
       torso: v(0, 0, 0),
@@ -365,7 +365,7 @@ export const BIPED_POSES_3D = {
     },
   },
   'Defeated (Collapsed)': {
-    category: 'Floor',
+    category: 'Lying',
     hipsOffsetY: -0.30,
     joints: {
       torso: v(0.85, 0, 0.12),
@@ -404,6 +404,230 @@ export const BIPED_POSES_3D = {
       l_elbow: v(-0.75, 0, 0),
       r_shoulder: v(-0.55, 0, -0.15),
       r_elbow: v(-0.75, 0, 0),
+    },
+  },
+  'Kneeling on Heels': {
+    category: 'Kneeling',
+    hipsOffsetY: -0.32,
+    joints: {
+      torso: v(-0.04, 0, 0),
+      head: v(0.04, 0, 0),
+      l_shoulder: v(-0.28, 0, 0.12),
+      l_elbow: v(-0.48, -0.35, 0),
+      r_shoulder: v(-0.28, 0, -0.12),
+      r_elbow: v(-0.48, 0.35, 0),
+      l_hip: v(-0.52, 0, 0.08),
+      l_knee: v(2.35, 0, 0),
+      l_ankle: v(0.75, 0, 0),
+      r_hip: v(-0.52, 0, -0.08),
+      r_knee: v(2.35, 0, 0),
+      r_ankle: v(0.75, 0, 0),
+    },
+  },
+  'Sitting: Hugging Knees': {
+    category: 'Sitting',
+    hipsOffsetY: -0.38,
+    joints: {
+      torso: v(0.18, 0, 0),
+      head: v(0.16, 0, 0),
+      l_shoulder: v(-1.12, -0.22, 0.24),
+      l_elbow: v(-1.15, -0.58, 0.18),
+      r_shoulder: v(-1.12, 0.22, -0.24),
+      r_elbow: v(-1.15, 0.58, -0.18),
+      l_hip: v(-1.95, 0, 0.08),
+      l_knee: v(2.25, 0, 0),
+      l_ankle: v(-0.25, 0, 0),
+      r_hip: v(-1.95, 0, -0.08),
+      r_knee: v(2.25, 0, 0),
+      r_ankle: v(-0.25, 0, 0),
+    },
+  },
+  'Lying on Side (Reclined)': {
+    category: 'Lying',
+    hipsOffsetY: -0.36,
+    joints: {
+      hips: v(0, 0, 1.48),
+      torso: v(0, 0, -0.18),
+      head: v(0, -0.15, -0.28),
+      l_shoulder: v(-0.35, 0, 0.22),
+      l_elbow: v(-0.95, 0, 0),
+      r_shoulder: v(-0.85, 0, -0.35),
+      r_elbow: v(-1.85, 0, 0),
+      l_hip: v(-0.28, 0, 0.05),
+      l_knee: v(0.65, 0, 0),
+      r_hip: v(-0.08, 0, -0.04),
+      r_knee: v(0.28, 0, 0),
+    },
+  },
+  'Lying Prone (Stomach)': {
+    category: 'Lying',
+    hipsOffsetY: -0.37,
+    joints: {
+      hips: v(1.52, 0, 0),
+      torso: v(-0.38, 0, 0),
+      head: v(-0.48, 0, 0),
+      l_shoulder: v(-1.25, 0, 0.24),
+      l_elbow: v(-1.10, -0.45, 0),
+      r_shoulder: v(-1.25, 0, -0.24),
+      r_elbow: v(-1.10, 0.45, 0),
+      l_hip: v(0.08, 0, 0.08),
+      l_knee: v(0.65, 0, 0),
+      r_hip: v(0.08, 0, -0.08),
+      r_knee: v(0.92, 0, 0),
+    },
+  },
+  'Deep Squat (Gym)': {
+    category: 'Sports',
+    hipsOffsetY: -0.24,
+    joints: {
+      torso: v(0.32, 0, 0),
+      head: v(-0.24, 0, 0),
+      l_shoulder: v(-1.35, 0, 0.14),
+      l_elbow: v(-0.25, 0, 0),
+      r_shoulder: v(-1.35, 0, -0.14),
+      r_elbow: v(-0.25, 0, 0),
+      l_hip: v(-1.45, 0.18, 0.26),
+      l_knee: v(1.95, 0, 0),
+      l_ankle: v(-0.48, 0, 0),
+      r_hip: v(-1.45, -0.18, -0.26),
+      r_knee: v(1.95, 0, 0),
+      r_ankle: v(-0.48, 0, 0),
+    },
+  },
+  'Soccer Kick': {
+    category: 'Sports',
+    hipsOffsetY: -0.02,
+    joints: {
+      torso: v(-0.14, 0.24, -0.10),
+      head: v(0.10, -0.18, 0),
+      l_shoulder: v(-0.68, 0, 0.36),
+      l_elbow: v(-0.55, 0, 0),
+      r_shoulder: v(0.55, 0, -0.32),
+      r_elbow: v(-0.62, 0, 0),
+      l_hip: v(0.18, 0, 0.08),
+      l_knee: v(0.14, 0, 0),
+      r_hip: v(-1.15, 0, -0.06),
+      r_knee: v(0.35, 0, 0),
+      r_ankle: v(0.38, 0, 0),
+    },
+  },
+  'Standing Embrace (Hug)': {
+    category: 'Couple',
+    hipsOffsetY: 0,
+    joints: {
+      torso: v(0.12, 0, 0),
+      head: v(0.06, 0.18, 0.10),
+      l_shoulder: v(-1.28, -0.32, 0.42),
+      l_elbow: v(-0.92, -0.45, 0),
+      r_shoulder: v(-1.18, 0.32, -0.42),
+      r_elbow: v(-0.98, 0.45, 0),
+      l_hip: v(0, 0, 0.05),
+      r_hip: v(0, 0, -0.05),
+    },
+  },
+  'Handshake (Greeting)': {
+    category: 'Couple',
+    hipsOffsetY: 0,
+    joints: {
+      torso: v(0.04, -0.08, 0),
+      head: v(0, 0.08, 0),
+      l_shoulder: v(0.04, 0, 0.06),
+      l_elbow: v(-0.14, 0, 0),
+      r_shoulder: v(-0.78, -0.08, -0.08),
+      r_elbow: v(-0.42, 0, 0),
+    },
+  },
+  'Waving Hello': {
+    category: 'Couple',
+    hipsOffsetY: 0,
+    joints: {
+      torso: v(-0.03, 0, -0.05),
+      head: v(-0.04, -0.10, 0.06),
+      l_shoulder: v(0.04, 0, 0.08),
+      l_elbow: v(-0.16, 0, 0),
+      r_shoulder: v(-2.55, 0, -0.45),
+      r_elbow: v(-0.55, 0, -0.22),
+    },
+  },
+  'Superhero Flight': {
+    category: 'Aerial',
+    hipsOffsetY: 0.35,
+    joints: {
+      hips: v(1.35, 0, 0),
+      torso: v(-0.25, 0, 0),
+      head: v(-0.65, 0, 0),
+      l_shoulder: v(0.28, 0, 0.16),
+      l_elbow: v(-0.32, 0, 0),
+      r_shoulder: v(-2.85, 0, -0.08),
+      r_elbow: v(-0.08, 0, 0),
+      l_hip: v(-0.18, 0, 0.08),
+      l_knee: v(0.95, 0, 0),
+      r_hip: v(0.08, 0, -0.06),
+      r_knee: v(0.10, 0, 0),
+    },
+  },
+  'Mid-Air Jump / Leap': {
+    category: 'Aerial',
+    hipsOffsetY: 0.30,
+    joints: {
+      torso: v(-0.10, 0.12, 0),
+      head: v(-0.14, -0.08, 0),
+      l_shoulder: v(-2.35, 0, 0.34),
+      l_elbow: v(-0.38, 0, 0),
+      r_shoulder: v(-1.95, 0, -0.42),
+      r_elbow: v(-0.65, 0, 0),
+      l_hip: v(-0.98, 0, 0.12),
+      l_knee: v(1.15, 0, 0),
+      r_hip: v(0.68, 0, -0.10),
+      r_knee: v(0.62, 0, 0),
+    },
+  },
+  'Floating / Levitating': {
+    category: 'Aerial',
+    hipsOffsetY: 0.32,
+    joints: {
+      torso: v(-0.18, 0, 0),
+      head: v(-0.14, 0, 0),
+      l_shoulder: v(-0.15, 0, 0.52),
+      l_elbow: v(-0.36, 0, 0),
+      r_shoulder: v(-0.15, 0, -0.52),
+      r_elbow: v(-0.36, 0, 0),
+      l_hip: v(0.08, 0, 0.12),
+      l_knee: v(0.45, 0, 0),
+      r_hip: v(-0.18, 0, -0.12),
+      r_knee: v(0.72, 0, 0),
+    },
+  },
+  'Hero Landing': {
+    category: 'Action',
+    hipsOffsetY: -0.24,
+    joints: {
+      torso: v(0.62, 0.16, 0),
+      head: v(-0.42, -0.12, 0),
+      l_shoulder: v(0.42, 0, 0.42),
+      l_elbow: v(-0.78, 0, 0),
+      r_shoulder: v(-0.88, 0, -0.10),
+      r_elbow: v(-0.16, 0, 0),
+      l_hip: v(-1.48, 0.12, 0.22),
+      l_knee: v(1.52, 0, 0),
+      r_hip: v(0.18, 0, -0.14),
+      r_knee: v(1.62, 0, 0),
+    },
+  },
+  'Combat Stance': {
+    category: 'Action',
+    hipsOffsetY: -0.05,
+    joints: {
+      torso: v(0.12, 0.34, 0),
+      head: v(-0.08, -0.32, 0),
+      l_shoulder: v(-0.88, -0.20, 0.18),
+      l_elbow: v(-1.55, -0.25, 0),
+      r_shoulder: v(-0.68, 0.22, -0.22),
+      r_elbow: v(-1.65, 0.25, 0),
+      l_hip: v(-0.48, 0, 0.16),
+      l_knee: v(0.42, 0, 0),
+      r_hip: v(0.44, 0, -0.16),
+      r_knee: v(0.32, 0, 0),
     },
   },
 };
@@ -745,4 +969,243 @@ export function applyHeadAndEyesLookAt(rig, targetWorldPos) {
 // Backwards-compatible alias
 export function applyHeadLookAt(rig, targetWorldPos) {
   return applyHeadAndEyesLookAt(rig, targetWorldPos);
+}
+
+export function normalizePoseCategory(rawCategory, isQuadruped = false) {
+  if (isQuadruped) return 'quadruped';
+  const s = String(rawCategory || '').toLowerCase().trim();
+  if (s.includes('quad')) return 'quadruped';
+  if (s.includes('kneel') || s.includes('crawl')) return 'kneeling';
+  if (s.includes('sit') || s.includes('seat')) return 'sitting';
+  if (s.includes('ly') || s.includes('lie') || s.includes('floor') || s.includes('ground')) return 'lying';
+  if (s.includes('sport') || s.includes('gym') || s.includes('yoga') || s.includes('box')) return 'sports';
+  if (s.includes('couple') || s.includes('social') || s.includes('interac')) return 'couple';
+  if (s.includes('aerial') || s.includes('flight') || s.includes('fly') || s.includes('air')) return 'aerial';
+  if (s.includes('action') || s.includes('combat') || s.includes('run')) return 'action';
+  if (s.includes('stand')) return 'standing';
+  if (s.includes('custom')) return 'custom';
+  return 'standing';
+}
+
+function makeThumbJointMatrix(parentMat, offset, rot) {
+  const m = new THREE.Matrix4();
+  const euler = new THREE.Euler(
+    Number(rot?.x) || 0,
+    Number(rot?.y) || 0,
+    Number(rot?.z) || 0,
+    'XYZ'
+  );
+  m.makeRotationFromEuler(euler);
+  m.setPosition(offset[0], offset[1], offset[2]);
+  return new THREE.Matrix4().multiplyMatrices(parentMat, m);
+}
+
+function transformThumbPoint(mat, local = [0, 0, 0]) {
+  return new THREE.Vector3(local[0], local[1], local[2]).applyMatrix4(mat);
+}
+
+// Pure-math 3D-to-SVG pose preview generator (zero WebGL contexts, zero DOM queries).
+export function createPose3DThumbnailSVG(poseInput, isQuadruped = false) {
+  const isPreset = Boolean(poseInput && typeof poseInput === 'object' && poseInput.joints);
+  const joints = isPreset ? poseInput.joints : (poseInput || {});
+  const hipsOffsetY = isPreset
+    ? (Number(poseInput.hipsOffsetY) || 0)
+    : (Number(poseInput?._hipsOffsetY?.y) || 0);
+  const isAirborne = !isQuadruped && hipsOffsetY > 0.05;
+
+  const bones = [];
+  const points = {};
+  const idMat = new THREE.Matrix4();
+
+  if (isQuadruped) {
+    const bodyL = 0.96;
+    const bodyH = 0.25;
+    const bodyW = 0.28;
+    const legUpper = 0.24;
+    const legLower = 0.22;
+    const neckL = 0.22;
+    const headR = 0.13;
+    const tailL = 0.34;
+    const bodyY = legUpper + legLower + bodyH * 0.42;
+
+    const mBody = makeThumbJointMatrix(idMat, [0, bodyY, 0], joints.body);
+    const mNeck = makeThumbJointMatrix(mBody, [0, bodyH * 0.30, bodyL * 0.42], joints.neck || { x: -0.48, y: 0, z: 0 });
+    const mHead = makeThumbJointMatrix(mNeck, [0, neckL * 0.92, 0.02], joints.head || { x: 0.48, y: 0, z: 0 });
+    const mTail = makeThumbJointMatrix(mBody, [0, bodyH * 0.28, -bodyL * 0.48], joints.tail_base || { x: 0.75, y: 0, z: 0 });
+
+    points.chest = transformThumbPoint(mBody, [0, 0, bodyL * 0.34]);
+    points.pelvis = transformThumbPoint(mBody, [0, 0, -bodyL * 0.34]);
+    points.neck = transformThumbPoint(mNeck, [0, 0, 0]);
+    points.head = transformThumbPoint(mHead, [0, headR * 0.4, 0.04]);
+    points.snout = transformThumbPoint(mHead, [0, headR * 0.25, headR * 1.45]);
+    points.tail_base = transformThumbPoint(mTail, [0, 0, 0]);
+    points.tail_tip = transformThumbPoint(mTail, [0, tailL, 0]);
+
+    const lx = bodyW * 0.34;
+    const fz = bodyL * 0.36;
+    const bz = -bodyL * 0.36;
+    [
+      ['fl', lx, fz, 'fl_shoulder', 'fl_elbow', '#38bdf8', '#0ea5e9'],
+      ['fr', -lx, fz, 'fr_shoulder', 'fr_elbow', '#f59e0b', '#eab308'],
+      ['bl', lx, bz, 'bl_hip', 'bl_knee', '#818cf8', '#6366f1'],
+      ['br', -lx, bz, 'br_hip', 'br_knee', '#34d399', '#10b981'],
+    ].forEach(([prefix, x, z, jUp, jLo, c1, c2]) => {
+      const mUp = makeThumbJointMatrix(mBody, [x, -bodyH * 0.35, z], joints[jUp]);
+      const mLo = makeThumbJointMatrix(mUp, [0, -legUpper, 0], joints[jLo]);
+      points[`${prefix}_up`] = transformThumbPoint(mUp);
+      points[`${prefix}_mid`] = transformThumbPoint(mLo);
+      points[`${prefix}_end`] = transformThumbPoint(mLo, [0, -legLower, 0]);
+      bones.push([`${prefix}_up`, `${prefix}_mid`, c1, 3.6]);
+      bones.push([`${prefix}_mid`, `${prefix}_end`, c2, 3.2]);
+    });
+
+    bones.push(['pelvis', 'chest', '#34d399', 5.2]);
+    bones.push(['chest', 'neck', '#2dd4bf', 4.2]);
+    bones.push(['neck', 'head', '#f472b6', 3.8]);
+    bones.push(['head', 'snout', '#f472b6', 3.0]);
+    bones.push(['pelvis', 'tail_base', '#34d399', 2.8]);
+    bones.push(['tail_base', 'tail_tip', '#6ee7b7', 2.6]);
+  } else {
+    const torsoW = 0.215;
+    const torsoH = 0.275;
+    const neckH = 0.034;
+    const headR = 0.102;
+    const hipSpacing = 0.062;
+    const thighLen = 0.22;
+    const shinLen = 0.203;
+    const upperArmLen = torsoH * 0.54;
+    const forearmLen = torsoH * 0.52;
+    const handH = 0.048;
+
+    const mHips = makeThumbJointMatrix(idMat, [0, 0.455 + hipsOffsetY, 0], joints.hips);
+    const mTorso = makeThumbJointMatrix(mHips, [0, 0.008, 0], joints.torso);
+    const mNeck = makeThumbJointMatrix(mTorso, [0, torsoH - 0.004, 0], joints.neck);
+    const mHead = makeThumbJointMatrix(mNeck, [0, neckH + 0.004, 0], joints.head);
+
+    const mLShoulder = makeThumbJointMatrix(mTorso, [torsoW / 2 + 0.017, torsoH - 0.022, 0], joints.l_shoulder);
+    const mLElbow = makeThumbJointMatrix(mLShoulder, [0, -upperArmLen, 0], joints.l_elbow);
+
+    const mRShoulder = makeThumbJointMatrix(mTorso, [-(torsoW / 2 + 0.017), torsoH - 0.022, 0], joints.r_shoulder);
+    const mRElbow = makeThumbJointMatrix(mRShoulder, [0, -upperArmLen, 0], joints.r_elbow);
+
+    const mLHip = makeThumbJointMatrix(mHips, [hipSpacing, 0.025, 0.01], joints.l_hip);
+    const mLKnee = makeThumbJointMatrix(mLHip, [0, -thighLen, 0], joints.l_knee);
+    const mLAnkle = makeThumbJointMatrix(mLKnee, [0, -shinLen, 0], joints.l_ankle);
+
+    const mRHip = makeThumbJointMatrix(mHips, [-hipSpacing, 0.025, 0.01], joints.r_hip);
+    const mRKnee = makeThumbJointMatrix(mRHip, [0, -thighLen, 0], joints.r_knee);
+    const mRAnkle = makeThumbJointMatrix(mRKnee, [0, -shinLen, 0], joints.r_ankle);
+
+    points.hips = transformThumbPoint(mHips);
+    points.neck = transformThumbPoint(mNeck);
+    points.head = transformThumbPoint(mHead, [0, headR * 0.96, 0]);
+    points.nose = transformThumbPoint(mHead, [0, headR * 0.90, headR * 1.15]);
+
+    points.l_shoulder = transformThumbPoint(mLShoulder);
+    points.l_elbow = transformThumbPoint(mLElbow);
+    points.l_hand = transformThumbPoint(mLElbow, [0, -forearmLen - handH * 0.25, 0]);
+
+    points.r_shoulder = transformThumbPoint(mRShoulder);
+    points.r_elbow = transformThumbPoint(mRElbow);
+    points.r_hand = transformThumbPoint(mRElbow, [0, -forearmLen - handH * 0.25, 0]);
+
+    points.l_hip = transformThumbPoint(mLHip);
+    points.l_knee = transformThumbPoint(mLKnee);
+    points.l_ankle = transformThumbPoint(mLAnkle);
+    points.l_foot = transformThumbPoint(mLAnkle, [0, -0.02, 0.068]);
+
+    points.r_hip = transformThumbPoint(mRHip);
+    points.r_knee = transformThumbPoint(mRKnee);
+    points.r_ankle = transformThumbPoint(mRAnkle);
+    points.r_foot = transformThumbPoint(mRAnkle, [0, -0.02, 0.068]);
+
+    bones.push(['hips', 'neck', '#f43f5e', 4.6]);
+    bones.push(['neck', 'head', '#ec4899', 3.4]);
+    bones.push(['l_shoulder', 'r_shoulder', '#94a3b8', 3.2]);
+    bones.push(['l_hip', 'r_hip', '#64748b', 3.2]);
+
+    bones.push(['l_shoulder', 'l_elbow', '#0ea5e9', 3.8]);
+    bones.push(['l_elbow', 'l_hand', '#38bdf8', 3.4]);
+
+    bones.push(['r_shoulder', 'r_elbow', '#f59e0b', 3.8]);
+    bones.push(['r_elbow', 'r_hand', '#facc15', 3.4]);
+
+    bones.push(['l_hip', 'l_knee', '#6366f1', 4.2]);
+    bones.push(['l_knee', 'l_ankle', '#818cf8', 3.8]);
+    bones.push(['l_ankle', 'l_foot', '#a5b4fc', 2.8]);
+
+    bones.push(['r_hip', 'r_knee', '#10b981', 4.2]);
+    bones.push(['r_knee', 'r_ankle', '#34d399', 3.8]);
+    bones.push(['r_ankle', 'r_foot', '#6ee7b7', 2.8]);
+  }
+
+  // Project with a clean 3/4 view angle so forward/backward limb bends read clearly
+  const yaw = 0.44;
+  const pitch = 0.16;
+  const cosY = Math.cos(yaw);
+  const sinY = Math.sin(yaw);
+  const cosP = Math.cos(pitch);
+  const sinP = Math.sin(pitch);
+
+  const proj = {};
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+
+  Object.entries(points).forEach(([k, pt]) => {
+    const x1 = pt.x * cosY + pt.z * sinY;
+    const z1 = -pt.x * sinY + pt.z * cosY;
+    const y2 = pt.y * cosP - z1 * sinP;
+    const px = Number.isFinite(x1) ? x1 : 0;
+    const py = Number.isFinite(y2) ? -y2 : 0;
+    proj[k] = { x: px, y: py };
+    if (px < minX) minX = px;
+    if (px > maxX) maxX = px;
+    if (py < minY) minY = py;
+    if (py > maxY) maxY = py;
+  });
+
+  const pad = isAirborne ? 15 : 13;
+  const spanX = maxX - minX;
+  const spanY = maxY - minY;
+  const maxSpan = Math.max(spanX, spanY, 0.25);
+  const scale = (100 - pad * 2) / maxSpan;
+  const cx = (minX + maxX) / 2;
+  const cy = (minY + maxY) / 2;
+
+  const toSVG = (k) => {
+    const p = proj[k] || { x: 0, y: 0 };
+    const sx = 50 + (p.x - cx) * scale;
+    const sy = (isAirborne ? 46 : 50) + (p.y - cy) * scale;
+    return [Number.isFinite(sx) ? sx : 50, Number.isFinite(sy) ? sy : 50];
+  };
+
+  let lines = '';
+  bones.forEach(([from, to, color, width]) => {
+    if (!proj[from] || !proj[to]) return;
+    const [x1, y1] = toSVG(from);
+    const [x2, y2] = toSVG(to);
+    lines += `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="${color}" stroke-width="${width}" stroke-linecap="round" />`;
+  });
+
+  const [hx, hy] = toSVG('head');
+  const headRadius = Math.max(4.5, Math.min(8.5, (isQuadruped ? 0.11 : 0.088) * scale));
+  const headFill = isQuadruped ? 'rgba(52,211,153,0.22)' : 'rgba(236,72,153,0.22)';
+  const headStroke = isQuadruped ? '#34d399' : '#ec4899';
+  const headSvg = `<circle cx="${hx.toFixed(1)}" cy="${hy.toFixed(1)}" r="${headRadius.toFixed(1)}" fill="${headFill}" stroke="${headStroke}" stroke-width="2" />`;
+
+  let jointDots = '';
+  const skipDots = new Set(['nose', 'snout', 'l_foot', 'r_foot', 'tail_tip']);
+  Object.keys(proj).forEach((k) => {
+    if (k === 'head' || skipDots.has(k)) return;
+    const [jx, jy] = toSVG(k);
+    jointDots += `<circle cx="${jx.toFixed(1)}" cy="${jy.toFixed(1)}" r="1.8" fill="#f8fafc" />`;
+  });
+
+  const groundSvg = isAirborne
+    ? `<line x1="16" y1="88" x2="84" y2="88" stroke="rgba(148,163,184,0.35)" stroke-width="1.5" stroke-dasharray="4 3" stroke-linecap="round" />`
+    : `<line x1="14" y1="${Math.min(92, (50 + (maxY - cy) * scale + 3)).toFixed(1)}" x2="86" y2="${Math.min(92, (50 + (maxY - cy) * scale + 3)).toFixed(1)}" stroke="rgba(148,163,184,0.24)" stroke-width="1.5" stroke-linecap="round" />`;
+
+  return `<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" style="display:block;width:100%;height:100%;background:#0d0d0f;border-radius:6px;">${groundSvg}${lines}${headSvg}${jointDots}</svg>`;
 }

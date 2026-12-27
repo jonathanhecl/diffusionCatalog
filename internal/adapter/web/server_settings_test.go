@@ -438,6 +438,68 @@ func TestDirectorNewPosesPresetsRendering(t *testing.T) {
 	}
 }
 
+func TestDirectorPoseGalleryAndModalClosing(t *testing.T) {
+	server, _, _, _ := setupTestServer(t)
+	handler := server.Handler()
+
+	reqView := httptest.NewRequest("GET", "/?tab=director", nil)
+	wView := httptest.NewRecorder()
+	handler.ServeHTTP(wView, reqView)
+	if wView.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK on director view, got %d", wView.Code)
+	}
+	body := wView.Body.String()
+
+	modalIDs := []string{
+		"scenesModal",
+		"imageToSceneModal",
+		"poseSaveModal",
+		"poseGalleryModal",
+	}
+	for _, id := range modalIDs {
+		needle := `id="` + id + `" class="director-modal"`
+		if !strings.Contains(body, needle) {
+			t.Errorf("expected modal %q to have class director-modal (missing %q)", id, needle)
+		}
+	}
+
+	categoryCounts := []string{
+		"pose-count-all",
+		"pose-count-standing",
+		"pose-count-kneeling",
+		"pose-count-sitting",
+		"pose-count-lying",
+		"pose-count-sports",
+		"pose-count-couple",
+		"pose-count-aerial",
+		"pose-count-action",
+		"pose-count-quadruped",
+		"pose-count-custom",
+	}
+	for _, spanID := range categoryCounts {
+		needle := `id="` + spanID + `"`
+		if !strings.Contains(body, needle) {
+			t.Errorf("expected pose gallery count span %q in director HTML", spanID)
+		}
+	}
+
+	reqJS := httptest.NewRequest("GET", "/static/js/director3d/director3d.js", nil)
+	wJS := httptest.NewRecorder()
+	handler.ServeHTTP(wJS, reqJS)
+	if wJS.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK for director3d.js, got %d", wJS.Code)
+	}
+	jsBody := wJS.Body.String()
+	if strings.Contains(jsBody, `div[style*="position:fixed"]`) {
+		t.Errorf("director3d.js still contains broken position:fixed substring selector")
+	}
+	for _, token := range []string{"director-modal", "Escape", "createPose3DThumbnailSVG", "normalizePoseCategory"} {
+		if !strings.Contains(jsBody, token) {
+			t.Errorf("expected director3d.js to contain %q", token)
+		}
+	}
+}
+
 func TestKnowledgeBaseSettingsAndTokenBudgetLifecycle(t *testing.T) {
 	server, repo, _, _ := setupTestServer(t)
 	handler := server.Handler()
