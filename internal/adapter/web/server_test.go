@@ -852,6 +852,108 @@ func TestRecentPromptsStudioRendering(t *testing.T) {
 	if !strings.Contains(body, "clearSessionPromptHistory") {
 		t.Errorf("expected clearSessionPromptHistory handler")
 	}
+
+	// Verify Scene Director also renders the shared history panel with the same prompt
+	reqDir := httptest.NewRequest("GET", "/?tab=director", nil)
+	recDir := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(recDir, reqDir)
+	if recDir.Code != http.StatusOK {
+		t.Fatalf("expected HTTP 200 on director tab, got %d", recDir.Code)
+	}
+	dirBody := recDir.Body.String()
+	for _, want := range []string{
+		"Recent Generated Prompts",
+		"clearSessionPromptHistory",
+		"A highly detailed photograph of a cyberpunk street at twilight",
+	} {
+		if !strings.Contains(dirBody, want) {
+			t.Errorf("expected director tab to contain %q", want)
+		}
+	}
+
+	// Verify opening Prompt Studio with an asset_id (Image-to-Prompt) still displays
+	// global prompts generated without that asset_id (text-to-prompt / Scene Director).
+	assetID, err := repo.UpsertAsset(ctx, &domain.MediaAsset{
+		RelPath:   "sample_img.png",
+		FileName:  "sample_img.png",
+		MediaType: domain.MediaTypeImage,
+		RootLabel: "media",
+	})
+	if err != nil {
+		t.Fatalf("failed to seed asset: %v", err)
+	}
+	_, err = repo.SaveGeneratedPrompt(ctx, &domain.GeneratedPrompt{
+		AssetID:           &assetID,
+		TargetProfileSlug: "flux",
+		SceneDirection:    "asset remix hint",
+		OutputPrompt:      "Asset-specific remix prompt output",
+		Provider:          domain.ProviderOllama,
+		ModelName:         "llava:latest",
+		DurationSec:       2.4,
+	})
+	if err != nil {
+		t.Fatalf("failed to save asset prompt: %v", err)
+	}
+
+	reqAssetStudio := httptest.NewRequest("GET", fmt.Sprintf("/?tab=studio&asset_id=%d", assetID), nil)
+	recAssetStudio := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(recAssetStudio, reqAssetStudio)
+	if recAssetStudio.Code != http.StatusOK {
+		t.Fatalf("expected HTTP 200 on studio asset view, got %d", recAssetStudio.Code)
+	}
+	assetStudioBody := recAssetStudio.Body.String()
+	if !strings.Contains(assetStudioBody, "A highly detailed photograph of a cyberpunk street at twilight") {
+		t.Errorf("expected studio asset view to show global non-asset prompt history")
+	}
+	if !strings.Contains(assetStudioBody, "Asset-specific remix prompt output") {
+		t.Errorf("expected studio asset view to show asset prompt history")
+	}
+
+	// Verify GET /api/prompts/history returns both prompts newest-first
+	reqAPI := httptest.NewRequest("GET", "/api/prompts/history?limit=10", nil)
+	recAPI := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(recAPI, reqAPI)
+	if recAPI.Code != http.StatusOK {
+		t.Fatalf("expected HTTP 200 on /api/prompts/history, got %d", recAPI.Code)
+	}
+	var apiItems []struct {
+		AssetID     int64   `json:"asset_id"`
+		Target      string  `json:"target"`
+		Input       string  `json:"input"`
+		Output      string  `json:"output"`
+		Provider    string  `json:"provider"`
+		Model       string  `json:"model"`
+		DurationSec float64 `json:"duration_sec"`
+		CreatedAt   string  `json:"created_at"`
+	}
+	if err := json.Unmarshal(recAPI.Body.Bytes(), &apiItems); err != nil {
+		t.Fatalf("failed to unmarshal /api/prompts/history JSON: %v", err)
+	}
+	if len(apiItems) != 2 {
+		t.Fatalf("expected 2 items in /api/prompts/history, got %d", len(apiItems))
+	}
+	if apiItems[0].Output != "Asset-specific remix prompt output" || apiItems[0].AssetID != assetID {
+		t.Errorf("expected newest item to be asset prompt with asset_id=%d, got %+v", assetID, apiItems[0])
+	}
+	if apiItems[1].Output != "A highly detailed photograph of a cyberpunk street at twilight, reflective puddles" || apiItems[1].AssetID != 0 {
+		t.Errorf("expected second item to be global text prompt with asset_id=0, got %+v", apiItems[1])
+	}
+
+	// Verify clearing returns empty JSON array []
+	reqClear := httptest.NewRequest("POST", "/admin/prompts/clear", strings.NewReader("all=1"))
+	reqClear.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	reqClear.Header.Set("Accept", "application/json")
+	recClear := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(recClear, reqClear)
+	if recClear.Code != http.StatusOK {
+		t.Fatalf("expected HTTP 200 on clear, got %d", recClear.Code)
+	}
+	reqAPIAfter := httptest.NewRequest("GET", "/api/prompts/history", nil)
+	recAPIAfter := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(recAPIAfter, reqAPIAfter)
+	if strings.TrimSpace(recAPIAfter.Body.String()) != "[]" {
+		t.Errorf("expected empty JSON array [] after clear, got %q", recAPIAfter.Body.String())
+	}
 }
 
 func TestAPIAIStatusEndpoint(t *testing.T) {

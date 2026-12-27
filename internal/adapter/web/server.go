@@ -545,6 +545,7 @@ func (s *Server) Handler() http.Handler {
 	// Ollama AI Actions (Image2Prompt & Text2Prompt)
 	mux.HandleFunc("POST /admin/ollama/image2prompt", s.handleImage2Prompt)
 	mux.HandleFunc("POST /admin/ollama/text2prompt", s.handleText2Prompt)
+	mux.HandleFunc("GET /api/prompts/history", s.handleListPromptHistory)
 	mux.HandleFunc("POST /admin/prompts/clear", s.handleClearPrompts)
 
 	// Scene Director / Prompt Studio Compositions & Poses
@@ -1049,7 +1050,6 @@ func (s *Server) handleCatalogIndex(w http.ResponseWriter, r *http.Request) {
 	var selectedAsset *domain.MediaAsset
 	var selectedWorkflow *domain.WorkflowInfo
 	var relatedAssets usecase.RelatedAssetsBundle
-	var assetID int64
 	var prevAssetID, nextAssetID int64
 	if assetIDStr := r.URL.Query().Get("asset_id"); assetIDStr != "" {
 		if id, err := strconv.ParseInt(assetIDStr, 10, 64); err == nil && id > 0 {
@@ -1059,7 +1059,6 @@ func (s *Server) handleCatalogIndex(w http.ResponseWriter, r *http.Request) {
 					selectedWorkflow = wf
 				}
 				relatedAssets = s.catalog.GetRelatedAssets(ctx, a)
-				assetID = id
 				prevAssetID, nextAssetID, _ = s.catalog.GetAdjacentAssetIDs(ctx, id, filter)
 			}
 		}
@@ -1085,7 +1084,7 @@ func (s *Server) handleCatalogIndex(w http.ResponseWriter, r *http.Request) {
 	profiles, _ := s.catalog.ListPromptProfiles(ctx)
 	loras, _ := s.catalog.ListModelLoRAs(ctx, "")
 	knowledgeSnippets, _ := s.catalog.ListKnowledgeSnippets(ctx)
-	history, _ := s.catalog.ListGeneratedPrompts(ctx, assetID, 20)
+	history, _ := s.catalog.ListGeneratedPrompts(ctx, 0, 30)
 
 	selectedGenSlug := r.URL.Query().Get("gen")
 	var selectedProfile *domain.PromptProfile
@@ -1987,6 +1986,7 @@ func (s *Server) handleImage2Prompt(w http.ResponseWriter, r *http.Request) {
 
 		_ = json.NewEncoder(w).Encode(map[string]interface{}{
 			"status":           "ok",
+			"asset_id":         assetID,
 			"prompt":           outPrompt,
 			"duration_sec":     durationSec,
 			"target_profile":   profileSlug,
@@ -2019,7 +2019,7 @@ func (s *Server) handleImage2Prompt(w http.ResponseWriter, r *http.Request) {
 	profiles, _ := s.catalog.ListPromptProfiles(ctx)
 	loras, _ := s.catalog.ListModelLoRAs(ctx, "")
 	knowledgeSnippets, _ := s.catalog.ListKnowledgeSnippets(ctx)
-	history, _ := s.catalog.ListGeneratedPrompts(ctx, assetID, 20)
+	history, _ := s.catalog.ListGeneratedPrompts(ctx, 0, 30)
 	aiStatus := s.catalog.InspectAIBackends(ctx)
 
 	activeTab := "studio"
@@ -2096,7 +2096,7 @@ func (s *Server) handleText2Prompt(w http.ResponseWriter, r *http.Request) {
 	profiles, _ := s.catalog.ListPromptProfiles(ctx)
 	loras, _ := s.catalog.ListModelLoRAs(ctx, "")
 	knowledgeSnippets, _ := s.catalog.ListKnowledgeSnippets(ctx)
-	history, _ := s.catalog.ListGeneratedPrompts(ctx, assetID, 20)
+	history, _ := s.catalog.ListGeneratedPrompts(ctx, 0, 30)
 	aiStatus := s.catalog.InspectAIBackends(ctx)
 
 	activeTab := "studio"
@@ -2153,6 +2153,64 @@ func (s *Server) handleText2Prompt(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	_ = s.tmpl.ExecuteTemplate(w, "catalog.html", data)
+}
+
+func (s *Server) handleListPromptHistory(w http.ResponseWriter, r *http.Request) {
+	limit := 30
+	if raw := strings.TrimSpace(r.URL.Query().Get("limit")); raw != "" {
+		if n, err := strconv.Atoi(raw); err == nil {
+			if n < 1 {
+				limit = 1
+			} else if n > 100 {
+				limit = 100
+			} else {
+				limit = n
+			}
+		}
+	}
+
+	items, err := s.catalog.ListGeneratedPrompts(r.Context(), 0, limit)
+	w.Header().Set("Content-Type", "application/json")
+	if err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+		return
+	}
+
+	type historyItemDTO struct {
+		ID          int64   `json:"id"`
+		AssetID     int64   `json:"asset_id"`
+		Target      string  `json:"target"`
+		Input       string  `json:"input"`
+		Output      string  `json:"output"`
+		Provider    string  `json:"provider"`
+		Model       string  `json:"model"`
+		DurationSec float64 `json:"duration_sec"`
+		CreatedAt   string  `json:"created_at"`
+	}
+	out := make([]historyItemDTO, 0, len(items))
+	for _, it := range items {
+		var aID int64
+		if it.AssetID != nil {
+			aID = *it.AssetID
+		}
+		createdStr := ""
+		if !it.CreatedAt.IsZero() {
+			createdStr = it.CreatedAt.Format("2006-01-02 15:04")
+		}
+		out = append(out, historyItemDTO{
+			ID:          it.ID,
+			AssetID:     aID,
+			Target:      it.TargetProfileSlug,
+			Input:       it.SceneDirection,
+			Output:      it.OutputPrompt,
+			Provider:    string(it.Provider),
+			Model:       it.ModelName,
+			DurationSec: it.DurationSec,
+			CreatedAt:   createdStr,
+		})
+	}
+	_ = json.NewEncoder(w).Encode(out)
 }
 
 func (s *Server) handleClearPrompts(w http.ResponseWriter, r *http.Request) {

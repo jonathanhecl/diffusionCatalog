@@ -1443,56 +1443,8 @@
                 <div id="studio-result-out" class="prompt-box" style="color:#a7f3d0;background:#0d1210;border:1px solid rgba(52,211,153,0.25);font-size:13px;line-height:1.55;min-height:140px;max-height:440px;overflow-y:auto;white-space:pre-wrap;word-break:break-word;padding:12px 14px;border-radius:6px;font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;">{{.AIResultPrompt}}</div>
               </div>
 
-              <!-- History inside studio card (Browser Session & Recent) -->
-              <div id="studio-recent-prompts-section" style="margin-top:16px;padding-top:14px;border-top:1px solid var(--border-navy);">
-                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-                  <div class="kv-label" style="margin-bottom:0;display:flex;align-items:center;gap:6px;">
-                    <span>Recent Generated Prompts</span>
-                    <span id="recent-prompts-count" class="badge-chip" style="font-size:10px;">{{if .GeneratedHistory}}{{len .GeneratedHistory}}{{else}}0{{end}}</span>
-                  </div>
-                  <button type="button" class="btn-ghost" style="padding:2px 8px;font-size:10.5px;color:var(--text-muted);" onclick="clearSessionPromptHistory()" title="Clear prompt history from session and database">Clear History</button>
-                </div>
-                <div id="studio-recent-prompts-list" style="display:flex;flex-direction:column;gap:8px;max-height:280px;overflow-y:auto;padding-right:4px;">
-                  {{if .GeneratedHistory}}
-                    {{range .GeneratedHistory}}
-                      <div class="prompt-box recent-prompt-card" data-server="1" data-target="{{.TargetProfileSlug}}" data-provider="{{.Provider}}" data-model="{{.ModelName}}" data-duration="{{.DurationSec}}" data-created="{{if not .CreatedAt.IsZero}}{{.CreatedAt.Format "2006-01-02 15:04:05"}}{{end}}" style="font-size:11px;background:var(--bg-input);border:1px solid var(--border-navy);border-radius:6px;padding:8px 10px;">
-                        <div style="display:flex;justify-content:space-between;align-items:center;color:var(--text-muted);margin-bottom:6px;flex-wrap:wrap;gap:4px;">
-                          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-                            <span class="badge-chip" style="font-size:10.5px;">
-                              Target: <strong style="color:var(--text-main);">{{.TargetProfileSlug}}</strong>
-                            </span>
-                            {{if gt .DurationSec 0.0}}
-                              <span style="background:rgba(16,185,129,0.12);border:1px solid rgba(16,185,129,0.35);padding:1px 6px;border-radius:4px;color:#34d399;font-size:10.5px;font-weight:600;">⏱️ {{printf "%.1fs" .DurationSec}}</span>
-                            {{end}}
-                            {{if not .CreatedAt.IsZero}}
-                              <span style="color:var(--text-muted);font-size:10px;">📅 {{.CreatedAt.Format "2006-01-02 15:04"}}</span>
-                            {{end}}
-                            {{if .AssetID}}
-                              <a href="/?tab=studio&asset_id={{.AssetID}}" style="color:var(--text-secondary);text-decoration:underline;font-size:10.5px;">Asset #{{.AssetID}}</a>
-                            {{end}}
-                            <span style="color:var(--text-dim);font-size:10.5px;">[{{.Provider}}] {{.ModelName}}</span>
-                          </div>
-                          <div style="display:flex;align-items:center;gap:4px;">
-                            <button type="button" class="btn-ghost btn-copy-recent" style="padding:2px 7px;font-size:10.5px;" onclick="copyRecentPrompt(this)" title="Copy prompt to clipboard">
-                              📋 Copy
-                            </button>
-                            <button type="button" class="btn-ghost" style="padding:2px 6px;font-size:10.5px;" onclick="useRecentPromptAsInput(this)" title="Load into input textarea">&#8617; Use</button>
-                          </div>
-                        </div>
-                        {{if .SceneDirection}}
-                          <div class="recent-prompt-input" style="margin-bottom:6px;background:var(--bg-elevated);border:1px solid var(--border-navy);border-left:2px solid var(--border-strong);padding:4px 8px;border-radius:4px;font-size:11px;color:var(--text-secondary);word-break:break-word;">
-                            <strong style="color:var(--text-main);font-size:10px;text-transform:uppercase;letter-spacing:0.5px;margin-right:4px;">Input:</strong>
-                            <span class="recent-prompt-input-text" style="color:var(--text-main);">{{.SceneDirection}}</span>
-                          </div>
-                        {{end}}
-                        <div class="recent-prompt-output" style="color:var(--text-main);white-space:pre-wrap;word-break:break-word;background:var(--bg-deep);padding:6px 8px;border-radius:4px;border:1px solid var(--border-navy);line-height:1.4;font-family:monospace;font-size:11px;user-select:all;">{{.OutputPrompt}}</div>
-                      </div>
-                    {{end}}
-                  {{else}}
-                    <div style="color:var(--text-muted);font-size:11px;padding:8px;text-align:center;font-style:italic;">No recent prompts in this session yet.</div>
-                  {{end}}
-                </div>
-              </div>
+              <!-- Shared History inside studio card -->
+              {{template "recent_prompts_panel" .}}
             </div>
           </div>
         </div>
@@ -1973,6 +1925,9 @@
                 </summary>
                 <pre id="manifestViewer" style="margin-top:6px;color:var(--text-secondary);font-family:monospace;font-size:11px;white-space:pre-wrap;word-break:break-word;max-height:180px;overflow-y:auto;background:var(--bg-deep);padding:8px 10px;border-radius:4px;border:1px solid var(--border-navy);">(Compiles in real-time as you arrange elements)</pre>
               </details>
+
+              <!-- Shared History inside Scene Director output card -->
+              {{template "recent_prompts_panel" .}}
             </div>
           </div>
 
@@ -5389,6 +5344,7 @@
       if (!text) return;
       window.copyToClipboard(text, btn, 'Prompt copied to clipboard!');
     }
+    window.copyRecentPrompt = copyRecentPrompt;
 
     function useRecentPromptAsInput(btn) {
       var card = btn.closest('.recent-prompt-card');
@@ -5399,26 +5355,28 @@
         text = btn.getAttribute('data-prompt').trim();
       }
       if (!text) return;
-      var inputEl = document.getElementById('studio-prompt-input');
+      var inputEl = document.getElementById('studio-prompt-input') || document.getElementById('directorUserHint');
       if (inputEl) {
         inputEl.value = text;
+        inputEl.dispatchEvent(new Event('input', { bubbles: true }));
         inputEl.focus();
         inputEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
         window.showToast('Prompt loaded into input textarea!', 'success');
       }
     }
+    window.useRecentPromptAsInput = useRecentPromptAsInput;
 
     function clearSessionPromptHistory() {
       try {
         sessionStorage.removeItem('dc_session_recent_prompts');
-        var list = document.getElementById('studio-recent-prompts-list');
-        if (list) {
-          list.innerHTML = '<div style="color:var(--text-muted);font-size:11px;padding:12px;text-align:center;font-style:italic;">No recent prompts in this session yet.</div>';
-        }
-        var countEl = document.getElementById('recent-prompts-count');
-        if (countEl) countEl.textContent = '0';
+        document.querySelectorAll('[data-recent-prompts-list], #studio-recent-prompts-list').forEach(function(list) {
+          list.innerHTML = '<div style="color:var(--text-muted);font-size:11px;padding:12px;text-align:center;font-style:italic;">No generated prompts yet.</div>';
+        });
+        document.querySelectorAll('[data-recent-prompts-count], #recent-prompts-count').forEach(function(countEl) {
+          countEl.textContent = '0';
+        });
 
-        // Also delete from database so prompts don't reappear on page refresh
+        // Delete from database so prompts don't reappear on page refresh
         fetch('/admin/prompts/clear', {
           method: 'POST',
           headers: { 'Accept': 'application/json' },
@@ -5427,24 +5385,29 @@
           if (res.ok) {
             window.showToast('Prompt history cleared', 'success');
           } else {
-            window.showToast('Cleared session view', 'info');
+            window.showToast('Cleared view', 'info');
           }
         }).catch(function(err) {
           console.debug('Failed to clear server prompt history:', err);
-          window.showToast('Cleared session view', 'info');
+          window.showToast('Cleared view', 'info');
         });
       } catch(e) {
-        console.error('Failed to clear session prompt history:', e);
+        console.error('Failed to clear prompt history:', e);
       }
     }
+    window.clearSessionPromptHistory = clearSessionPromptHistory;
 
     function renderRecentPromptsList(items) {
-      var list = document.getElementById('studio-recent-prompts-list');
-      var countEl = document.getElementById('recent-prompts-count');
-      if (!list) return;
-      if (countEl) countEl.textContent = items ? items.length : 0;
+      var lists = document.querySelectorAll('[data-recent-prompts-list], #studio-recent-prompts-list');
+      var counts = document.querySelectorAll('[data-recent-prompts-count], #recent-prompts-count');
+      if (!lists.length) return;
+      counts.forEach(function(countEl) {
+        countEl.textContent = items ? String(items.length) : '0';
+      });
       if (!items || items.length === 0) {
-        list.innerHTML = '<div style="color:var(--text-muted);font-size:11px;padding:12px;text-align:center;font-style:italic;">No recent prompts in this session yet.</div>';
+        lists.forEach(function(list) {
+          list.innerHTML = '<div style="color:var(--text-muted);font-size:11px;padding:12px;text-align:center;font-style:italic;">No generated prompts yet.</div>';
+        });
         return;
       }
       var html = '';
@@ -5453,20 +5416,22 @@
         var provInfo = escapeHtml(item.provider ? '[' + item.provider + '] ' + (item.model || '') : (item.model || ''));
         var durInfo = '';
         if (item.duration_sec && Number(item.duration_sec) > 0) {
-          durInfo = '<span style="background:#022c22;border:1px solid #10b981;padding:1px 6px;border-radius:3px;color:#34d399;font-size:10.5px;font-weight:700;">⏱️ ' + Number(item.duration_sec).toFixed(1) + 's</span>';
+          durInfo = '<span style="background:rgba(16,185,129,0.12);border:1px solid rgba(16,185,129,0.35);padding:1px 6px;border-radius:4px;color:#34d399;font-size:10.5px;font-weight:600;">⏱️ ' + Number(item.duration_sec).toFixed(1) + 's</span>';
         }
-        var timeInfo = item.dateStr ? '<span style="color:#94a3b8;font-size:10px;">📅 ' + escapeHtml(item.dateStr) + '</span>' : '';
-        var assetInfo = item.assetId ? '<a href="/?tab=studio&asset_id=' + escapeHtml(item.assetId) + '" style="color:var(--text-secondary);text-decoration:underline;font-size:10.5px;">Asset #' + escapeHtml(item.assetId) + '</a>' : '';
+        var dateLabel = item.created_at || item.dateStr || '';
+        var timeInfo = dateLabel ? '<span style="color:var(--text-muted);font-size:10px;">📅 ' + escapeHtml(dateLabel) + '</span>' : '';
+        var assetIdVal = Number(item.asset_id || item.assetId || 0);
+        var assetInfo = assetIdVal > 0 ? '<a href="/?tab=studio&asset_id=' + escapeHtml(String(assetIdVal)) + '" style="color:var(--text-secondary);text-decoration:underline;font-size:10.5px;">Asset #' + escapeHtml(String(assetIdVal)) + '</a>' : '';
 
         var inputBlock = '';
-        if (item.input && item.input.trim()) {
-          inputBlock = '<div class="recent-prompt-input" style="margin-bottom:6px;background:var(--bg-elevated);border:1px solid var(--border-navy);border-left:2px solid var(--border-strong);padding:4px 8px;border-radius:4px;font-size:11px;color:var(--text-secondary);word-break:break-word;">' +
+        if (item.input && String(item.input).trim()) {
+          inputBlock = '<div class="recent-prompt-input" style="margin-bottom:6px;background:var(--bg-elevated);border:1px solid var(--border-navy);border-left:2px solid var(--border-strong);padding:4px 8px;border-radius:4px;font-size:11px;color:var(--text-secondary);word-break:break-word;max-height:76px;overflow-y:auto;white-space:pre-wrap;">' +
             '<strong style="color:var(--text-main);font-size:10px;text-transform:uppercase;letter-spacing:0.5px;margin-right:4px;">Input:</strong>' +
             '<span class="recent-prompt-input-text" style="color:var(--text-main);">' + escapeHtml(item.input) + '</span>' +
             '</div>';
         }
 
-        html += '<div class="prompt-box recent-prompt-card" data-target="' + targetSlug + '" data-provider="' + escapeHtml(item.provider || '') + '" data-model="' + escapeHtml(item.model || '') + '" data-duration="' + (item.duration_sec || 0) + '" data-created="' + escapeHtml(item.dateStr || '') + '" style="font-size:11px;background:var(--bg-input);border:1px solid var(--border-navy);border-radius:6px;padding:8px 10px;">' +
+        html += '<div class="prompt-box recent-prompt-card" data-server="1" data-asset-id="' + escapeHtml(String(assetIdVal)) + '" data-target="' + targetSlug + '" data-provider="' + escapeHtml(item.provider || '') + '" data-model="' + escapeHtml(item.model || '') + '" data-duration="' + (item.duration_sec || 0) + '" data-created="' + escapeHtml(dateLabel) + '" style="font-size:11px;background:var(--bg-input);border:1px solid var(--border-navy);border-radius:6px;padding:8px 10px;">' +
           '<div style="display:flex;justify-content:space-between;align-items:center;color:var(--text-muted);margin-bottom:6px;flex-wrap:wrap;gap:4px;">' +
             '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">' +
               '<span class="badge-chip" style="font-size:10.5px;">Target: <strong style="color:var(--text-main);">' + targetSlug + '</strong></span>' +
@@ -5484,120 +5449,85 @@
           '<div class="recent-prompt-output" style="color:var(--text-main);white-space:pre-wrap;word-break:break-word;background:var(--bg-deep);padding:6px 8px;border-radius:4px;border:1px solid var(--border-navy);line-height:1.4;font-family:monospace;font-size:11px;user-select:all;">' + escapeHtml(item.output) + '</div>' +
         '</div>';
       });
-      list.innerHTML = html;
-    }
-
-    function addPromptToHistoryList(item) {
-      var sessionKey = 'dc_session_recent_prompts';
-      var sessionPrompts = [];
-      try {
-        var raw = sessionStorage.getItem(sessionKey);
-        if (raw) sessionPrompts = JSON.parse(raw) || [];
-      } catch(e) {
-        sessionPrompts = [];
-      }
-      var now = new Date();
-      var dateStr = now.getFullYear() + '-' +
-        String(now.getMonth() + 1).padStart(2, '0') + '-' +
-        String(now.getDate()).padStart(2, '0') + ' ' +
-        String(now.getHours()).padStart(2, '0') + ':' +
-        String(now.getMinutes()).padStart(2, '0');
-
-      sessionPrompts.unshift({
-        target: item.target,
-        provider: item.provider,
-        model: item.model,
-        input: item.input,
-        output: item.output,
-        duration_sec: item.duration_sec,
-        dateStr: dateStr,
-        timestamp: Date.now()
+      lists.forEach(function(list) {
+        list.innerHTML = html;
       });
-      if (sessionPrompts.length > 30) sessionPrompts.pop();
-      try {
-        sessionStorage.setItem(sessionKey, JSON.stringify(sessionPrompts));
-      } catch(e) {}
-      renderRecentPromptsList(sessionPrompts);
     }
+    window.renderRecentPromptsList = renderRecentPromptsList;
 
-    function initRecentPromptsSession() {
-      var sessionKey = 'dc_session_recent_prompts';
-      var sessionPrompts = [];
+    async function refreshPromptHistoryFromServer() {
       try {
-        var raw = sessionStorage.getItem(sessionKey);
-        if (raw) sessionPrompts = JSON.parse(raw) || [];
-      } catch(e) {
-        sessionPrompts = [];
-      }
-
-      var resEl = document.getElementById('studio-result-out');
-      var activeResult = resEl ? (resEl.innerText || resEl.textContent || '').trim() : '';
-      if (activeResult) {
-        var inputEl = document.getElementById('studio-prompt-input');
-        var activeInput = inputEl ? inputEl.value.trim() : '';
-        var targetSel = document.getElementById('studio-profile-select');
-        var activeTarget = targetSel ? targetSel.value : '';
-        var provSelect = document.getElementById('remixProviderSelect');
-        var activeProv = provSelect ? provSelect.value : '';
-        var durEl = document.getElementById('studio-result-duration');
-        var durText = durEl ? durEl.innerText.replace(/[^\d.]/g, '') : '';
-        var isDuplicate = sessionPrompts.length > 0 && sessionPrompts[0].output === activeResult;
-        if (!isDuplicate) {
-          var now = new Date();
-          var dateStr = now.getFullYear() + '-' +
-            String(now.getMonth() + 1).padStart(2, '0') + '-' +
-            String(now.getDate()).padStart(2, '0') + ' ' +
-            String(now.getHours()).padStart(2, '0') + ':' +
-            String(now.getMinutes()).padStart(2, '0');
-
-          sessionPrompts.unshift({
-            target: activeTarget,
-            provider: activeProv,
-            model: '',
-            duration_sec: parseFloat(durText) || 0,
-            dateStr: dateStr,
-            input: activeInput,
-            output: activeResult,
-            timestamp: Date.now()
-          });
-          if (sessionPrompts.length > 30) sessionPrompts.pop();
-          try {
-            sessionStorage.setItem(sessionKey, JSON.stringify(sessionPrompts));
-          } catch(e) {}
+        var res = await fetch('/api/prompts/history?limit=30', {
+          headers: { 'Accept': 'application/json' },
+          cache: 'no-store'
+        });
+        if (!res.ok) return false;
+        var items = await res.json();
+        if (Array.isArray(items)) {
+          renderRecentPromptsList(items);
+          return true;
         }
+        return false;
+      } catch(e) {
+        return false;
       }
+    }
+    window.refreshPromptHistoryFromServer = refreshPromptHistoryFromServer;
 
-      var serverCards = document.querySelectorAll('.recent-prompt-card[data-server="1"]');
-      serverCards.forEach(function(card) {
+    function readCurrentDomHistoryItems() {
+      var list = document.querySelector('[data-recent-prompts-list], #studio-recent-prompts-list');
+      if (!list) return [];
+      var out = [];
+      list.querySelectorAll('.recent-prompt-card').forEach(function(card) {
         var outEl = card.querySelector('.recent-prompt-output');
         var outText = outEl ? (outEl.innerText || outEl.textContent || '').trim() : '';
         if (!outText) return;
-        var exists = sessionPrompts.some(function(p) { return p.output === outText; });
-        if (!exists) {
-          var inEl = card.querySelector('.recent-prompt-input-text');
-          sessionPrompts.push({
-            target: card.getAttribute('data-target') || '',
-            provider: card.getAttribute('data-provider') || '',
-            model: card.getAttribute('data-model') || '',
-            duration_sec: parseFloat(card.getAttribute('data-duration')) || 0,
-            dateStr: card.getAttribute('data-created') || '',
-            input: inEl ? (inEl.innerText || inEl.textContent || '').trim() : '',
-            output: outText,
-            timestamp: Date.now()
-          });
-        }
+        var inEl = card.querySelector('.recent-prompt-input-text');
+        out.push({
+          asset_id: Number(card.getAttribute('data-asset-id') || 0),
+          target: card.getAttribute('data-target') || '',
+          provider: card.getAttribute('data-provider') || '',
+          model: card.getAttribute('data-model') || '',
+          duration_sec: parseFloat(card.getAttribute('data-duration')) || 0,
+          created_at: card.getAttribute('data-created') || '',
+          input: inEl ? (inEl.innerText || inEl.textContent || '').trim() : '',
+          output: outText
+        });
       });
+      return out;
+    }
 
-      if (sessionPrompts.length > 30) {
-        sessionPrompts = sessionPrompts.slice(0, 30);
-      }
+    function addPromptToHistoryList(item) {
+      refreshPromptHistoryFromServer().then(function(ok) {
+        if (ok) return;
+        var items = readCurrentDomHistoryItems();
+        var now = new Date();
+        var dateStr = now.getFullYear() + '-' +
+          String(now.getMonth() + 1).padStart(2, '0') + '-' +
+          String(now.getDate()).padStart(2, '0') + ' ' +
+          String(now.getHours()).padStart(2, '0') + ':' +
+          String(now.getMinutes()).padStart(2, '0');
+        items.unshift({
+          asset_id: Number(item.asset_id || item.assetId || 0),
+          target: item.target,
+          provider: item.provider,
+          model: item.model,
+          input: item.input,
+          output: item.output,
+          duration_sec: item.duration_sec,
+          created_at: dateStr
+        });
+        if (items.length > 30) items = items.slice(0, 30);
+        renderRecentPromptsList(items);
+      });
+    }
+    window.addPromptToHistoryList = addPromptToHistoryList;
+
+    function initRecentPromptsSession() {
+      // Clear legacy sessionStorage shadow cache so SQLite history is the single source of truth.
       try {
-        sessionStorage.setItem(sessionKey, JSON.stringify(sessionPrompts));
+        sessionStorage.removeItem('dc_session_recent_prompts');
       } catch(e) {}
-
-      if (sessionPrompts.length > 0) {
-        renderRecentPromptsList(sessionPrompts);
-      }
     }
 
     function copyStudioPrompt() {
@@ -5977,6 +5907,7 @@
 
           // Prepend to history list in Studio without wiping page state
           addPromptToHistoryList({
+            assetId: data.asset_id || 0,
             target: data.target_profile || '',
             duration_sec: duration,
             provider: data.provider || '',

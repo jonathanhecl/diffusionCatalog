@@ -2306,6 +2306,16 @@ function initDirector3D() {
         const tp = encodeURIComponent(data.target_profile || profileSelect?.value || '');
         remixLink.href = `/?tab=studio&concept=${encodeURIComponent(data.prompt || '')}&target_profile=${tp}`;
       }
+      if (typeof window.addPromptToHistoryList === 'function') {
+        window.addPromptToHistoryList({
+          target: data.target_profile || profileSelect?.value || '',
+          duration_sec: duration,
+          provider: data.provider || '',
+          model: data.model || '',
+          output: data.prompt || '',
+          input: directorHint,
+        });
+      }
       if (typeof window.notifyGenerationFinished === 'function') window.notifyGenerationFinished();
       notify(`Prompt synthesized in ${durationStr} via [${data.provider || 'AI'}] ${data.model || ''}`, 'success');
     } catch (err) {

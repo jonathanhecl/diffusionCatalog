@@ -1,0 +1,51 @@
+{{define "recent_prompts_panel"}}
+<!-- Shared Generated Prompts History (SQLite-backed across all modes and tabs) -->
+<div id="studio-recent-prompts-section" data-recent-prompts-section="1" style="margin-top:16px;padding-top:14px;border-top:1px solid var(--border-navy);">
+  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+    <div class="kv-label" style="margin-bottom:0;display:flex;align-items:center;gap:6px;">
+      <span>Recent Generated Prompts</span>
+      <span id="recent-prompts-count" data-recent-prompts-count="1" class="badge-chip" style="font-size:10px;">{{if .GeneratedHistory}}{{len .GeneratedHistory}}{{else}}0{{end}}</span>
+    </div>
+    <button type="button" class="btn-ghost" style="padding:2px 8px;font-size:10.5px;color:var(--text-muted);" onclick="clearSessionPromptHistory()" title="Clear prompt history from session and database">Clear History</button>
+  </div>
+  <div id="studio-recent-prompts-list" data-recent-prompts-list="1" style="display:flex;flex-direction:column;gap:8px;max-height:320px;overflow-y:auto;padding-right:4px;">
+    {{if .GeneratedHistory}}
+      {{range .GeneratedHistory}}
+        <div class="prompt-box recent-prompt-card" data-server="1" data-asset-id="{{if .AssetID}}{{.AssetID}}{{else}}0{{end}}" data-target="{{.TargetProfileSlug}}" data-provider="{{.Provider}}" data-model="{{.ModelName}}" data-duration="{{.DurationSec}}" data-created="{{if not .CreatedAt.IsZero}}{{.CreatedAt.Format "2006-01-02 15:04"}}{{end}}" style="font-size:11px;background:var(--bg-input);border:1px solid var(--border-navy);border-radius:6px;padding:8px 10px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;color:var(--text-muted);margin-bottom:6px;flex-wrap:wrap;gap:4px;">
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+              <span class="badge-chip" style="font-size:10.5px;">
+                Target: <strong style="color:var(--text-main);">{{.TargetProfileSlug}}</strong>
+              </span>
+              {{if gt .DurationSec 0.0}}
+                <span style="background:rgba(16,185,129,0.12);border:1px solid rgba(16,185,129,0.35);padding:1px 6px;border-radius:4px;color:#34d399;font-size:10.5px;font-weight:600;">⏱️ {{printf "%.1fs" .DurationSec}}</span>
+              {{end}}
+              {{if not .CreatedAt.IsZero}}
+                <span style="color:var(--text-muted);font-size:10px;">📅 {{.CreatedAt.Format "2006-01-02 15:04"}}</span>
+              {{end}}
+              {{if .AssetID}}
+                <a href="/?tab=studio&asset_id={{.AssetID}}" style="color:var(--text-secondary);text-decoration:underline;font-size:10.5px;">Asset #{{.AssetID}}</a>
+              {{end}}
+              <span style="color:var(--text-dim);font-size:10.5px;">[{{.Provider}}] {{.ModelName}}</span>
+            </div>
+            <div style="display:flex;align-items:center;gap:4px;">
+              <button type="button" class="btn-ghost btn-copy-recent" style="padding:2px 7px;font-size:10.5px;" onclick="copyRecentPrompt(this)" title="Copy prompt to clipboard">
+                📋 Copy
+              </button>
+              <button type="button" class="btn-ghost" style="padding:2px 6px;font-size:10.5px;" onclick="useRecentPromptAsInput(this)" title="Load into input textarea">&#8617; Use</button>
+            </div>
+          </div>
+          {{if .SceneDirection}}
+            <div class="recent-prompt-input" style="margin-bottom:6px;background:var(--bg-elevated);border:1px solid var(--border-navy);border-left:2px solid var(--border-strong);padding:4px 8px;border-radius:4px;font-size:11px;color:var(--text-secondary);word-break:break-word;max-height:76px;overflow-y:auto;white-space:pre-wrap;">
+              <strong style="color:var(--text-main);font-size:10px;text-transform:uppercase;letter-spacing:0.5px;margin-right:4px;">Input:</strong><span class="recent-prompt-input-text" style="color:var(--text-main);">{{.SceneDirection}}</span>
+            </div>
+          {{end}}
+          <div class="recent-prompt-output" style="color:var(--text-main);white-space:pre-wrap;word-break:break-word;background:var(--bg-deep);padding:6px 8px;border-radius:4px;border:1px solid var(--border-navy);line-height:1.4;font-family:monospace;font-size:11px;user-select:all;">{{.OutputPrompt}}</div>
+        </div>
+      {{end}}
+    {{else}}
+      <div style="color:var(--text-muted);font-size:11px;padding:8px;text-align:center;font-style:italic;">No generated prompts yet.</div>
+    {{end}}
+  </div>
+</div>
+{{end}}
