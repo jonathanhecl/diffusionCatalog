@@ -2395,6 +2395,15 @@ func (s *CatalogService) CompileSceneDirectorManifest(ctx context.Context, scene
 	return sb.String(), nil
 }
 
+const sceneStagingReferenceSystemDirective = `CRITICAL VISUAL REFERENCE RULES (SCENE STAGING):
+- The attached image is ONLY a spatial blocking and staging reference diagram (like a 3D posing mannequin or storyboard mockup). It is NOT the final art style, color palette, or character appearance.
+- Colored mannequins (blue, red, pink, rose, purple, green, grey, pastel, etc.), smooth plastic/clay/blocky bodies, simple geometric prop placeholders, floating name/expression bubbles, and the blank studio floor/background are STRICTLY schematic color-coding used to distinguish subjects and spatial layout.
+- NEVER describe subjects as mannequins, dolls, 3D models, statues, or blue/red/pink/green/colored figures, and NEVER transfer placeholder mannequin colors onto skin, hair, clothing, fur, or props unless the Spatial Layout Manifest or Style Directives explicitly request those colors.
+- USE the reference image ONLY to read spatial geometry and composition: exact body poses, limb angles, hand/contact interactions, head orientation and eye gaze direction, relative distances, depth planes (foreground/midground/background), relative character heights/scale, prop placement, camera angle, framing, perspective, and light direction.
+- TAKE ALL visual identity, realism/art style, skin tone, anatomy, hair, clothing, expressions, materials, environment, and atmosphere from the Spatial Layout Manifest and Style Directives — rendering every subject as a real/intended living character and every placeholder prop as the described real object inside the described setting.`
+
+const sceneCaptionFallbackSystemPrompt = "You are an expert prompt writer. The attached image is ONLY a spatial blocking reference with color-coded 3D/2D mannequins (blue, red, green, etc.) and placeholder props — NEVER mention mannequins, dolls, 3D renders, floating text bubbles, studio floors, or placeholder blue/red/green colors. Use the image strictly for poses, relative positions, distances, gaze, and camera angle, and combine them with the provided Spatial Layout Manifest to write one cohesive, production-ready diffusion prompt describing real characters, clothing, objects, lighting, and setting. Output only the final prompt without preamble."
+
 // SynthesizeScenePrompt compiles the scene JSON into a spatial manifest and calls ImageToPrompt if a canvas screenshot (file path or in-memory data URL) is provided,
 // falling back to TextToPrompt.
 func (s *CatalogService) SynthesizeScenePrompt(ctx context.Context, sceneJSON, targetProfileSlug, userHint string, loraIDs []int64, knowledgeIDs []int64, override domain.PromptExecutionOverride, canvasImage string) (manifest string, prompt string, durationSec float64, err error) {
@@ -2445,8 +2454,12 @@ func (s *CatalogService) SynthesizeScenePrompt(ctx context.Context, sceneJSON, t
 			if json.Unmarshal([]byte(sceneJSON), &parsedScene) == nil && parsedScene.SceneVersion >= 2 {
 				visualHintDesc = "a 3D mannequin scene staging render with positioned stylized figures, gaze orientation, 3D camera perspective, lighting, shadows, and props"
 			}
-			visualHint := fmt.Sprintf("This image is a visual canvas capture of %s.\n\nSpatial Layout Manifest:\n%s\n\nAnalyze the visual staging in the canvas image together with the spatial manifest to generate an evocative, highly-detailed diffusion prompt matching the exact positions, depth, poses, lighting, and elements depicted in the visual composition.", visualHintDesc, fullUserPrompt)
-			generated, vErr := s.ollama.ImageToPrompt(ctx, route.ProviderType, route.BaseURL, route.APIKey, route.Model, sysPrompt, canvasImage, visualHint, route.ThinkLevel)
+			visionSysPrompt := sceneStagingReferenceSystemDirective
+			if strings.TrimSpace(sysPrompt) != "" {
+				visionSysPrompt = strings.TrimSpace(sysPrompt) + "\n\n" + sceneStagingReferenceSystemDirective
+			}
+			visualHint := fmt.Sprintf("REFERENCE IMAGE ONLY: This image is a visual canvas capture of %s used strictly as a spatial blocking reference (NOT final colors, materials, or art style).\nExtract ONLY poses, limb positions, distances, relative placement, depth, gaze direction, framing, and camera angle from the image. Ignore mannequin colors (blue/red/pink/green/etc.), floating label bubbles, and the blank studio background.\n\nSpatial Layout Manifest (authoritative source for character appearance, clothing, props, setting, and style):\n%s\n\nSynthesize one cohesive, production-ready diffusion prompt combining the spatial composition and poses from the reference image with the real characters, outfits, objects, environment, lighting, and style defined in the manifest.", visualHintDesc, fullUserPrompt)
+			generated, vErr := s.ollama.ImageToPrompt(ctx, route.ProviderType, route.BaseURL, route.APIKey, route.Model, visionSysPrompt, canvasImage, visualHint, route.ThinkLevel)
 			if vErr == nil && strings.TrimSpace(generated) != "" && !looksLikeManifestEcho(generated, inputConcept) {
 				durationSec = time.Since(startTime).Seconds()
 				modelLabel := fmt.Sprintf("%s (canvas vision)", route.Model)
@@ -2465,8 +2478,9 @@ func (s *CatalogService) SynthesizeScenePrompt(ctx context.Context, sceneJSON, t
 			}
 			if vErr == nil {
 				// Caption-style fine-tunes answer a manifest with an echo or a
-				// boilerplate line. Ask them plainly to caption the canvas instead.
-				captioned, cErr := s.ollama.AnalyzeImage(ctx, route.ProviderType, route.BaseURL, route.APIKey, route.Model, captionFallbackSystemPrompt, canvasImage, captionFallbackUserPrompt, route.ThinkLevel)
+				// boilerplate line. Ask them plainly to caption using the image as a reference only.
+				fallbackUserPrompt := fmt.Sprintf("Write the final diffusion prompt using the attached image strictly as a pose, distance, and camera-angle reference (ignore mannequin colors and studio backdrop) combined with this scene manifest:\n\n%s", fullUserPrompt)
+				captioned, cErr := s.ollama.AnalyzeImage(ctx, route.ProviderType, route.BaseURL, route.APIKey, route.Model, sceneCaptionFallbackSystemPrompt, canvasImage, fallbackUserPrompt, route.ThinkLevel)
 				if cErr == nil && strings.TrimSpace(captioned) != "" {
 					durationSec = time.Since(startTime).Seconds()
 					modelLabel := fmt.Sprintf("%s (canvas caption)", route.Model)

@@ -2769,11 +2769,17 @@ func (s *Server) handleSynthesizeScene(w http.ResponseWriter, r *http.Request) {
 		provLabel = string(route.ProviderType)
 	}
 
+	effectiveTarget := targetProfile
+	if effectiveTarget == "" {
+		effectiveTarget = cfg.DefaultTargetGenerator
+	}
+
 	_ = json.NewEncoder(w).Encode(map[string]interface{}{
-		"status":        "ok",
-		"manifest":      manifest,
-		"prompt":        prompt,
-		"duration_sec":  durationSec,
+		"status":         "ok",
+		"manifest":       manifest,
+		"prompt":         prompt,
+		"target_profile": effectiveTarget,
+		"duration_sec":   durationSec,
 		"provider":      provLabel,
 		"provider_id":   route.ProviderID,
 		"provider_type": route.ProviderType,

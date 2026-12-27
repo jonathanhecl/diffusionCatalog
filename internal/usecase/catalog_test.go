@@ -600,8 +600,8 @@ func TestSceneDirectorStagingAndCompositionCRUD(t *testing.T) {
 	if echoedPrompt != "a detailed canvas caption" {
 		t.Errorf("expected the caption fallback, got %q", echoedPrompt)
 	}
-	if mockOllama.lastSystemPrompt != captionFallbackSystemPrompt {
-		t.Errorf("expected caption fallback system prompt, got %q", mockOllama.lastSystemPrompt)
+	if mockOllama.lastSystemPrompt != sceneCaptionFallbackSystemPrompt {
+		t.Errorf("expected scene caption fallback system prompt, got %q", mockOllama.lastSystemPrompt)
 	}
 	mockOllama.imageResponse = ""
 	mockOllama.analyzeResponse = ""
@@ -1764,6 +1764,37 @@ func TestCompileSceneDirectorManifest3DAndVisionHint(t *testing.T) {
 	}
 	if !strings.Contains(mockOllama.lastUserPrompt, "3D mannequin scene staging render") {
 		t.Errorf("expected 3D vision hint in user prompt, got:\n%s", mockOllama.lastUserPrompt)
+	}
+	for _, want := range []string{
+		"spatial blocking",
+		"blue, red, pink",
+		"NEVER describe subjects as mannequins",
+		"camera angle",
+	} {
+		if !strings.Contains(mockOllama.lastSystemPrompt, want) {
+			t.Errorf("expected vision system prompt to contain %q, got:\n%s", want, mockOllama.lastSystemPrompt)
+		}
+	}
+	if !strings.Contains(mockOllama.lastUserPrompt, "REFERENCE IMAGE ONLY") {
+		t.Errorf("expected user prompt to reinforce reference-only image usage, got:\n%s", mockOllama.lastUserPrompt)
+	}
+
+	// Verify caption fallback also receives reference-only directive and manifest
+	mockOllama.imageEmpty = true
+	mockOllama.analyzeResponse = "A tall man standing at sunset extending his hand in a minimalist plaza."
+	if _, _, _, err := catalogSvc.SynthesizeScenePrompt(ctx, scene3DJSON, "flux", "soft light", nil, nil, domain.PromptExecutionOverride{}, inMemoryDataURL); err != nil {
+		t.Fatalf("SynthesizeScenePrompt 3D fallback failed: %v", err)
+	}
+	if mockOllama.lastCall != "AnalyzeImage" {
+		t.Fatalf("expected fallback to call AnalyzeImage, got %q", mockOllama.lastCall)
+	}
+	for _, want := range []string{"spatial blocking reference", "blue, red, green", "NEVER mention mannequins"} {
+		if !strings.Contains(mockOllama.lastSystemPrompt, want) {
+			t.Errorf("expected fallback system prompt to contain %q, got:\n%s", want, mockOllama.lastSystemPrompt)
+		}
+	}
+	if !strings.Contains(mockOllama.lastUserPrompt, "Alex") {
+		t.Errorf("expected fallback user prompt to include manifest details, got:\n%s", mockOllama.lastUserPrompt)
 	}
 }
 

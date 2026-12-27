@@ -500,6 +500,48 @@ func TestDirectorPoseGalleryAndModalClosing(t *testing.T) {
 	}
 }
 
+func TestDirectorSynthesizerMatchesPromptStudioFeedback(t *testing.T) {
+	server, _, _, _ := setupTestServer(t)
+	handler := server.Handler()
+
+	reqView := httptest.NewRequest("GET", "/?tab=director", nil)
+	wView := httptest.NewRecorder()
+	handler.ServeHTTP(wView, reqView)
+	if wView.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK on director view, got %d", wView.Code)
+	}
+	body := wView.Body.String()
+	for _, token := range []string{
+		`id="directorOutputContainer"`,
+		`id="directorPromptTokensBadge"`,
+		`window.notifyGenerationFinished`,
+	} {
+		if !strings.Contains(body, token) {
+			t.Errorf("expected director HTML to contain %q", token)
+		}
+	}
+
+	reqJS := httptest.NewRequest("GET", "/static/js/director3d/director3d.js", nil)
+	wJS := httptest.NewRecorder()
+	handler.ServeHTTP(wJS, reqJS)
+	if wJS.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK for director3d.js, got %d", wJS.Code)
+	}
+	jsBody := wJS.Body.String()
+	for _, token := range []string{
+		"#2e1065",
+		"#9333ea",
+		"#052e24",
+		"#10b981",
+		"directorPromptTokensBadge",
+		"window.notifyGenerationFinished",
+	} {
+		if !strings.Contains(jsBody, token) {
+			t.Errorf("expected director3d.js to contain %q", token)
+		}
+	}
+}
+
 func TestKnowledgeBaseSettingsAndTokenBudgetLifecycle(t *testing.T) {
 	server, repo, _, _ := setupTestServer(t)
 	handler := server.Handler()

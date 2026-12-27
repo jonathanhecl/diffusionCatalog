@@ -2181,23 +2181,77 @@ function initDirector3D() {
   });
 
   btnSynth?.addEventListener('click', async () => {
+    const outContainer = document.getElementById('directorOutputContainer');
     const out = document.getElementById('directorPromptOutput');
+    const targetBadge = document.getElementById('directorPromptTargetBadge');
     const spinner = document.getElementById('synthSpinner');
     const btnText = document.getElementById('synthBtnText');
     const durBadge = document.getElementById('directorPromptDurationBadge');
+    const tokBadge = document.getElementById('directorPromptTokensBadge');
+    const profileSelect = document.getElementById('directorTargetProfile');
+
+    const origBtnBg = btnSynth.style.background;
+    const origBtnBorder = btnSynth.style.borderColor;
+    const origBtnShadow = btnSynth.style.boxShadow;
+    const origPlaceholder = out ? out.placeholder : '';
+
+    const resetOutputCardStyles = () => {
+      if (outContainer) {
+        outContainer.style.background = 'var(--bg-panel)';
+        outContainer.style.borderColor = 'var(--border-navy)';
+        outContainer.style.boxShadow = 'none';
+      }
+      if (out) {
+        out.style.background = 'var(--bg-input)';
+        out.style.borderColor = 'var(--border-navy)';
+        out.style.color = '#a7f3d0';
+      }
+    };
 
     const directorHint = document.getElementById('directorUserHint')?.value || '';
     const sceneObj = serializeScene3D(state, engine, directorHint);
     const snapshot = engine.captureDataURL(state.width, state.height, { hideGrid: true, hideNotes: true });
 
     currentAbortController = new AbortController();
-    btnSynth.disabled = true;
     if (btnStopSynth) btnStopSynth.style.display = 'inline-flex';
     if (spinner) spinner.style.display = 'inline-block';
-    const startMs = Date.now();
+
+    // Set output card to violet while generating (matching Prompt Studio)
+    if (outContainer) {
+      outContainer.style.background = '#2e1065';
+      outContainer.style.borderColor = '#9333ea';
+      outContainer.style.boxShadow = '0 0 24px rgba(147, 51, 234, 0.55)';
+      try {
+        outContainer.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      } catch (_) {}
+    }
+    if (out) {
+      out.style.background = '#1e1138';
+      out.style.borderColor = '#7e22ce';
+      out.style.color = '#e9d5ff';
+      if (!out.value.trim()) {
+        out.placeholder = 'Generating prompt...';
+      }
+    }
+    if (targetBadge) {
+      targetBadge.textContent = profileSelect?.value || 'Diffusion Staging Result';
+    }
+    if (durBadge) durBadge.style.display = 'none';
+    if (tokBadge) tokBadge.style.display = 'none';
+
+    btnSynth.disabled = true;
+    btnSynth.style.background = 'linear-gradient(135deg, #9333ea, #db2777)';
+    btnSynth.style.borderColor = '#c026d3';
+    btnSynth.style.boxShadow = '0 0 16px rgba(219,39,119,0.5)';
+    if (btnText) btnText.textContent = '✨ Synthesizing... (0.0s)';
+
+    const startMs = performance.now();
     const timer = setInterval(() => {
-      if (btnText) btnText.textContent = `Synthesizing (${((Date.now() - startMs) / 1000).toFixed(1)}s)...`;
-    }, 200);
+      if (btnText) {
+        const elapsed = ((performance.now() - startMs) / 1000).toFixed(1);
+        btnText.textContent = `✨ Synthesizing... (${elapsed}s)`;
+      }
+    }, 100);
 
     try {
       const res = await fetch('/admin/compositions/synthesize', {
@@ -2207,7 +2261,7 @@ function initDirector3D() {
         body: JSON.stringify({
           scene_json: JSON.stringify(sceneObj),
           canvas_image_data: snapshot,
-          target_profile: document.getElementById('directorTargetProfile')?.value || '',
+          target_profile: profileSelect?.value || '',
           user_hint: directorHint,
           provider_id: document.getElementById('directorProvider')?.value || '',
           model: document.getElementById('directorModel')?.value || '',
@@ -2216,29 +2270,59 @@ function initDirector3D() {
       });
       const data = await res.json();
       if (!res.ok || data.status !== 'ok') throw new Error(data.error || 'Synthesis failed');
-      if (out) out.value = data.prompt || '';
-      if (durBadge && data.duration_sec) {
-        durBadge.textContent = `⏱️ ${Number(data.duration_sec).toFixed(1)}s`;
+
+      const duration = Number(data.duration_sec || ((performance.now() - startMs) / 1000));
+      const durationStr = `${duration.toFixed(1)}s`;
+
+      // Transition output card to emerald green upon delivery (matching Prompt Studio)
+      if (outContainer) {
+        outContainer.style.background = '#052e24';
+        outContainer.style.borderColor = '#10b981';
+        outContainer.style.boxShadow = '0 0 20px rgba(16, 185, 129, 0.45)';
+        try {
+          outContainer.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        } catch (_) {}
+      }
+      if (out) {
+        out.value = data.prompt || '';
+        out.style.background = '#03281f';
+        out.style.borderColor = '#059669';
+        out.style.color = '#a7f3d0';
+      }
+      if (durBadge) {
+        durBadge.textContent = `⏱️ ${durationStr}`;
         durBadge.style.display = 'inline-block';
+      }
+      if (tokBadge && data.prompt && data.prompt.trim()) {
+        const approxTok = Math.max(1, Math.round(data.prompt.trim().split(/\s+/).length * 1.3));
+        tokBadge.textContent = `~${approxTok} tok`;
+        tokBadge.style.display = 'inline-block';
+      }
+      if (targetBadge) {
+        targetBadge.textContent = data.target_profile || profileSelect?.value || 'Diffusion Staging Result';
       }
       const remixLink = document.getElementById('btnSendToRemix');
       if (remixLink) {
-        const tp = encodeURIComponent(document.getElementById('directorTargetProfile')?.value || '');
+        const tp = encodeURIComponent(data.target_profile || profileSelect?.value || '');
         remixLink.href = `/?tab=studio&concept=${encodeURIComponent(data.prompt || '')}&target_profile=${tp}`;
       }
-      window.notifyGenerationFinished?.();
-      notify('Prompt synthesized from 3D staging!', 'success');
+      if (typeof window.notifyGenerationFinished === 'function') window.notifyGenerationFinished();
+      notify(`Prompt synthesized in ${durationStr} via [${data.provider || 'AI'}] ${data.model || ''}`, 'success');
     } catch (err) {
+      resetOutputCardStyles();
       if (err.name === 'AbortError') {
-        notify('Synthesis cancelled', 'info');
+        notify('Prompt synthesis stopped.', 'info');
       } else {
-        if (out) out.value = `Error: ${err.message}`;
         notify(`Synthesis failed: ${err.message}`, 'error');
       }
     } finally {
       clearInterval(timer);
       currentAbortController = null;
       btnSynth.disabled = false;
+      btnSynth.style.background = origBtnBg;
+      btnSynth.style.borderColor = origBtnBorder;
+      btnSynth.style.boxShadow = origBtnShadow;
+      if (out) out.placeholder = origPlaceholder;
       if (btnStopSynth) btnStopSynth.style.display = 'none';
       if (spinner) spinner.style.display = 'none';
       if (btnText) btnText.textContent = '🚀 Synthesize Diffusion Prompt';
