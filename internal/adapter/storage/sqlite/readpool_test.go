@@ -112,3 +112,46 @@ func TestReadPoolServesCatalogDuringActiveWriteTransaction(t *testing.T) {
 		t.Fatalf("expected embed-v1 to be deleted after invalidation, has=%v err=%v", has, err)
 	}
 }
+
+func TestDatabasePerformanceIndexesExist(t *testing.T) {
+	ctx := context.Background()
+	dbPath := filepath.Join(t.TempDir(), "indexes.db")
+	db, err := Open(ctx, dbPath)
+	if err != nil {
+		t.Fatalf("Open error: %v", err)
+	}
+	defer db.Close()
+
+	rows, err := db.QueryContext(ctx, `SELECT name FROM sqlite_master WHERE type = 'index'`)
+	if err != nil {
+		t.Fatalf("query indexes error: %v", err)
+	}
+	defer rows.Close()
+
+	got := make(map[string]bool)
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err == nil {
+			got[name] = true
+		}
+	}
+
+	want := []string{
+		"idx_assets_root_id",
+		"idx_assets_media_type",
+		"idx_assets_category",
+		"idx_assets_file_mtime",
+		"idx_assets_rating_fav",
+		"idx_assets_engine",
+		"idx_assets_model_name",
+		"idx_asset_tags_tag_id",
+		"idx_group_assets_asset_id",
+		"idx_faces_asset_id",
+		"idx_faces_cluster_label",
+	}
+	for _, idx := range want {
+		if !got[idx] {
+			t.Errorf("missing expected SQLite index %q", idx)
+		}
+	}
+}

@@ -524,3 +524,102 @@ func writeTestWebPWithEXIF(t *testing.T, path string, comment string) {
 		t.Fatalf("write webp: %v", err)
 	}
 }
+
+func TestStreamingMetadataExtraction(t *testing.T) {
+	tmpDir := t.TempDir()
+
+	t.Run("png skips large IDAT and reads text before and after", func(t *testing.T) {
+		writeChunk := func(w *bytes.Buffer, typ string, data []byte) {
+			_ = binary.Write(w, binary.BigEndian, uint32(len(data)))
+			h := crc32.NewIEEE()
+			_, _ = w.WriteString(typ)
+			_, _ = h.Write([]byte(typ))
+			_, _ = w.Write(data)
+			_, _ = h.Write(data)
+			_ = binary.Write(w, binary.BigEndian, h.Sum32())
+		}
+
+		var buf bytes.Buffer
+		buf.Write(pngSignature)
+
+		ihdr := make([]byte, 13)
+		binary.BigEndian.PutUint32(ihdr[0:4], 1024)
+		binary.BigEndian.PutUint32(ihdr[4:8], 768)
+		ihdr[8] = 8
+		ihdr[9] = 6
+		writeChunk(&buf, "IHDR", ihdr)
+		writeChunk(&buf, "tEXt", []byte("parameters\x00a quiet lake at dawn\nSteps: 20, Seed: 42"))
+		writeChunk(&buf, "IDAT", make([]byte, 300*1024))
+		writeChunk(&buf, "tEXt", []byte("comment\x00after-idat-note"))
+		writeChunk(&buf, "IEND", nil)
+
+		chunks, _, w, h, err := readPNGChunksAndEXIF(bytes.NewReader(buf.Bytes()))
+		if err != nil {
+			t.Fatalf("readPNGChunksAndEXIF error: %v", err)
+		}
+		if w != 1024 || h != 768 {
+			t.Fatalf("dimensions = %dx%d, want 1024x768", w, h)
+		}
+		if !strings.Contains(chunks["parameters"], "a quiet lake at dawn") {
+			t.Fatalf("missing pre-IDAT parameters chunk: %q", chunks["parameters"])
+		}
+		if chunks["comment"] != "after-idat-note" {
+			t.Fatalf("missing post-IDAT comment chunk: %q", chunks["comment"])
+		}
+	})
+
+	t.Run("jpeg and webp streaming EXIF extraction", func(t *testing.T) {
+		jpgPath := filepath.Join(tmpDir, "stream.jpg")
+		writeTestJPEGWithEXIFUserComment(t, jpgPath, 16, 16, "streamed jpeg prompt\nSteps: 12")
+		jPayloads, err := ExtractJPEGEXIFFromFile(jpgPath)
+		if err != nil || len(jPayloads) == 0 {
+			t.Fatalf("ExtractJPEGEXIFFromFile got %d payloads, err=%v", len(jPayloads), err)
+		}
+		jParams := extractEXIFParams(jPayloads)
+		if !strings.Contains(jParams.PositivePrompt, "streamed jpeg prompt") {
+			t.Fatalf("unexpected jpeg prompt: %q", jParams.PositivePrompt)
+		}
+
+		webpPath := filepath.Join(tmpDir, "stream.webp")
+		writeTestWebPWithEXIF(t, webpPath, "streamed webp prompt\nSteps: 18")
+		wPayloads, err := ExtractWebPEXIFFromFile(webpPath)
+		if err != nil || len(wPayloads) == 0 {
+			t.Fatalf("ExtractWebPEXIFFromFile got %d payloads, err=%v", len(wPayloads), err)
+		}
+		wParams := extractEXIFParams(wPayloads)
+		if !strings.Contains(wParams.PositivePrompt, "streamed webp prompt") {
+			t.Fatalf("unexpected webp prompt: %q", wParams.PositivePrompt)
+		}
+	})
+
+	t.Run("scanRawFileForParameters finds marker near start and end of large file", func(t *testing.T) {
+		cases := []struct {
+			name   string
+			atEnd  bool
+			prompt string
+		}{
+			{name: "marker near start", atEnd: false, prompt: "head marker portrait"},
+			{name: "marker near end", atEnd: true, prompt: "tail marker landscape"},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				p := filepath.Join(tmpDir, strings.ReplaceAll(tc.name, " ", "_")+".bin")
+				marker := []byte("\x00" + tc.prompt + "\nSteps: 15, Seed: 7\x00")
+				filler := make([]byte, 600*1024)
+				var content []byte
+				if tc.atEnd {
+					content = append(append(content, filler...), marker...)
+				} else {
+					content = append(append(content, marker...), filler...)
+				}
+				if err := os.WriteFile(p, content, 0644); err != nil {
+					t.Fatalf("write large bin: %v", err)
+				}
+				got := scanRawFileForParameters(p)
+				if !strings.Contains(got.PositivePrompt, tc.prompt) {
+					t.Fatalf("expected prompt containing %q, got %q", tc.prompt, got.PositivePrompt)
+				}
+			})
+		}
+	})
+}

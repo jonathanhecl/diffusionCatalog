@@ -300,6 +300,18 @@ func migrate(ctx context.Context, db *sql.DB) error {
 		description TEXT NOT NULL DEFAULT '',
 		created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 	);
+	-- Performance indexes for common catalog filters, joins, and sort orders
+	CREATE INDEX IF NOT EXISTS idx_assets_root_id ON assets(root_id);
+	CREATE INDEX IF NOT EXISTS idx_assets_media_type ON assets(media_type);
+	CREATE INDEX IF NOT EXISTS idx_assets_category ON assets(category COLLATE NOCASE);
+	CREATE INDEX IF NOT EXISTS idx_assets_file_mtime ON assets(file_mtime DESC, id DESC);
+	CREATE INDEX IF NOT EXISTS idx_assets_rating_fav ON assets(favorite DESC, rating DESC, view_count DESC);
+	CREATE INDEX IF NOT EXISTS idx_assets_engine ON assets(engine);
+	CREATE INDEX IF NOT EXISTS idx_assets_model_name ON assets(model_name);
+	CREATE INDEX IF NOT EXISTS idx_asset_tags_tag_id ON asset_tags(tag_id, asset_id);
+	CREATE INDEX IF NOT EXISTS idx_group_assets_asset_id ON group_assets(asset_id, group_id);
+	CREATE INDEX IF NOT EXISTS idx_faces_asset_id ON faces(asset_id);
+	CREATE INDEX IF NOT EXISTS idx_faces_cluster_label ON faces(cluster_label);
 	`
 	if _, err := db.ExecContext(ctx, schema); err != nil {
 		return err
@@ -337,8 +349,18 @@ func seedDefaultSettingsAndProfiles(ctx context.Context, db *sql.DB) error {
 		"default_target_generator": "",
 		"auto_caption_on_scan":     "false",
 	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
 	for k, v := range defaults {
-		_, _ = db.ExecContext(ctx, `INSERT OR IGNORE INTO app_settings (key, value) VALUES (?, ?)`, k, v)
+		if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO app_settings (key, value) VALUES (?, ?)`, k, v); err != nil {
+			return err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return err
 	}
 	return seedDefaultPoses(ctx, db)
 }
@@ -519,9 +541,16 @@ func seedDefaultPoses(ctx context.Context, db *sql.DB) error {
 			poseJSON: `{"nose":{"x":64,"y":22},"neck":{"x":54,"y":30},"r_shoulder":{"x":56,"y":32},"r_elbow":{"x":66,"y":20},"r_wrist":{"x":76,"y":10},"l_shoulder":{"x":50,"y":32},"l_elbow":{"x":62,"y":42},"l_wrist":{"x":70,"y":50},"mid_hip":{"x":46,"y":58},"r_hip":{"x":47,"y":60},"r_knee":{"x":40,"y":76},"r_ankle":{"x":40,"y":92},"l_hip":{"x":45,"y":60},"l_knee":{"x":68,"y":68},"l_ankle":{"x":68,"y":82}}`,
 		},
 	}
-	for _, p := range poses {
-		_, _ = db.ExecContext(ctx, `INSERT OR IGNORE INTO studio_poses (name, category, description, pose_json) VALUES (?, ?, ?, ?)`,
-			p.name, p.category, p.desc, p.poseJSON)
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
 	}
-	return nil
+	defer func() { _ = tx.Rollback() }()
+	for _, p := range poses {
+		if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO studio_poses (name, category, description, pose_json) VALUES (?, ?, ?, ?)`,
+			p.name, p.category, p.desc, p.poseJSON); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }

@@ -1010,15 +1010,64 @@ func TestAPIAIStatusEndpoint(t *testing.T) {
 		t.Errorf("expected refreshed status Checked=true")
 	}
 
-	// Verify opening the app root triggers background live model refresh
+	// Verify opening Catalog does NOT force-probe AI backends on load, while AI tabs use non-blocking refresh(false)
+	_, _ = repo.UpsertMediaRoot(ctx, &domain.MediaRoot{Path: mediaDir, Label: "main_media", Enabled: true})
+	_, _ = repo.CreateGroup(ctx, &domain.Group{Name: "Test Collection", Category: "Collection"})
+	_, _ = repo.UpsertDefaultCategory(ctx, &domain.DefaultCategory{Name: "Portraits", Facet: "category", Color: "#2563eb"})
+
 	reqHome := httptest.NewRequest("GET", "/", nil)
 	recHome := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(recHome, reqHome)
 	if recHome.Code != http.StatusOK {
 		t.Fatalf("expected HTTP 200 on home, got %d", recHome.Code)
 	}
-	if !strings.Contains(recHome.Body.String(), "window.refreshAIStatusAsync(true)") {
-		t.Errorf("expected opening app to trigger window.refreshAIStatusAsync(true)")
+	homeBody := recHome.Body.String()
+	if strings.Contains(homeBody, "setTimeout(function() { window.refreshAIStatusAsync(true); }, 100)") {
+		t.Errorf("did not expect Catalog load to force-probe AI backends with refreshAIStatusAsync(true)")
+	}
+	if !strings.Contains(homeBody, "window.refreshAIStatusAsync(false)") {
+		t.Errorf("expected AI tabs to use non-blocking window.refreshAIStatusAsync(false)")
+	}
+	if !strings.Contains(homeBody, "var activeTab = 'catalog';") {
+		t.Errorf("expected activeTab to be 'catalog' on root")
+	}
+
+	// Verify tab-scoped loading keeps topbar counts and settings categories intact on director & settings tabs
+	for _, tc := range []struct {
+		name     string
+		url      string
+		wantText []string
+	}{
+		{
+			name:     "settings tab",
+			url:      "/?tab=settings&section=categories",
+			wantText: []string{"var activeTab = 'settings';", "Rescan (1)", "Portraits", "class=\"tab-badge\">1</span>"},
+		},
+		{
+			name:     "director tab",
+			url:      "/?tab=director",
+			wantText: []string{"var activeTab = 'director';", "Rescan (1)", "class=\"tab-badge\">1</span>"},
+		},
+		{
+			name:     "studio tab",
+			url:      "/?tab=studio",
+			wantText: []string{"var activeTab = 'studio';", "Rescan (1)", "class=\"tab-badge\">1</span>"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest("GET", tc.url, nil)
+			rec := httptest.NewRecorder()
+			srv.Handler().ServeHTTP(rec, req)
+			if rec.Code != http.StatusOK {
+				t.Fatalf("GET %s status = %d", tc.url, rec.Code)
+			}
+			body := rec.Body.String()
+			for _, want := range tc.wantText {
+				if !strings.Contains(body, want) {
+					t.Errorf("GET %s missing expected content %q", tc.url, want)
+				}
+			}
+		})
 	}
 }
 

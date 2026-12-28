@@ -85,8 +85,10 @@ func main() {
 	}
 
 	httpServer := &http.Server{
-		Addr:    cfg.Addr,
-		Handler: server.Handler(),
+		Addr:              cfg.Addr,
+		Handler:           server.Handler(),
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       60 * time.Second,
 	}
 
 	ln, err := net.Listen("tcp", cfg.Addr)

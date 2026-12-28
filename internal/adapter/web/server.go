@@ -2,27 +2,20 @@ package web
 
 import (
 	"context"
-	"crypto/sha256"
 	"embed"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"html/template"
-	"image"
-	"image/color"
-	_ "image/gif"
-	"image/jpeg"
-	_ "image/png"
 	"io"
 	"log"
-	"math"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/jonathanhecl/diffusionCatalog/internal/domain"
@@ -41,10 +34,6 @@ type Server struct {
 	scanner          *usecase.ScannerService
 	auth             *usecase.AuthService
 	tmpl             *template.Template
-
-	thumbSem   chan struct{}
-	thumbMu    sync.Mutex
-	thumbLocks map[string]*sync.Mutex
 }
 
 // PaginationItem describes a single pagination button or ellipsis gap.
@@ -475,8 +464,6 @@ func NewServer(
 		scanner:          scanner,
 		auth:             auth,
 		tmpl:             tmpl,
-		thumbSem:         make(chan struct{}, 4),
-		thumbLocks:       make(map[string]*sync.Mutex),
 	}, nil
 }
 
@@ -574,7 +561,12 @@ func (rw *statusResponseWriter) WriteHeader(code int) {
 
 func (s *Server) loggingMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if s.scanner != nil && r.URL.Path != "/api/scan/status" && !strings.HasPrefix(r.URL.Path, "/static/") {
+		p := r.URL.Path
+		if s.scanner != nil &&
+			p != "/api/scan/status" &&
+			p != "/api/v1/ai-status" &&
+			p != "/api/v1/ai-providers/probe" &&
+			!strings.HasPrefix(p, "/static/") {
 			done := s.scanner.BeginWebRequest()
 			defer done()
 		}
@@ -584,7 +576,7 @@ func (s *Server) loggingMiddleware(next http.Handler) http.Handler {
 		duration := time.Since(start).Round(time.Millisecond)
 
 		// Don't flood console with periodic scan status polling
-		if r.URL.Path == "/api/scan/status" {
+		if p == "/api/scan/status" {
 			return
 		}
 		log.Printf("[HTTP] %d %s %s (%v) - %s", rw.statusCode, r.Method, r.URL.RequestURI(), duration, r.RemoteAddr)
@@ -679,273 +671,29 @@ func (s *Server) handleServeMedia(w http.ResponseWriter, r *http.Request) {
 	http.ServeFile(w, r, fullPath)
 }
 
-const thumbMaxDimension = 512
-
-func (s *Server) lockThumb(key string) func() {
-	s.thumbMu.Lock()
-	mu, ok := s.thumbLocks[key]
-	if !ok {
-		mu = &sync.Mutex{}
-		s.thumbLocks[key] = mu
-	}
-	s.thumbMu.Unlock()
-	mu.Lock()
-	return mu.Unlock
-}
-
 func (s *Server) handleServeThumb(w http.ResponseWriter, r *http.Request) {
 	fullPath, ok := s.resolveMediaFilePath(r.Context(), strings.TrimPrefix(r.URL.Path, "/thumb/"))
 	if !ok {
 		http.NotFound(w, r)
 		return
 	}
-	info, err := os.Stat(fullPath)
-	if err != nil || info.IsDir() {
-		http.NotFound(w, r)
-		return
-	}
 
-	ext := strings.ToLower(filepath.Ext(fullPath))
-	switch ext {
-	case ".mp4", ".webm", ".mov", ".m4v", ".mkv", ".gif":
-		http.NotFound(w, r)
-		return
-	}
-
-	thumbsDir := filepath.Join(s.cacheDir, "thumbs")
-	_ = os.MkdirAll(thumbsDir, 0755)
-	sum := sha256.Sum256([]byte(fullPath))
-	cacheName := fmt.Sprintf("%x-%d-%d.jpg", sum, info.Size(), info.ModTime().UnixNano())
-	cachePath := filepath.Join(thumbsDir, cacheName)
-
-	serveThumb := func() {
+	cachePath, err := usecase.EnsureThumbnail(r.Context(), fullPath, s.cacheDir, usecase.ThumbMaxDimension)
+	if err == nil {
 		w.Header().Set("Cache-Control", "public, max-age=86400")
 		http.ServeFile(w, r, cachePath)
-	}
-
-	if _, err := os.Stat(cachePath); err == nil {
-		serveThumb()
 		return
 	}
-
-	unlock := s.lockThumb(cacheName)
-	defer unlock()
-
-	if _, err := os.Stat(cachePath); err == nil {
-		serveThumb()
+	if r.Context().Err() != nil {
 		return
 	}
-
-	select {
-	case s.thumbSem <- struct{}{}:
-		defer func() { <-s.thumbSem }()
-	case <-r.Context().Done():
+	if errors.Is(err, os.ErrNotExist) || usecase.IsVideoThumbnailExt(filepath.Ext(fullPath)) {
+		http.NotFound(w, r)
 		return
 	}
-
-	if _, err := os.Stat(cachePath); err == nil {
-		serveThumb()
-		return
-	}
-	if err := generateThumbnail(fullPath, cachePath); err != nil {
-		// Unsupported image format or decode failure: fall back to the original.
-		w.Header().Set("Cache-Control", "public, max-age=600")
-		http.ServeFile(w, r, fullPath)
-		return
-	}
-	serveThumb()
-}
-
-func generateThumbnail(srcPath, dstPath string) error {
-	f, err := os.Open(srcPath)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-
-	img, _, err := image.Decode(f)
-	if err != nil {
-		return err
-	}
-	srcBounds := img.Bounds()
-	sw, sh := srcBounds.Dx(), srcBounds.Dy()
-	if sw <= 0 || sh <= 0 {
-		return fmt.Errorf("empty image")
-	}
-
-	scale := math.Min(float64(thumbMaxDimension)/float64(sw), float64(thumbMaxDimension)/float64(sh))
-	if scale > 1 {
-		scale = 1
-	}
-	dw := int(math.Round(float64(sw) * scale))
-	dh := int(math.Round(float64(sh) * scale))
-	if dw < 1 {
-		dw = 1
-	}
-	if dh < 1 {
-		dh = 1
-	}
-
-	out := resizeAndCompositeOverDark(img, dw, dh)
-
-	tmp, err := os.CreateTemp(filepath.Dir(dstPath), "thumb-*.jpg")
-	if err != nil {
-		return err
-	}
-	tmpName := tmp.Name()
-	encErr := jpeg.Encode(tmp, out, &jpeg.Options{Quality: 82})
-	closeErr := tmp.Close()
-	if encErr != nil {
-		_ = os.Remove(tmpName)
-		return encErr
-	}
-	if closeErr != nil {
-		_ = os.Remove(tmpName)
-		return closeErr
-	}
-	if err := os.Rename(tmpName, dstPath); err != nil {
-		_ = os.Remove(tmpName)
-		return err
-	}
-	return nil
-}
-
-// resizeAndCompositeOverDark scales src to dstW x dstH and alpha-composites over
-// the UI's dark thumbnail background (RGB 13,13,15) in a single pass with fast
-// paths for common decoded image types.
-func resizeAndCompositeOverDark(src image.Image, dstW, dstH int) *image.RGBA {
-	const (
-		bgR = 13.0
-		bgG = 13.0
-		bgB = 15.0
-	)
-	sb := src.Bounds()
-	sw, sh := sb.Dx(), sb.Dy()
-	dst := image.NewRGBA(image.Rect(0, 0, dstW, dstH))
-
-	clampByte := func(v float64) uint8 {
-		if v <= 0 {
-			return 0
-		}
-		if v >= 255 {
-			return 255
-		}
-		return uint8(v)
-	}
-
-	var sample func(x, y int) (r, g, b, a float64)
-	switch im := src.(type) {
-	case *image.RGBA:
-		sample = func(x, y int) (float64, float64, float64, float64) {
-			off := (sb.Min.Y+y-im.Rect.Min.Y)*im.Stride + (sb.Min.X+x-im.Rect.Min.X)*4
-			return float64(im.Pix[off]), float64(im.Pix[off+1]), float64(im.Pix[off+2]), float64(im.Pix[off+3]) / 255.0
-		}
-	case *image.NRGBA:
-		sample = func(x, y int) (float64, float64, float64, float64) {
-			off := (sb.Min.Y+y-im.Rect.Min.Y)*im.Stride + (sb.Min.X+x-im.Rect.Min.X)*4
-			a := float64(im.Pix[off+3]) / 255.0
-			return float64(im.Pix[off]) * a, float64(im.Pix[off+1]) * a, float64(im.Pix[off+2]) * a, a
-		}
-	case *image.YCbCr:
-		sample = func(x, y int) (float64, float64, float64, float64) {
-			sx, sy := sb.Min.X+x, sb.Min.Y+y
-			yi := im.YOffset(sx, sy)
-			ci := im.COffset(sx, sy)
-			r, g, b := color.YCbCrToRGB(im.Y[yi], im.Cb[ci], im.Cr[ci])
-			return float64(r), float64(g), float64(b), 1.0
-		}
-	default:
-		sample = func(x, y int) (float64, float64, float64, float64) {
-			r, g, b, a := src.At(sb.Min.X+x, sb.Min.Y+y).RGBA()
-			return float64(r) / 257.0, float64(g) / 257.0, float64(b) / 257.0, float64(a) / 65535.0
-		}
-	}
-
-	if dstW == sw && dstH == sh {
-		for y := 0; y < dstH; y++ {
-			row := y * dst.Stride
-			for x := 0; x < dstW; x++ {
-				r, g, b, a := sample(x, y)
-				inv := 1.0 - a
-				idx := row + x*4
-				dst.Pix[idx] = clampByte(r + bgR*inv)
-				dst.Pix[idx+1] = clampByte(g + bgG*inv)
-				dst.Pix[idx+2] = clampByte(b + bgB*inv)
-				dst.Pix[idx+3] = 255
-			}
-		}
-		return dst
-	}
-
-	xRatio := float64(sw) / float64(dstW)
-	yRatio := float64(sh) / float64(dstH)
-	x0s := make([]int, dstW)
-	x1s := make([]int, dstW)
-	fxs := make([]float64, dstW)
-	for x := 0; x < dstW; x++ {
-		sx := (float64(x)+0.5)*xRatio - 0.5
-		x0 := int(math.Floor(sx))
-		fx := sx - float64(x0)
-		x1 := x0 + 1
-		if x0 < 0 {
-			x0 = 0
-		} else if x0 >= sw {
-			x0 = sw - 1
-		}
-		if x1 < 0 {
-			x1 = 0
-		} else if x1 >= sw {
-			x1 = sw - 1
-		}
-		x0s[x] = x0
-		x1s[x] = x1
-		fxs[x] = fx
-	}
-
-	for y := 0; y < dstH; y++ {
-		sy := (float64(y)+0.5)*yRatio - 0.5
-		y0 := int(math.Floor(sy))
-		fy := sy - float64(y0)
-		y1 := y0 + 1
-		if y0 < 0 {
-			y0 = 0
-		} else if y0 >= sh {
-			y0 = sh - 1
-		}
-		if y1 < 0 {
-			y1 = 0
-		} else if y1 >= sh {
-			y1 = sh - 1
-		}
-		row := y * dst.Stride
-		for x := 0; x < dstW; x++ {
-			x0 := x0s[x]
-			x1 := x1s[x]
-			fx := fxs[x]
-			r00, g00, b00, a00 := sample(x0, y0)
-			r10, g10, b10, a10 := sample(x1, y0)
-			r01, g01, b01, a01 := sample(x0, y1)
-			r11, g11, b11, a11 := sample(x1, y1)
-
-			w00 := (1 - fx) * (1 - fy)
-			w10 := fx * (1 - fy)
-			w01 := (1 - fx) * fy
-			w11 := fx * fy
-
-			r := r00*w00 + r10*w10 + r01*w01 + r11*w11
-			g := g00*w00 + g10*w10 + g01*w01 + g11*w11
-			b := b00*w00 + b10*w10 + b01*w01 + b11*w11
-			a := a00*w00 + a10*w10 + a01*w01 + a11*w11
-			inv := 1.0 - a
-
-			idx := row + x*4
-			dst.Pix[idx] = clampByte(r + bgR*inv)
-			dst.Pix[idx+1] = clampByte(g + bgG*inv)
-			dst.Pix[idx+2] = clampByte(b + bgB*inv)
-			dst.Pix[idx+3] = 255
-		}
-	}
-	return dst
+	// Unsupported image format or decode failure: fall back to the original.
+	w.Header().Set("Cache-Control", "public, max-age=600")
+	http.ServeFile(w, r, fullPath)
 }
 
 func (s *Server) handleCatalogIndex(w http.ResponseWriter, r *http.Request) {
@@ -1074,17 +822,44 @@ func (s *Server) handleCatalogIndex(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	page, err := s.catalog.Query(ctx, filter)
-	if err != nil {
-		http.Error(w, "Failed to query catalog: "+err.Error(), http.StatusInternalServerError)
-		return
+	var page *domain.CatalogPage
+	var err error
+	needsFullQuery := tab == "catalog" || tab == "faces" || (tab == "studio" && selectedAsset == nil)
+	if needsFullQuery {
+		qFilter := filter
+		if tab == "studio" && selectedAsset == nil && qFilter.PerPage > 24 {
+			qFilter.PerPage = 24
+		}
+		page, err = s.catalog.Query(ctx, qFilter)
+		if err != nil {
+			http.Error(w, "Failed to query catalog: "+err.Error(), http.StatusInternalServerError)
+			return
+		}
+	} else {
+		page = &domain.CatalogPage{
+			Page:    filter.Page,
+			PerPage: filter.PerPage,
+		}
+		page.MediaRoots, _ = s.catalog.ListMediaRoots(ctx)
+		page.Groups, _ = s.catalog.ListGroups(ctx)
+		if tab == "settings" {
+			page.DefaultCategories, _ = s.catalog.ListDefaultCategories(ctx)
+		}
 	}
 
-	settings, _ := s.catalog.GetSettings(ctx)
-	profiles, _ := s.catalog.ListPromptProfiles(ctx)
-	loras, _ := s.catalog.ListModelLoRAs(ctx, "")
-	knowledgeSnippets, _ := s.catalog.ListKnowledgeSnippets(ctx)
-	history, _ := s.catalog.ListGeneratedPrompts(ctx, 0, 30)
+	var settings domain.AppSettings
+	var profiles []domain.PromptProfile
+	var loras []domain.ModelLoRA
+	var knowledgeSnippets []domain.KnowledgeSnippet
+	var history []domain.GeneratedPrompt
+	needsAIContext := tab == "studio" || tab == "director" || tab == "settings" || tab == "asset_detail" || tab == "remix" || tab == "generators"
+	if needsAIContext {
+		settings, _ = s.catalog.GetSettings(ctx)
+		profiles, _ = s.catalog.ListPromptProfiles(ctx)
+		loras, _ = s.catalog.ListModelLoRAs(ctx, "")
+		knowledgeSnippets, _ = s.catalog.ListKnowledgeSnippets(ctx)
+		history, _ = s.catalog.ListGeneratedPrompts(ctx, 0, 30)
+	}
 
 	selectedGenSlug := r.URL.Query().Get("gen")
 	var selectedProfile *domain.PromptProfile
@@ -1308,13 +1083,7 @@ func (s *Server) handleAPIAIStatus(w http.ResponseWriter, r *http.Request) {
 	if force {
 		st = s.catalog.ForceInspectAIBackends(ctx)
 	} else {
-		cached := s.catalog.InspectAIBackends(ctx)
-		// If cached status has not finished its first check, probe fresh
-		if !cached.Checked {
-			st = s.catalog.InspectAIBackendsFresh(ctx)
-		} else {
-			st = cached
-		}
+		st = s.catalog.InspectAIBackends(ctx)
 	}
 
 	w.Header().Set("Content-Type", "application/json")

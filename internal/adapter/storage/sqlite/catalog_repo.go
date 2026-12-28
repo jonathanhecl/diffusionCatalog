@@ -33,8 +33,9 @@ type Repository struct {
 	db            *sql.DB
 	readDB        *sql.DB
 	dbPath        string
-	rootStatMu    sync.RWMutex
-	rootStatCache map[string]cachedRootStat
+	rootStatMu       sync.RWMutex
+	rootStatCache    map[string]cachedRootStat
+	rootStatInFlight map[string]bool
 }
 
 // NewRepository creates a SQLite-backed CatalogRepository.
@@ -44,16 +45,18 @@ func NewRepository(db *sql.DB, dbPath ...string) *Repository {
 		p = strings.TrimSpace(dbPath[0])
 	}
 	return &Repository{
-		db:            db,
-		readDB:        openReadPool(context.Background(), db),
-		dbPath:        p,
-		rootStatCache: make(map[string]cachedRootStat),
+		db:               db,
+		readDB:           openReadPool(context.Background(), db),
+		dbPath:           p,
+		rootStatCache:    make(map[string]cachedRootStat),
+		rootStatInFlight: make(map[string]bool),
 	}
 }
 
 func (r *Repository) clearRootStatCache() {
 	r.rootStatMu.Lock()
 	clear(r.rootStatCache)
+	clear(r.rootStatInFlight)
 	r.rootStatMu.Unlock()
 }
 
@@ -69,12 +72,25 @@ func (r *Repository) isRootAccessible(path string) bool {
 		return cached.accessible
 	}
 
+	r.rootStatMu.Lock()
+	if r.rootStatInFlight[p] {
+		cached, ok = r.rootStatCache[p]
+		r.rootStatMu.Unlock()
+		if ok {
+			return cached.accessible
+		}
+		return false
+	}
+	r.rootStatInFlight[p] = true
+	r.rootStatMu.Unlock()
+
 	resCh := make(chan bool, 1)
 	go func() {
 		info, err := os.Stat(p)
 		accessible := err == nil && info.IsDir()
 		r.rootStatMu.Lock()
 		r.rootStatCache[p] = cachedRootStat{accessible: accessible, checkedAt: time.Now()}
+		delete(r.rootStatInFlight, p)
 		r.rootStatMu.Unlock()
 		resCh <- accessible
 	}()

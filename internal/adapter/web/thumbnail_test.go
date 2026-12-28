@@ -2,9 +2,11 @@ package web
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"image"
 	"image/color"
+	"image/gif"
 	"image/jpeg"
 	"image/png"
 	"io"
@@ -13,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/jonathanhecl/diffusionCatalog/internal/adapter/metadata"
@@ -116,8 +119,8 @@ func TestThumbnailEndpointServesSmallCachedJPEGAndCatalogUsesIt(t *testing.T) {
 	if err != nil {
 		t.Fatalf("decode thumbnail JPEG: %v", err)
 	}
-	if cfg.Width > thumbMaxDimension || cfg.Height > thumbMaxDimension {
-		t.Errorf("expected thumbnail <= %dpx, got %dx%d", thumbMaxDimension, cfg.Width, cfg.Height)
+	if cfg.Width > usecase.ThumbMaxDimension || cfg.Height > usecase.ThumbMaxDimension {
+		t.Errorf("expected thumbnail <= %dpx, got %dx%d", usecase.ThumbMaxDimension, cfg.Width, cfg.Height)
 	}
 	if cfg.Width != 512 || cfg.Height != 341 {
 		t.Errorf("expected proportional 512x341 thumbnail for 1200x800 source, got %dx%d", cfg.Width, cfg.Height)
@@ -189,5 +192,105 @@ func TestAPITagsReturnsFacetTagsForLazySidebar(t *testing.T) {
 	}
 	if len(payload.Tags) != 1 || payload.Tags[0].Name != "lora_a" {
 		t.Errorf("expected only lora_a tag, got %+v", payload.Tags)
+	}
+}
+
+func TestThumbnailSupportsWebPGIFMissingVideoAndCleansLocks(t *testing.T) {
+	ctx := context.Background()
+	tmpDir := t.TempDir()
+	mediaDir := filepath.Join(tmpDir, "media")
+	cacheDir := filepath.Join(tmpDir, "cache")
+	dbPath := filepath.Join(tmpDir, "thumbs_extra.db")
+	_ = os.MkdirAll(mediaDir, 0755)
+	_ = os.MkdirAll(cacheDir, 0755)
+
+	// Minimal valid 1x1 VP8 WebP image
+	webpBytes, err := base64.StdEncoding.DecodeString("UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//73v/+BiOh/AAA=")
+	if err != nil {
+		t.Fatalf("decode webp fixture: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(mediaDir, "pic.webp"), webpBytes, 0644); err != nil {
+		t.Fatalf("write webp: %v", err)
+	}
+
+	// Minimal animated GIF (pure Go first-frame poster, no ffmpeg required)
+	pal := color.Palette{color.RGBA{R: 10, G: 200, B: 120, A: 255}, color.Black}
+	gifImg := image.NewPaletted(image.Rect(0, 0, 64, 64), pal)
+	f, err := os.Create(filepath.Join(mediaDir, "anim.gif"))
+	if err != nil {
+		t.Fatalf("create gif: %v", err)
+	}
+	if err := gif.Encode(f, gifImg, nil); err != nil {
+		_ = f.Close()
+		t.Fatalf("encode gif: %v", err)
+	}
+	_ = f.Close()
+
+	db, err := sqlite.Open(ctx, dbPath)
+	if err != nil {
+		t.Fatalf("sqlite.Open error: %v", err)
+	}
+	defer db.Close()
+	repo := sqlite.NewRepository(db, dbPath)
+	defer repo.Close()
+
+	catalogSvc := usecase.NewCatalogService(mediaDir, repo, nil)
+	scannerSvc := usecase.NewScannerService(mediaDir, cacheDir, repo, metadata.NewExtractor(), vision.NewNoopEngine())
+	authSvc, _ := usecase.NewAuthService(ctx, repo, "admin", "admin123")
+	srv, err := NewServer(mediaDir, cacheDir, "noop", catalogSvc, scannerSvc, authSvc)
+	if err != nil {
+		t.Fatalf("NewServer error: %v", err)
+	}
+	handler := srv.Handler()
+
+	cases := []struct {
+		name         string
+		path         string
+		wantStatus   int
+		wantJPEGType bool
+	}{
+		{name: "webp thumbnail cached as jpeg", path: "/thumb/pic.webp", wantStatus: http.StatusOK, wantJPEGType: true},
+		{name: "gif poster cached as jpeg", path: "/thumb/anim.gif", wantStatus: http.StatusOK, wantJPEGType: true},
+		{name: "missing video returns 404", path: "/thumb/missing.mp4", wantStatus: http.StatusNotFound, wantJPEGType: false},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, tc.path, nil)
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+			if rec.Code != tc.wantStatus {
+				t.Fatalf("GET %s status = %d, want %d (body=%s)", tc.path, rec.Code, tc.wantStatus, rec.Body.String())
+			}
+			if tc.wantJPEGType {
+				ct := rec.Header().Get("Content-Type")
+				if !strings.Contains(ct, "image/jpeg") {
+					t.Fatalf("GET %s Content-Type = %q, want image/jpeg", tc.path, ct)
+				}
+				if _, err := jpeg.DecodeConfig(strings.NewReader(rec.Body.String())); err != nil {
+					t.Fatalf("GET %s returned invalid JPEG: %v", tc.path, err)
+				}
+			}
+		})
+	}
+
+	// Verify concurrent thumbnail requests clean up per-key locks without leaking map entries.
+	writeLargeTestPNG(t, filepath.Join(mediaDir, "concurrent.png"), 640, 480)
+	var wg sync.WaitGroup
+	for i := 0; i < 8; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			req := httptest.NewRequest(http.MethodGet, "/thumb/concurrent.png", nil)
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+			if rec.Code != http.StatusOK {
+				t.Errorf("concurrent /thumb/concurrent.png status = %d", rec.Code)
+			}
+		}()
+	}
+	wg.Wait()
+	if locks := usecase.ThumbnailLockCount(); locks != 0 {
+		t.Errorf("expected 0 lingering thumbnail locks after concurrent requests, got %d", locks)
 	}
 }

@@ -578,6 +578,7 @@ func (s *ScannerService) scan(ctx context.Context, preClaimed bool) (ScanReport,
 		fileName       string
 		rootLabel      string
 		mediaType      domain.MediaType
+		needsThumb     bool
 		needsFaces     bool
 		needsEmbedding bool
 	}
@@ -754,17 +755,16 @@ func (s *ScannerService) scan(ctx context.Context, preClaimed bool) (ScanReport,
 			}
 
 			needsFaces := item.mediaType == domain.MediaTypeImage && s.vision != nil
-			if needsFaces || embeddingActive {
-				pendingEnrichment = append(pendingEnrichment, enrichmentJob{
-					assetID:        assetID,
-					absPath:        item.absPath,
-					fileName:       item.fileName,
-					rootLabel:      root.Label,
-					mediaType:      item.mediaType,
-					needsFaces:     needsFaces,
-					needsEmbedding: embeddingActive,
-				})
-			}
+			pendingEnrichment = append(pendingEnrichment, enrichmentJob{
+				assetID:        assetID,
+				absPath:        item.absPath,
+				fileName:       item.fileName,
+				rootLabel:      root.Label,
+				mediaType:      item.mediaType,
+				needsThumb:     true,
+				needsFaces:     needsFaces,
+				needsEmbedding: embeddingActive,
+			})
 		}
 
 		if ctx.Err() != nil {
@@ -801,13 +801,42 @@ func (s *ScannerService) scan(ctx context.Context, preClaimed bool) (ScanReport,
 		}
 	}
 
-	// Phase 2: Heavy face detection & multimodal embeddings run after fast indexing
-	// so every discovered media asset is immediately visible in the catalog UI.
-	if len(pendingEnrichment) > 0 {
+	// Phase 2a: Pre-generate grid thumbnails before slow face/embedding analysis
+	// so newly indexed cards (including large PNG/WebP and video files) render immediately.
+	for _, item := range pendingEnrichment {
+		if !item.needsThumb {
+			continue
+		}
+		if err := s.yieldForWeb(ctx, isManual); err != nil {
+			s.mu.Lock()
+			s.status.IsScanning = false
+			s.status.Phase = "completed"
+			s.mu.Unlock()
+			return report, err
+		}
+		if ctx.Err() != nil {
+			s.mu.Lock()
+			s.status.IsScanning = false
+			s.status.Phase = "completed"
+			s.mu.Unlock()
+			return report, ctx.Err()
+		}
+		_, _ = EnsureThumbnail(ctx, item.absPath, s.cacheDir, ThumbMaxDimension)
+	}
+
+	// Phase 2b: Heavy face detection & multimodal embeddings run after fast indexing
+	// and thumbnail pre-generation so every discovered media asset is immediately visible in the catalog UI.
+	var analysisJobs []enrichmentJob
+	for _, item := range pendingEnrichment {
+		if item.needsFaces || item.needsEmbedding {
+			analysisJobs = append(analysisJobs, item)
+		}
+	}
+	if len(analysisJobs) > 0 {
 		analyzeStartTime := time.Now()
 		s.mu.Lock()
 		s.status.Phase = "analyzing"
-		s.status.TotalFiles = len(pendingEnrichment)
+		s.status.TotalFiles = len(analysisJobs)
 		s.status.ScannedFiles = 0
 		s.status.ProgressPct = 0
 		s.status.Speed = 0
@@ -816,7 +845,7 @@ func (s *ScannerService) scan(ctx context.Context, preClaimed bool) (ScanReport,
 		s.status.CurrentFile = ""
 		s.mu.Unlock()
 
-		for _, item := range pendingEnrichment {
+		for _, item := range analysisJobs {
 			if err := s.yieldForWeb(ctx, isManual); err != nil {
 				s.mu.Lock()
 				s.status.IsScanning = false
@@ -890,7 +919,10 @@ func (s *ScannerService) processAssetEmbedding(ctx context.Context, assetID int6
 	var data []byte
 	switch mediaType {
 	case domain.MediaTypeImage:
-		data, err = os.ReadFile(absPath)
+		data, err = EncodeResizedJPEGForEmbedding(absPath, EmbedMaxDimension)
+		if err != nil {
+			data, err = os.ReadFile(absPath)
+		}
 		if err != nil || len(data) == 0 {
 			return
 		}

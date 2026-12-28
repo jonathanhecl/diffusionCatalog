@@ -2,6 +2,7 @@ package metadata
 
 import (
 	"encoding/binary"
+	"io"
 	"os"
 )
 
@@ -36,11 +37,56 @@ func ExtractWebPEXIFPayloads(data []byte) [][]byte {
 	return payloads
 }
 
-// ExtractWebPEXIFFromFile reads a WebP file and extracts EXIF payloads.
+// ExtractWebPEXIFFromFile streams RIFF WebP chunk headers from disk and reads only EXIF chunks.
 func ExtractWebPEXIFFromFile(path string) ([][]byte, error) {
-	data, err := os.ReadFile(path)
+	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
 	}
-	return ExtractWebPEXIFPayloads(data), nil
+	defer f.Close()
+
+	var payloads [][]byte
+	var hdr [12]byte
+	if _, err := io.ReadFull(f, hdr[:]); err != nil {
+		return payloads, nil
+	}
+	if string(hdr[:4]) != "RIFF" || string(hdr[8:12]) != "WEBP" {
+		return payloads, nil
+	}
+
+	var chdr [8]byte
+	for {
+		if _, err := io.ReadFull(f, chdr[:]); err != nil {
+			break
+		}
+		fourcc := string(chdr[:4])
+		chunkLen := int64(binary.LittleEndian.Uint32(chdr[4:8]))
+		pad := chunkLen & 1
+
+		if fourcc == "EXIF" {
+			if chunkLen > 64*1024*1024 {
+				break
+			}
+			chunk := make([]byte, chunkLen)
+			if _, err := io.ReadFull(f, chunk); err != nil {
+				break
+			}
+			if len(chunk) >= 6 && string(chunk[:6]) == "Exif\x00\x00" {
+				payloads = append(payloads, chunk[6:])
+			} else {
+				payloads = append(payloads, chunk)
+			}
+			if pad > 0 {
+				if _, err := f.Seek(pad, io.SeekCurrent); err != nil {
+					break
+				}
+			}
+		} else {
+			if _, err := f.Seek(chunkLen+pad, io.SeekCurrent); err != nil {
+				break
+			}
+		}
+	}
+
+	return payloads, nil
 }

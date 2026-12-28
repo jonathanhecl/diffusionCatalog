@@ -8,6 +8,7 @@ import (
 	"image/gif"
 	"image/jpeg"
 	"image/png"
+	"math/rand"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -439,5 +440,96 @@ func TestScannerVideoFirstFrameExtractionFailureDoesNotAbortScan(t *testing.T) {
 	}
 	if len(mockOllama.receivedImageBytes[0]) == 0 {
 		t.Fatalf("expected non-empty bytes for valid PNG embedding")
+	}
+}
+
+func TestScannerPreGeneratesThumbnailAndResizesEmbeddingImage(t *testing.T) {
+	ctx := context.Background()
+	tmpDir := t.TempDir()
+	mediaDir := filepath.Join(tmpDir, "media")
+	cacheDir := filepath.Join(tmpDir, "cache")
+	dbPath := filepath.Join(tmpDir, "resize_embed.db")
+	_ = os.MkdirAll(mediaDir, 0755)
+	_ = os.MkdirAll(cacheDir, 0755)
+
+	// Generate a 1600x1200 high-entropy PNG so raw PNG bytes resemble real diffusion renders.
+	const srcW, srcH = 1600, 1200
+	rng := rand.New(rand.NewSource(42))
+	img := image.NewRGBA(image.Rect(0, 0, srcW, srcH))
+	for i := 0; i < len(img.Pix); i += 4 {
+		img.Pix[i] = uint8(rng.Intn(256))
+		img.Pix[i+1] = uint8(rng.Intn(256))
+		img.Pix[i+2] = uint8(rng.Intn(256))
+		img.Pix[i+3] = 255
+	}
+	imgPath := filepath.Join(mediaDir, "large_render.png")
+	f, err := os.Create(imgPath)
+	if err != nil {
+		t.Fatalf("create large png: %v", err)
+	}
+	if err := png.Encode(f, img); err != nil {
+		_ = f.Close()
+		t.Fatalf("encode large png: %v", err)
+	}
+	_ = f.Close()
+
+	rawInfo, err := os.Stat(imgPath)
+	if err != nil {
+		t.Fatalf("stat large png: %v", err)
+	}
+
+	db, err := sqlite.Open(ctx, dbPath)
+	if err != nil {
+		t.Fatalf("sqlite.Open error: %v", err)
+	}
+	defer db.Close()
+	repo := sqlite.NewRepository(db, dbPath)
+	defer repo.Close()
+
+	_ = repo.SaveSettings(ctx, domain.AppSettings{
+		OllamaEnabled:    true,
+		OllamaBaseURL:    "http://127.0.0.1:11434",
+		EmbeddingEnabled: true,
+		EmbeddingModel:   "embeddinggemma-2",
+	})
+
+	mockOllama := &embeddingMockOllama{
+		embedImageFn: func([]byte) ([]float32, error) {
+			return []float32{0.5, 0.5, 0.5}, nil
+		},
+	}
+
+	scannerSvc := usecase.NewScannerService(mediaDir, cacheDir, repo, metadata.NewExtractor(), vision.NewNoopEngine())
+	scannerSvc.SetOllamaProvider(mockOllama)
+	scannerSvc.SetWebQuietWindow(0)
+
+	report, err := scannerSvc.Scan(ctx)
+	if err != nil {
+		t.Fatalf("Scan error: %v", err)
+	}
+	if report.ImagesFound != 1 {
+		t.Fatalf("expected 1 image found, got %d", report.ImagesFound)
+	}
+
+	// Thumbnail must be pre-generated during scan.
+	thumbs, err := filepath.Glob(filepath.Join(cacheDir, "thumbs", "*.jpg"))
+	if err != nil || len(thumbs) != 1 {
+		t.Fatalf("expected 1 pre-generated thumbnail, got %v err=%v", thumbs, err)
+	}
+
+	// EmbedImage must receive resized JPEG bytes smaller than raw PNG and <= EmbedMaxDimension.
+	if mockOllama.embedImageCalls != 1 {
+		t.Fatalf("expected 1 EmbedImage call, got %d", mockOllama.embedImageCalls)
+	}
+	sent := mockOllama.receivedImageBytes[0]
+	if int64(len(sent)) >= rawInfo.Size() {
+		t.Fatalf("expected resized embedding payload (%d bytes) < raw PNG (%d bytes)", len(sent), rawInfo.Size())
+	}
+	cfg, err := jpeg.DecodeConfig(bytes.NewReader(sent))
+	if err != nil {
+		t.Fatalf("expected resized JPEG payload for EmbedImage, decode error: %v", err)
+	}
+	if cfg.Width > usecase.EmbedMaxDimension || cfg.Height > usecase.EmbedMaxDimension {
+		t.Fatalf("expected embedding image <= %dpx, got %dx%d", usecase.EmbedMaxDimension, cfg.Width, cfg.Height)
 	}
 }

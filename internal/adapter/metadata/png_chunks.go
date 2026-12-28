@@ -82,14 +82,34 @@ func readPNGChunksAndEXIF(r io.Reader) (map[string]string, [][]byte, int, int, e
 			break
 		}
 
+		if chunkType == "IEND" {
+			break
+		}
+
+		switch chunkType {
+		case "IHDR", "tEXt", "zTXt", "iTXt", "eXIf":
+		default:
+			skip := int64(length) + 4 // payload + CRC
+			if rs, ok := r.(io.ReadSeeker); ok {
+				if _, err := rs.Seek(skip, io.SeekCurrent); err != nil {
+					return chunks, exifPayloads, width, height, nil
+				}
+			} else {
+				if _, err := io.CopyN(io.Discard, r, skip); err != nil {
+					return chunks, exifPayloads, width, height, nil
+				}
+			}
+			continue
+		}
+
 		data := make([]byte, length)
 		if _, err := io.ReadFull(r, data); err != nil {
 			break
 		}
 
 		// Skip 4-byte CRC
-		crcBuf := make([]byte, 4)
-		_, _ = io.ReadFull(r, crcBuf)
+		var crcBuf [4]byte
+		_, _ = io.ReadFull(r, crcBuf[:])
 
 		switch chunkType {
 		case "IHDR":
@@ -114,12 +134,9 @@ func readPNGChunksAndEXIF(r io.Reader) (map[string]string, [][]byte, int, int, e
 			}
 		case "eXIf":
 			exifPayloads = append(exifPayloads, data)
-		case "IEND":
-			goto done
 		}
 	}
 
-done:
 	return chunks, exifPayloads, width, height, nil
 }
 

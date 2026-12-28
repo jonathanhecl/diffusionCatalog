@@ -7,6 +7,7 @@ import (
 	_ "image/gif"
 	_ "image/jpeg"
 	_ "image/png"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -177,14 +178,34 @@ func decodeStandardImageConfig(absPath string) (int, int) {
 }
 
 func scanRawFileForParameters(absPath string) domain.GenerationParams {
-	data, err := os.ReadFile(absPath)
+	f, err := os.Open(absPath)
 	if err != nil {
 		return domain.GenerationParams{Engine: domain.EngineUnknown}
 	}
-	// Restrict scan to first 256KB and last 256KB for large video files
-	sample := data
-	if len(data) > 512*1024 {
-		sample = append(append([]byte{}, data[:256*1024]...), data[len(data)-256*1024:]...)
+	defer f.Close()
+
+	info, err := f.Stat()
+	if err != nil {
+		return domain.GenerationParams{Engine: domain.EngineUnknown}
+	}
+
+	const halfWindow = 256 * 1024
+	const maxFull = 2 * halfWindow
+	size := info.Size()
+	var sample []byte
+	if size <= maxFull {
+		sample, err = io.ReadAll(io.LimitReader(f, maxFull))
+		if err != nil {
+			return domain.GenerationParams{Engine: domain.EngineUnknown}
+		}
+	} else {
+		head := make([]byte, halfWindow)
+		tail := make([]byte, halfWindow)
+		hn, _ := f.ReadAt(head, 0)
+		tn, _ := f.ReadAt(tail, size-halfWindow)
+		sample = make([]byte, 0, hn+tn)
+		sample = append(sample, head[:hn]...)
+		sample = append(sample, tail[:tn]...)
 	}
 
 	// Look for "Steps:" marker typical of Automatic1111 / Forge EXIF UserComment
